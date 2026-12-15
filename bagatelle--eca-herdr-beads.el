@@ -5,7 +5,7 @@
 ;; Author: Guillaume Marceau
 ;; URL: https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "31.1"))
 ;; Keywords: convenience, tools
 
 ;; This program is free software; you can redistribute it and/or modify
@@ -403,12 +403,11 @@ can't be built, fall back to plain `read-string'."
     (if candidates
         (completing-read
          prompt
-         (lambda (string predicate action)
-           (if (eq action 'metadata)
-               `(metadata (annotation-function
-                           . ,(lambda (candidate)
-                                (cdr (assoc candidate candidates)))))
-             (complete-with-action action (mapcar #'car candidates) string predicate))))
+         (completion-table-with-metadata
+          (mapcar #'car candidates)
+          `((annotation-function
+             . ,(lambda (candidate)
+                  (cdr (assoc candidate candidates)))))))
       (read-string prompt))))
 
 ;;;###autoload

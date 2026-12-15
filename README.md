@@ -61,7 +61,7 @@ markup, such as ECA chats or `markdown-hide-markup`:
 
 ## Install
 
-You need Emacs 29.1 or later. Each part needs its own tool, and only when
+You need Emacs 31.1 or later. Each part needs its own tool, and only when
 you use it:
 
 | Part | Needs |
