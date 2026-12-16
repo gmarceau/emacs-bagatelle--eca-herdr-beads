@@ -5,7 +5,9 @@ someone else's tune. This repo is one: my own tuning of, and glue between,
 the tools in its name. It is not the official repo of any of them, and it
 does not re-implement them. The part after `--` names the tools it touches.
 
-The Emacs package is `bagatelle--eca-herdr-beads`, one file.
+The Emacs package is `bagatelle--eca-herdr-beads`: one main file, and
+`bagatelle--eca-herdr-beads-herdr.el`, which holds herdr code that no
+feature uses yet (see "The tools").
 
 ## The tools
 
@@ -15,7 +17,10 @@ The Emacs package is `bagatelle--eca-herdr-beads`, one file.
   backticks around it are in the buffer but invisible.
 - [herdr](https://github.com/herdrdev/herdr-core) runs coding agents, such
   as Claude Code, in terminals that stay alive, each in a named tab. Its
-  command `hc` lists the terminals and types text into one of them.
+  command `hc` lists the terminals and types text into one of them. No
+  feature uses herdr right now: `bagatelle--eca-herdr-beads-herdr.el`
+  keeps the code that lists and picks Claude terminals, for herdr
+  features to come. The main file does not load it.
 - [beads](https://github.com/gastownhall/beads) is an issue tracker made
   for coding agents. Its command is `bd`. Issues ("beads") have ids such as
   `proj-ee5.10`: the project's prefix, a short hash, then child numbers.
@@ -42,23 +47,30 @@ with a beads database (a `.beads/` directory above the current one):
   file names do not match.
 - `(thing-at-point 'gm/bagatelle-beads-id)` gives the id to your own code.
 
-**A Claude Code session in herdr can rewrite a region of the buffer.**
-Select some code and run `M-x gm/bagatelle-herdr-replace-with-pseudocode`.
+**An ECA chat can rewrite a region of the buffer.** Select some code and
+run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 
-- It asks which Claude session should do the work. The candidates are the
-  live Claude terminals in herdr, shown with their tab, so you can type
-  the tab's name. It remembers the choice as the next default.
-- It sends that session a `/pseudocode` request with `hc send --wait`,
-  naming a file with the selected lines, the buffer's file and line range,
-  and an output file.
-- The buffer is read-only while the session works. Emacs is not blocked.
-- When the turn ends, the selected lines (whole lines) are replaced with
-  the pseudocode. Undo brings the code back.
-- If the session fails or writes nothing, the lines stay, and a message
+- It asks which ECA chat should do the work. The candidates are the open
+  chats, shown as workspace and title (`dotfiles: Fix the tests`), so you
+  can type either. It remembers the choice as the next default.
+- With `C-u`, it does not ask: it starts a new chat in the ECA session
+  whose workspace holds the buffer's folder. If no session does, it says
+  to start one there with `M-x eca`; it never starts one itself.
+- The chat gets a request in plain words: a file with the selected lines,
+  the buffer's file and line range, what pseudocode to write
+  (`gm/bagatelle-eca-pseudocode-instructions`), and an output file to
+  write it to. No slash command is needed.
+- The buffer is read-only while the chat works. Emacs is not blocked. A
+  busy chat is refused, and so is a second run on the same buffer.
+- When that chat's turn ends (other chats' turns do not count), the
+  selected lines (whole lines) are replaced with the pseudocode, as one
+  undo step. Undo brings the code back.
+- If the chat writes nothing, is closed, or takes longer than
+  `gm/bagatelle-eca-pseudocode-timeout`, the lines stay, and a message
   says where the output file is.
 
-This talks to Claude Code sessions running in herdr, not to ECA chats.
-`/pseudocode` is not a Claude Code built-in: see Requirements.
+The output file is a temporary file, outside the project, so ECA may ask
+you to approve the write in the chat.
 
 ## Tuning single packages
 
@@ -75,21 +87,29 @@ The package also binds expand-region's two commands to `M-=` and `M-+`.
 
 ## Requirements
 
-Emacs 31.1 or later. The Install block installs expand-region. The other
-tools are not Emacs packages; each is needed only for its own part:
+Emacs 31.1 or later. The Install block installs expand-region and ECA.
+The other tools are not Emacs packages; each is needed only for its own
+part:
 
 | Tool | Needed for | Install |
 | --- | --- | --- |
 | `bd` on `exec-path` | the bead commands and buttons | see [beads](https://github.com/gastownhall/beads) |
-| `hc` on `exec-path` | replace-with-pseudocode | see [herdr](https://github.com/herdrdev/herdr-core) |
-| A Claude Code session in herdr, with a `/pseudocode` command | replace-with-pseudocode | write your own slash command or skill by that name, or set `gm/bagatelle-herdr-pseudocode-command` to one you have. It must write only the pseudocode to the output file named in the request |
+| A running ECA session | `gm/bagatelle-eca-pseudocode-replace-region` | `M-x eca` in the project. The package loads ECA only when the command runs |
+| `hc` on `exec-path` | nothing yet: only `bagatelle--eca-herdr-beads-herdr.el` | see [herdr](https://github.com/herdrdev/herdr-core) |
 
-ECA is not required: the package never calls it.
+The command uses a few ECA internals (names with `--`), because ECA has
+no public way to send a prompt to one given chat, start a chat for a
+given session, or read chat titles and workspace folders:
+`eca-chat--send-prompt`, `eca-chat--new-chat`, `eca-chat--get-last-buffer`,
+`eca--session-workspace-folders`, `eca--sessions`, `eca-chat--title` and
+`eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
+from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 
 ## Install
 
 ```elisp
 (use-package expand-region :defer t)
+(use-package eca :defer t)
 (use-package bagatelle--eca-herdr-beads
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
        ;; Until initial-import is merged into main.
@@ -109,31 +129,33 @@ bd buffers) and, once expand-region loads, advice on expand-region.
 | `C-c f b` | `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
 | `C-c f B` | `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with priority and title) |
 | | `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
-| | `gm/bagatelle-herdr-replace-with-pseudocode` | Replace the region's lines with a Claude session's pseudocode |
+| | `gm/bagatelle-eca-pseudocode-replace-region` | Replace the region's lines with an ECA chat's pseudocode; with `C-u`, in a new chat |
 | `M-=` | `er/expand-region` (from expand-region) | Grow the selection |
 | `M-+` | `er/contract-region` (from expand-region) | Shrink it back |
 
-The keys are global and bound when the file loads. `C-c f` must be free or
-a prefix key in your config. To move a key, bind your own after the
-package loads.
+The keys are global and bound when the file loads. `C-c f` becomes a
+prefix key if it is not one already. If it is bound to a command, loading
+fails with an error that names the command and changes nothing: unbind
+or move that command, then load the package again. To move one of the
+package's keys, bind your own after the package loads.
 
 ## Settings
 
-All are in `M-x customize-group` for `gm/bagatelle-herdr` and
-`gm/bagatelle-beads`.
+All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode` and
+`gm/bagatelle-beads` (and `gm/bagatelle-herdr` once the herdr file is
+loaded).
 
 | Option | Default | What it is |
 | --- | --- | --- |
-| `gm/bagatelle-herdr-program` | `"hc"` | herdr's command |
-| `gm/bagatelle-herdr-pseudocode-command` | `"/pseudocode"` | The slash command sent to Claude |
-| `gm/bagatelle-herdr-pseudocode-timeout` | `1200` | Seconds to wait for the session's turn to end |
+| `gm/bagatelle-eca-pseudocode-instructions` | "Rewrite it as pseudocode: ..." | What the chat is told to do with the code |
+| `gm/bagatelle-eca-pseudocode-timeout` | `1200` | Seconds to wait for the chat's turn to end |
 | `gm/bagatelle-beads-program` | `"bd"` | beads' command |
+| `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
 
 ## Left to your own config
 
-- Installing and setting up herdr, beads and Claude Code.
-- The `/pseudocode` command itself: it is a prompt of your own, not code
-  this package can ship.
+- Installing and setting up ECA, beads and herdr, and starting an ECA
+  session in the project.
 
 ## Tests
 
@@ -141,7 +163,8 @@ All are in `M-x customize-group` for `gm/bagatelle-herdr` and
 emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
 ```
 
-29 tests. They use a fake `hc` script and never run `bd`.
+49 tests. They use a fake ECA (no ECA process) and a fake `hc` script,
+and never run `bd`.
 
 ## License
 

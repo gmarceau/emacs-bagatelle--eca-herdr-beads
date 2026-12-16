@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads.el --- Glue for agent work: herdr Claude sessions, beads ids, expand-region  -*- lexical-binding: t -*-
+;;; bagatelle--eca-herdr-beads.el --- Glue for agent work: ECA pseudocode, beads ids, expand-region  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -26,10 +26,9 @@
 ;; Small helpers for working with coding agents from Emacs.  Each
 ;; section owns one prefix:
 ;;
-;; - herdr (gm/bagatelle-herdr-): list the live Claude Code terminals
-;;   in herdr, and `gm/bagatelle-herdr-replace-with-pseudocode', which
-;;   asks one of them, through `hc send --wait', to replace the
-;;   region's lines with pseudocode.  Needs herdr's `hc' command.
+;; - eca-pseudocode (gm/bagatelle-eca-pseudocode-):
+;;   `gm/bagatelle-eca-pseudocode-replace-region' asks an ECA chat to
+;;   replace the region's lines with pseudocode.  Needs ECA.
 ;; - beads (gm/bagatelle-beads-): a `gm/bagatelle-beads-id'
 ;;   thing-at-point for issue ids of the bd (beads) tracker, commands
 ;;   that run `bd show' and `bd list' in compilation buffers, clickable
@@ -39,7 +38,9 @@
 ;;   markup, such as ECA chats.
 ;;
 ;; Loading this file sets everything up, keys included (see "Keys" at
-;; the end); there is no mode to turn on.
+;; the end); there is no mode to turn on.  The herdr code is in
+;; bagatelle--eca-herdr-beads-herdr.el, which this file does not load:
+;; it is not used yet.
 
 ;;; Code:
 
@@ -49,183 +50,275 @@
 (require 'subr-x)
 (require 'thingatpt)
 
-;;;; herdr: Claude terminals and replace-with-pseudocode
+;;;; eca-pseudocode: an ECA chat replaces lines with pseudocode
 
-(defgroup gm/bagatelle-herdr nil
-  "Talk to Claude Code sessions running in herdr."
+(defgroup gm/bagatelle-eca-pseudocode nil
+  "Ask an ECA chat to replace lines of code with pseudocode."
   :group 'tools
-  :prefix "gm/bagatelle-herdr-")
+  :prefix "gm/bagatelle-eca-pseudocode-")
 
-(defcustom gm/bagatelle-herdr-program "hc"
-  "The herdr `hc' command."
-  :type 'string)
-
-(defcustom gm/bagatelle-herdr-pseudocode-timeout 1200
-  "Seconds `hc send --wait' waits for the Claude session's turn to end."
+(defcustom gm/bagatelle-eca-pseudocode-timeout 1200
+  "Seconds to wait for the chat's turn to end before giving up.
+After that the buffer is writable again and the lines stay; the
+output file is kept, so a late answer can still be read there."
   :type 'integer)
 
-(defcustom gm/bagatelle-herdr-pseudocode-command "/pseudocode"
-  "The Claude slash command that turns code into pseudocode.
-It is not part of Claude Code: write your own command or skill by
-this name, or set this to one you have."
+(defcustom gm/bagatelle-eca-pseudocode-instructions
+  "Rewrite it as pseudocode: the same steps in the same order, with \
+the same nesting and indentation, in short plain words instead of \
+syntax."
+  "What the chat is asked to do with the code.
+It goes in the middle of the request, between the sentence that names
+the input file and the one that names the output file."
   :type 'string)
 
-(defvar gm/bagatelle-herdr-pseudocode-terminal nil
-  "The herdr terminal of the Claude session that writes pseudocode.
-Nil until `gm/bagatelle-herdr-read-pseudocode-terminal' saves a choice.")
+(defvar gm/bagatelle-eca-pseudocode-chat nil
+  "The ECA chat buffer that last got a request, or nil.
+It is the default of `gm/bagatelle-eca-pseudocode-read-chat'.")
 
-(defun gm/bagatelle-herdr-claude-terminals ()
-  "Return the live Claude terminals in herdr, as (ADDRESS . WHERE) pairs.
-ADDRESS is such as \"t6\", WHERE such as \"project / Tab\"."
-  (with-temp-buffer
-    (unless (eq 0 (call-process gm/bagatelle-herdr-program nil '(t nil) nil "ls" "--json"))
-      (user-error "`hc ls' failed"))
-    (goto-char (point-min))
-    (let ((terminals (alist-get 'terminals (json-parse-buffer :object-type 'alist
-                                                              :array-type 'list
-                                                              :null-object nil))))
-      (seq-keep (lambda (terminal)
-                  (let-alist terminal
-                    (when (and (equal .state "live") (string-match-p "claude" (or .agent "")))
-                      (cons .address .where))))
-                terminals))))
+;; ECA is not required at load time.  These are ECA's; the ones whose
+;; names have a double hyphen are internal to ECA: there is no public
+;; way to send to one given chat, to create a chat for a given session,
+;; or to list the sessions, chat titles and workspace folders.
+(defvar eca--sessions)
+(defvar eca-chat-finished-hook)
+(defvar eca-chat--title)
+(defvar eca-chat--custom-title)
+(declare-function eca-session-for-root "eca-util" (root))
+(declare-function eca--session-workspace-folders "eca-util" (session))
+(declare-function eca-chat-buffers "eca-chat" (session))
+(declare-function eca-chat-status "eca-chat" (buffer))
+(declare-function eca-chat--send-prompt "eca-chat" (session prompt))
+(declare-function eca-chat--new-chat "eca-chat" (session))
+(declare-function eca-chat--get-last-buffer "eca-chat" (session))
+(declare-function project-root "project" (project))
 
-(defun gm/bagatelle-herdr-read-pseudocode-terminal ()
-  "Ask for a Claude terminal in herdr and return its address.
-The default is `gm/bagatelle-herdr-pseudocode-terminal'.  Each
-candidate is an address and its herdr tab, such as \"t6 project /
-Planner\", so typing a tab name finds its terminal.  Save the address
-in `gm/bagatelle-herdr-pseudocode-terminal'.  Signal `user-error' on
-empty input when there is no default."
-  (let* ((candidates (mapcar (lambda (terminal) (format "%s %s" (car terminal) (cdr terminal)))
-                             (gm/bagatelle-herdr-claude-terminals)))
-         (default (and gm/bagatelle-herdr-pseudocode-terminal
-                       (or (seq-find (lambda (candidate)
-                                       (string-prefix-p
-                                        (concat gm/bagatelle-herdr-pseudocode-terminal " ")
-                                        candidate))
-                                     candidates)
-                           gm/bagatelle-herdr-pseudocode-terminal)))
-         (choice (completing-read (format-prompt "Claude terminal" default)
-                                  candidates nil nil nil nil default)))
-    (when (string-blank-p choice) (user-error "No terminal"))
-    (setq gm/bagatelle-herdr-pseudocode-terminal (car (split-string choice)))))
+(defun gm/bagatelle-eca-pseudocode--chat-title (buffer)
+  "Return the title of the ECA chat in BUFFER, or its buffer name."
+  (with-current-buffer buffer
+    (or (bound-and-true-p eca-chat--custom-title)
+        (bound-and-true-p eca-chat--title)
+        (buffer-name))))
 
-(cl-defstruct (gm/bagatelle-herdr--request
-               (:constructor gm/bagatelle-herdr--request-create)
+(defun gm/bagatelle-eca-pseudocode-chats ()
+  "Return the open ECA chats, as (LABEL SESSION BUFFER) lists.
+LABEL is the workspace folder's name and the chat's title, such as
+\"dotfiles: Fix the tests\".  Labels are unique: a repeated one gets
+the buffer name added."
+  (let (seen chats)
+    (dolist (session (and (boundp 'eca--sessions) (mapcar #'cdr eca--sessions)))
+      (let ((workspace (file-name-nondirectory
+                        (directory-file-name
+                         (or (car (eca--session-workspace-folders session)) "")))))
+        (dolist (buffer (eca-chat-buffers session))
+          (let ((label (format "%s: %s" workspace
+                               (gm/bagatelle-eca-pseudocode--chat-title buffer))))
+            (when (member label seen)
+              (setq label (format "%s (%s)" label (buffer-name buffer))))
+            (push label seen)
+            (push (list label session buffer) chats)))))
+    (nreverse chats)))
+
+(defun gm/bagatelle-eca-pseudocode-read-chat ()
+  "Ask for an open ECA chat and return it as (SESSION BUFFER).
+The candidates are the labels of `gm/bagatelle-eca-pseudocode-chats',
+so typing a workspace or a title finds the chat.  The default is
+`gm/bagatelle-eca-pseudocode-chat' when it is still open.  Save the
+choice there.  Signal `user-error' when no chat is open, or on empty
+input when there is no default."
+  (let* ((chats (or (gm/bagatelle-eca-pseudocode-chats)
+                    (user-error "No ECA chat is open; start one with M-x eca")))
+         (default (car (seq-find (lambda (chat) (eq (nth 2 chat) gm/bagatelle-eca-pseudocode-chat))
+                                 chats)))
+         (choice (completing-read (format-prompt "ECA chat" default)
+                                  (mapcar #'car chats) nil t nil nil default))
+         (chat (or (assoc choice chats) (user-error "No chat"))))
+    (setq gm/bagatelle-eca-pseudocode-chat (nth 2 chat))
+    (cdr chat)))
+
+(defun gm/bagatelle-eca-pseudocode--project-root ()
+  "Return the current buffer's project root, else `default-directory'."
+  (if-let* ((project (project-current)))
+      (project-root project)
+    default-directory))
+
+(defun gm/bagatelle-eca-pseudocode-new-chat ()
+  "Start a new chat in the ECA session that owns this buffer's folder.
+Return (SESSION BUFFER), BUFFER being the new chat.  The session is
+the one whose workspace folder holds `default-directory'.
+Save the chat in `gm/bagatelle-eca-pseudocode-chat'.  Do not start a
+session: signal `user-error' when none owns the folder."
+  (require 'eca nil t)
+  (let ((session (and (fboundp 'eca-session-for-root)
+                      (eca-session-for-root default-directory))))
+    (unless session
+      (user-error "No ECA session owns %s; start one there with M-x eca"
+                  (abbreviate-file-name (gm/bagatelle-eca-pseudocode--project-root))))
+    (eca-chat--new-chat session)
+    (let ((buffer (eca-chat--get-last-buffer session)))
+      (setq gm/bagatelle-eca-pseudocode-chat buffer)
+      (list session buffer))))
+
+(cl-defstruct (gm/bagatelle-eca-pseudocode--request
+               (:constructor gm/bagatelle-eca-pseudocode--request-create)
                (:copier nil))
-  "One run of `gm/bagatelle-herdr-replace-with-pseudocode'."
+  "One run of `gm/bagatelle-eca-pseudocode-replace-region'."
   buffer          ; the buffer whose lines are replaced
   start stop      ; markers around the lines
   first-line last-line
   newline         ; "\n" when the lines end with a newline, else ""
-  terminal        ; the herdr terminal, such as "t6"
-  input output)   ; the temporary files
+  chat chat-name  ; the ECA chat buffer, and its name for messages
+  input output    ; the temporary files
+  on-finished on-killed ; the hook functions set in the chat buffer
+  timer
+  done)           ; non-nil once finished
 
-(defun gm/bagatelle-herdr--make-request (beg end terminal)
-  "Return a `gm/bagatelle-herdr--request' for lines BEG to END, for TERMINAL.
+(defun gm/bagatelle-eca-pseudocode--make-request (beg end chat)
+  "Return a `gm/bagatelle-eca-pseudocode--request' for lines BEG to END, for CHAT.
 Expand BEG and END to full lines and count lines from the buffer's
-start, even when narrowed.  Leave the temporary files unset."
+start, even when narrowed.  Leave the files, hooks and timer unset."
   (let ((beg (save-excursion (goto-char beg) (line-beginning-position)))
         (end (save-excursion (goto-char end) (if (bolp) end (line-beginning-position 2)))))
-    (gm/bagatelle-herdr--request-create
+    (gm/bagatelle-eca-pseudocode--request-create
      :buffer (current-buffer)
      :start (copy-marker beg)
      :stop (copy-marker end t)
      :first-line (line-number-at-pos beg t)
      :last-line (line-number-at-pos (max beg (1- end)) t)
      :newline (if (eq (char-before end) ?\n) "\n" "")
-     :terminal terminal)))
+     :chat chat
+     :chat-name (and (buffer-live-p chat) (buffer-name chat)))))
 
-(defun gm/bagatelle-herdr--pseudocode-prompt (request)
-  "Return the text that `hc send' types for REQUEST.
+(defun gm/bagatelle-eca-pseudocode--prompt (request)
+  "Return the text sent to the chat for REQUEST.
 It names the input file, the buffer's file name and line range when
-the buffer visits a file, and the output file."
+the buffer visits a file, the instructions, and the output file."
   (with-slots (buffer first-line last-line input output)
       request
-    (format "%s the code in %s%s. Write only the pseudocode to %s."
-            gm/bagatelle-herdr-pseudocode-command
+    (format "Read the code in %s%s. %s Write only the pseudocode to %s \
+\(it exists and is empty: overwrite it), and change no other file."
             input
             (if (buffer-file-name buffer)
                 (format ", lines %d-%d of %s" first-line last-line
                         (abbreviate-file-name (buffer-file-name buffer)))
               "")
+            gm/bagatelle-eca-pseudocode-instructions
             output)))
 
-(defun gm/bagatelle-herdr--pseudocode-finish (request process)
-  "Finish REQUEST after `hc send --wait' PROCESS exits.
-Make REQUEST's buffer writable again.  When PROCESS succeeded and the
-output file has text, replace the lines with it, as one undo step, and
-delete the output file; otherwise keep it and name it in the message,
-with `hc''s output.  Delete the input file, PROCESS's buffer and the
-markers."
-  (with-slots (buffer start stop first-line last-line newline terminal input output)
+(defun gm/bagatelle-eca-pseudocode--release (request)
+  "Mark REQUEST done and undo its setup.
+Cancel the timer, remove the hooks from the chat buffer, make
+REQUEST's buffer writable again, delete the input file and free the
+markers.  Leave the output file."
+  (with-slots (buffer start stop chat input on-finished on-killed timer done)
       request
+    (setf done t)
+    (when timer (cancel-timer timer))
+    (when (buffer-live-p chat)
+      (with-current-buffer chat
+        (remove-hook 'eca-chat-finished-hook on-finished t)
+        (remove-hook 'kill-buffer-hook on-killed t)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer (setq buffer-read-only nil)))
-    (let ((text (with-temp-buffer
-                  (insert-file-contents output)
-                  (string-trim-right (buffer-string)))))
-      (if (or (/= 0 (process-exit-status process))
-              (string-empty-p text)
-              (not (buffer-live-p buffer)))
-          (message "No pseudocode from %s for lines %d-%d; it goes to %s. hc: %s"
-                   terminal first-line last-line output
-                   (with-current-buffer (process-buffer process)
-                     (string-trim (buffer-string))))
-        (with-current-buffer buffer
-          (undo-boundary)
-          (save-excursion
-            (goto-char start)
-            (delete-region start stop)
-            (insert text newline)))
-        (delete-file output)
-        (message "Pseudocode from %s replaced lines %d-%d" terminal first-line last-line)))
-    (kill-buffer (process-buffer process))
     (delete-file input)
     (set-marker start nil)
     (set-marker stop nil)))
 
+(defun gm/bagatelle-eca-pseudocode--finish (request &optional failure)
+  "Finish REQUEST: the chat's turn ended, or FAILURE happened.
+FAILURE is nil or a string that says what went wrong.  Do nothing when
+REQUEST is already finished.  Undo the setup with
+`gm/bagatelle-eca-pseudocode--release'.  Without FAILURE, when the
+output file has text, replace the lines with it, as one undo step, and
+delete the output file; otherwise keep it and name it in the message."
+  (with-slots (buffer start stop first-line last-line newline chat-name output done)
+      request
+    (unless done
+      (unwind-protect
+          (let ((text (if (file-exists-p output)
+                          (with-temp-buffer
+                            (insert-file-contents output)
+                            (string-trim-right (buffer-string)))
+                        "")))
+            (cond (failure)
+                  ((not (buffer-live-p buffer)) (setq failure "the buffer was killed"))
+                  ((string-empty-p text) (setq failure "the chat wrote nothing")))
+            (if failure
+                (message "No pseudocode from %s for lines %d-%d (%s); it goes to %s"
+                         chat-name first-line last-line failure output)
+              (with-current-buffer buffer
+                (let ((buffer-read-only nil))
+                  (undo-boundary)
+                  (save-excursion
+                    (goto-char start)
+                    (delete-region start stop)
+                    (insert text newline))))
+              (delete-file output)
+              (message "Pseudocode from %s replaced lines %d-%d" chat-name first-line last-line)))
+        (gm/bagatelle-eca-pseudocode--release request)))))
+
 ;;;###autoload
-(defun gm/bagatelle-herdr-replace-with-pseudocode (beg end terminal)
-  "Replace the lines from BEG to END with Claude's pseudocode for them.
+(defun gm/bagatelle-eca-pseudocode-replace-region (beg end session chat)
+  "Replace the lines from BEG to END with pseudocode written by an ECA chat.
+SESSION is the ECA session and CHAT the chat buffer.  Interactively,
+read the chat with `gm/bagatelle-eca-pseudocode-read-chat'; with a
+prefix argument, start a new chat at the root of the buffer's ECA
+workspace instead, with `gm/bagatelle-eca-pseudocode-new-chat'.
+
 Expand the region to full lines.  Write the lines to a temporary file
-and send the Claude session in TERMINAL a request with `hc send
---wait': the file, the buffer's file name and line range, and an
-output file.  Make the buffer read-only until the turn ends, then
+and send CHAT a request that names that file, the buffer's file name
+and line range, `gm/bagatelle-eca-pseudocode-instructions', and an
+output file.  Make the buffer read-only until CHAT's turn ends, then
 replace the lines with the output file's text.  This runs
-asynchronously.  Undo or revert to get the code back.  Return the `hc'
-process.
+asynchronously.  Undo or revert to get the code back.  Give up after
+`gm/bagatelle-eca-pseudocode-timeout' seconds, or when CHAT is killed.
+Return the request.
 
 Signal an error when the buffer is read-only, so a second run on the
-same buffer waits for the first.  Interactively, also signal
-`user-error' when there is no active region."
+same buffer waits for the first, and `user-error' when CHAT is not
+open or is busy.  Interactively, also signal `user-error' when there
+is no active region."
   (interactive (progn
                  (barf-if-buffer-read-only)
                  (unless (use-region-p) (user-error "No region"))
-                 (list (region-beginning) (region-end)
-                       (gm/bagatelle-herdr-read-pseudocode-terminal))))
+                 (append (list (region-beginning) (region-end))
+                         (if current-prefix-arg
+                             (gm/bagatelle-eca-pseudocode-new-chat)
+                           (gm/bagatelle-eca-pseudocode-read-chat)))))
   (barf-if-buffer-read-only)
-  (let ((request (gm/bagatelle-herdr--make-request beg end terminal))
-        (extension (and buffer-file-name (file-name-extension buffer-file-name))))
-    (with-slots (start stop first-line last-line input output)
+  (unless (buffer-live-p chat) (user-error "The ECA chat is not open"))
+  (unless (eq (eca-chat-status chat) 'idle)
+    (user-error "%s is busy; try again when its turn ends" (buffer-name chat)))
+  (let ((request (gm/bagatelle-eca-pseudocode--make-request beg end chat))
+        (extension (and buffer-file-name (file-name-extension buffer-file-name)))
+        (sent nil))
+    (with-slots (start stop first-line last-line chat-name input output on-finished on-killed timer)
         request
       (setf input (make-temp-file "pseudocode-in-" nil
                                   (if extension (concat "." extension) ".txt")
                                   (buffer-substring-no-properties start stop))
-            output (make-temp-file "pseudocode-out-" nil ".txt"))
-      (prog1 (make-process
-              :name "pseudocode"
-              :buffer (generate-new-buffer " *pseudocode*")
-              :command (list gm/bagatelle-herdr-program "send" "--wait"
-                             "--timeout" (number-to-string gm/bagatelle-herdr-pseudocode-timeout)
-                             terminal (gm/bagatelle-herdr--pseudocode-prompt request))
-              :sentinel (lambda (process _event)
-                          (unless (process-live-p process)
-                            (gm/bagatelle-herdr--pseudocode-finish request process))))
-        (setq buffer-read-only t)
-        (deactivate-mark)
-        (message "Sent lines %d-%d to %s" first-line last-line terminal)))))
+            output (make-temp-file "pseudocode-out-" nil ".txt")
+            on-finished (lambda () (gm/bagatelle-eca-pseudocode--finish request))
+            on-killed (lambda () (gm/bagatelle-eca-pseudocode--finish
+                                  request "the chat was closed")))
+      (unwind-protect
+          (progn
+            (with-current-buffer chat
+              (add-hook 'eca-chat-finished-hook on-finished nil t)
+              (add-hook 'kill-buffer-hook on-killed nil t)
+              (let ((inhibit-read-only t))
+                (eca-chat--send-prompt session (gm/bagatelle-eca-pseudocode--prompt request))))
+            (setq sent t))
+        (unless sent
+          (gm/bagatelle-eca-pseudocode--release request)
+          (delete-file output)))
+      (setf timer (run-with-timer gm/bagatelle-eca-pseudocode-timeout nil
+                                  #'gm/bagatelle-eca-pseudocode--finish
+                                  request "timed out"))
+      (setq buffer-read-only t)
+      (deactivate-mark)
+      (message "Sent lines %d-%d to %s" first-line last-line chat-name)
+      request)))
 
 ;;;; beads: bead ids at point, bd show and bd list
 
@@ -518,6 +611,22 @@ This is after advice on `er/expand-region' and `er/contract-region'."
 (autoload 'er/expand-region "expand-region" nil t)
 (autoload 'er/contract-region "expand-region" nil t)
 
+(defun gm/bagatelle-beads--ensure-prefix (key)
+  "Make KEY a prefix key in the global map, or signal an error.
+A key that is unbound becomes a prefix key; one that already is a
+prefix key is left alone.  A key bound to a command is an error that
+names the command, and nothing is changed: unbind it first, or move
+it, then load this package again."
+  (let ((old (keymap-lookup (current-global-map) key)))
+    ;; A number means a shorter prefix of KEY is unbound or is a command:
+    ;; `keymap-global-set' then creates it, or fails by itself.
+    (cond ((or (null old) (numberp old))
+           (keymap-global-set key (make-sparse-keymap)))
+          ((keymapp old))
+          (t (error "%s is bound to `%s'; this package needs it as a prefix key for the bead commands (unbind or move it, then load the package again)"
+                    key old)))))
+
+(gm/bagatelle-beads--ensure-prefix "C-c f")
 (keymap-global-set "C-c f b" #'gm/bagatelle-beads-show-bead-at-point)
 (keymap-global-set "C-c f B" #'gm/bagatelle-beads-show-bead)
 (keymap-global-set "M-=" #'er/expand-region)
