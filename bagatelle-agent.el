@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads.el --- Glue for agent work: herdr Claude sessions, beads ids, expand-region  -*- lexical-binding: t -*-
+;;; bagatelle-agent.el --- Glue for agent work: herdr Claude sessions, beads ids, expand-region  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -39,6 +39,9 @@
 ;;   markup, such as ECA chats.
 ;;
 ;; Loading this file sets everything up; there is no mode to turn on.
+;;
+;; The package is `bagatelle-agent'; its repo is named
+;; emacs-bagatelle--eca-herdr-beads after the tools it touches.
 
 ;;; Code:
 
@@ -484,5 +487,5 @@ Interactively, a prefix argument prompts for PARENT, with completion."
   (advice-add 'er/expand-region :after #'gm/bagatelle-er--keep-point)
   (advice-add 'er/contract-region :after #'gm/bagatelle-er--keep-point))
 
-(provide 'bagatelle--eca-herdr-beads)
-;;; bagatelle--eca-herdr-beads.el ends here
+(provide 'bagatelle-agent)
+;;; bagatelle-agent.el ends here

@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads-test.el --- Tests for bagatelle--eca-herdr-beads  -*- lexical-binding: t -*-
+;;; bagatelle-agent-test.el --- Tests for bagatelle-agent  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 ;; SPDX-License-Identifier: GPL-3.0-or-later
@@ -6,7 +6,7 @@
 ;;; Commentary:
 
 ;; Run from the repo root:
-;;   emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
+;;   emacs -Q --batch -L . -l test/bagatelle-agent-test.el -f ert-run-tests-batch-and-exit
 ;; `hc' is a fake shell script made in a temporary file.  `bd' is never
 ;; run: the tests fill the issue-prefix cache for a temporary directory.
 
@@ -18,7 +18,7 @@
 (require 'compile)
 (add-to-list 'load-path
              (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
-(require 'bagatelle--eca-herdr-beads)
+(require 'bagatelle-agent)
 
 ;;;; Helpers
 
@@ -324,4 +324,4 @@ The prefix is put in the cache, so `bd' is never run."
     (gm/bagatelle-er--keep-point)
     (should disable-point-adjustment)))
 
-;;; bagatelle--eca-herdr-beads-test.el ends here
+;;; bagatelle-agent-test.el ends here

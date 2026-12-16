@@ -18,6 +18,9 @@ The repo also tunes
 [expand-region](https://github.com/magnars/expand-region.el), though the
 name does not list it.
 
+The Emacs package inside is called `bagatelle-agent` (file
+`bagatelle-agent.el`): the double hyphen belongs to the repo name only.
+
 ## What it does
 
 Three independent parts, each with its own prefix.
@@ -71,7 +74,7 @@ you use it:
 | er, and the beads stop in expand-region | the `expand-region` package (the tweaks install when it loads) |
 
 ```elisp
-(use-package bagatelle--eca-herdr-beads
+(use-package bagatelle-agent
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
        :rev :newest)
   :demand t)
@@ -119,7 +122,7 @@ All are in `M-x customize-group` for `gm/bagatelle-herdr` and
 ## Tests
 
 ```sh
-emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
+emacs -Q --batch -L . -l test/bagatelle-agent-test.el -f ert-run-tests-batch-and-exit
 ```
 
 The tests use a fake `hc` script and never run `bd`.
