@@ -1,4 +1,4 @@
-;;; bagatelle-agent.el --- Glue for agent work: herdr Claude sessions, beads ids, expand-region  -*- lexical-binding: t -*-
+;;; bagatelle--eca-herdr-beads.el --- Glue for agent work: herdr Claude sessions, beads ids, expand-region  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -38,10 +38,8 @@
 ;; - er (gm/bagatelle-er-): expand-region tweaks for buffers that hide
 ;;   markup, such as ECA chats.
 ;;
-;; Loading this file sets everything up; there is no mode to turn on.
-;;
-;; The package is `bagatelle-agent'; its repo is named
-;; emacs-bagatelle--eca-herdr-beads after the tools it touches.
+;; Loading this file sets everything up, keys included (see "Keys" at
+;; the end); there is no mode to turn on.
 
 ;;; Code:
 
@@ -231,10 +229,6 @@ same buffer waits for the first.  Interactively, also signal
 
 ;;;; beads: bead ids at point, bd show and bd list
 
-;; Ids are recognized only with the issue prefix of the beads database
-;; above `default-directory' (such as proj-ee5.10), so hyphenated words
-;; don't match.
-
 (defgroup gm/bagatelle-beads nil
   "Bead ids of the bd (beads) issue tracker."
   :group 'tools
@@ -275,7 +269,10 @@ same buffer waits for the first.  Interactively, also signal
       prefix)))
 
 (defun gm/bagatelle-beads-id-regexp ()
-  "Regexp matching a bead id of this project, or nil."
+  "Regexp matching a bead id of this project, or nil.
+An id counts only with the issue prefix of the beads database above
+`default-directory' (such as proj-ee5.10), so ordinary hyphenated
+words don't match."
   (when-let* ((prefix (gm/bagatelle-beads-prefix)))
     ;; Hash of 3-8 base36 chars (or a sequential number), then .N children.
     ;; \> so a hash starting with a digit (arch-5st) isn't cut to arch-5.
@@ -301,20 +298,23 @@ same buffer waits for the first.  Interactively, also signal
 (put 'gm/bagatelle-beads-id 'bounds-of-thing-at-point
      #'gm/bagatelle-beads--bounds-of-id-at-point)
 
-;; Expand-region stop at the whole bead id.  Added to the default list as
-;; soon as it is built, before the mode-specific lists copy it.
 (defun gm/bagatelle-beads-er-mark-id ()
-  "Mark the bead id around point, for `er/try-expand-list'."
+  "Mark the whole bead id around point; do nothing when there is none.
+In `er/try-expand-list', this makes expand-region stop on the id
+\(proj-ee5.10) on its way from a part of it to the sentence."
   (when-let* ((bounds (bounds-of-thing-at-point 'gm/bagatelle-beads-id)))
     (goto-char (car bounds))
     (set-mark (cdr bounds))))
 
-;; An id that ends a sentence ("proj-ee5.10.") still loses to a smaller
-;; expansion that includes the period, so also clamp any expansion that
-;; would pass over the id.  (Advice runs after the original pushed the
-;; contract-region history.)
 (defun gm/bagatelle-beads--er-stop-at-id (orig &rest args)
-  "Around `er--expand-region-1' (ORIG with ARGS): stop at the bead id."
+  "Select the whole bead id when an expansion from inside it would pass it.
+`gm/bagatelle-beads-er-mark-id' alone is not enough: an id that ends a
+sentence (\"proj-ee5.10.\") loses to a smaller expansion that takes in
+the period.
+
+This is around advice on `er--expand-region-1' (ORIG with ARGS).  It
+changes the region after ORIG has pushed its history, so
+`er/contract-region' still works."
   (let* ((start (if (use-region-p) (region-beginning) (point)))
          (end (if (use-region-p) (region-end) (point)))
          (bounds (bounds-of-thing-at-point 'gm/bagatelle-beads-id)))
@@ -327,6 +327,9 @@ same buffer waits for the first.  Interactively, also signal
         (goto-char (car bounds))
         (set-mark (cdr bounds))))))
 
+;; Add the stop to the default list as soon as er-basic-expansions has
+;; built it: expand-region's mode-specific files copy the default list
+;; when they load, and would miss a later addition.
 (with-eval-after-load 'er-basic-expansions
   (setq-default er/try-expand-list
                 (append (default-value 'er/try-expand-list)
@@ -338,8 +341,10 @@ same buffer waits for the first.  Interactively, also signal
   (concat "CLICOLOR_FORCE=1 " gm/bagatelle-beads-program " "))
 
 (defun gm/bagatelle-beads-compile (args &optional name-function)
-  "Run bd with ARGS (a string) in color, from the beads root.
-NAME-FUNCTION names the buffer, as in `compilation-start'."
+  "Show the output of bd with ARGS (a string), in color, in a compilation buffer.
+A compilation buffer, so \\`g' runs the command again and the bead ids
+in it become buttons.  Run bd from the beads root.  NAME-FUNCTION
+names the buffer, as in `compilation-start'."
   (let ((default-directory (or (gm/bagatelle-beads-root) default-directory))
         ;; Keep the window at the top of bd's output.
         (compilation-scroll-output nil))
@@ -349,12 +354,16 @@ NAME-FUNCTION names the buffer, as in `compilation-start'."
     (compilation-start (concat (gm/bagatelle-beads--command-prefix) args " </dev/null")
                        nil name-function)))
 
-;; bd prints a paragraph as one long line, which compilation mode would hide
-;; behind a "[…]" button (`compilation-max-output-line-length').  A hook on
-;; the buffer, not a `let' around `compilation-start': output arrives
-;; asynchronously, and `recompile' bypasses `gm/bagatelle-beads-compile'.
 (defun gm/bagatelle-beads--show-long-lines (_process)
-  "In bd compilation buffers, don't hide long output lines."
+  "Show long output lines whole in bd compilation buffers.
+bd prints a paragraph as one long line, which compilation mode would
+otherwise hide behind a \"[…]\" button
+\(`compilation-max-output-line-length').
+
+This runs in `compilation-start-hook' and sets the variable in the
+buffer.  A `let' around `compilation-start' would not do: output
+arrives after the `let' has ended, and `recompile' does not go through
+`gm/bagatelle-beads-compile'."
   (when (string-prefix-p (gm/bagatelle-beads--command-prefix) (car compilation-arguments))
     (setq-local compilation-max-output-line-length nil)))
 (add-hook 'compilation-start-hook #'gm/bagatelle-beads--show-long-lines)
@@ -366,8 +375,10 @@ NAME-FUNCTION names the buffer, as in `compilation-start'."
 
 ;;;###autoload
 (defun gm/bagatelle-beads-show-bead-at-point (id)
-  "Run `bd show ID' for the bead in the region, at point, or read.
-Interactively, ID is the region, else the bead id at point, else read."
+  "Show the bead ID with `bd show', in a buffer named after it.
+Interactively, ID is the region's text, else the bead id at point,
+else read from the minibuffer, so one key works wherever an id is
+written."
   (interactive
    (list (or (and (use-region-p)
                   (string-trim (buffer-substring-no-properties
@@ -415,15 +426,17 @@ can't be built, fall back to plain `read-string'."
 
 ;;;###autoload
 (defun gm/bagatelle-beads-show-bead (id)
-  "Prompt for a bead ID with completion, then run `bd show' on it.
-Candidates are `bd list''s ids, annotated with their subject line."
+  "Show the bead ID with `bd show', reading ID with completion.
+Candidates are `bd list''s ids, each annotated with its priority and
+title, so you can find a bead without knowing its id."
   (interactive (list (gm/bagatelle-beads--read-id "Bead: ")))
   (gm/bagatelle-beads--show id))
 
 ;;;###autoload
 (defun gm/bagatelle-beads-show-beads (&optional parent)
-  "Run `bd list' in color, in the *compilation* buffer.
-With PARENT (an epic's id), list only its children, `bd list --parent'.
+  "List the project's beads with `bd list', in the *compilation* buffer.
+Each id in the list is a button that shows its bead.  With PARENT (an
+epic's id), list only its children, `bd list --parent'.
 Interactively, a prefix argument prompts for PARENT, with completion."
   (interactive
    (list (when current-prefix-arg (gm/bagatelle-beads--read-id "Epic: "))))
@@ -431,7 +444,8 @@ Interactively, a prefix argument prompts for PARENT, with completion."
                                       (when parent
                                         (concat " --parent " (shell-quote-argument parent))))))
 
-;; Clickable bead ids in compilation output (bd list, bd show, ...).
+;; The button `gm/bagatelle-beads--buttonize-ids' puts on each bead id
+;; in compilation output (bd list, bd show, ...).
 (define-button-type 'gm/bagatelle-beads-id-button
   'mouse-face 'highlight
   'follow-link t
@@ -439,7 +453,9 @@ Interactively, a prefix argument prompts for PARENT, with completion."
   'action (lambda (button) (gm/bagatelle-beads-show-bead-at-point (button-label button))))
 
 (defun gm/bagatelle-beads--buttonize-ids ()
-  "Make bead ids in the latest compilation output into buttons."
+  "Make the bead ids in the latest compilation output into buttons.
+Click or \\`RET' on one runs `bd show' on it, so you can walk from a
+list to a bead, and from a bead to its parent or children."
   (when-let* ((regexp (gm/bagatelle-beads-id-regexp)))
     (let ((case-fold-search nil)
           (end (point)))                ; end of the new output
@@ -458,28 +474,35 @@ Interactively, a prefix argument prompts for PARENT, with completion."
                                                            'font-lock-face)
                                         '(:underline nil)))))))))
 
-;; Depth 90: after `ansi-color-compilation-filter' removes the escapes,
-;; which would otherwise sit against the ids and fail the boundary check.
+;; Depth 90, so it runs after `ansi-color-compilation-filter' removes
+;; the escapes, which would otherwise sit against the ids and fail the
+;; boundary check.
 (add-hook 'compilation-filter-hook #'gm/bagatelle-beads--buttonize-ids 90)
 
 ;;;; er: expand-region where markup is hidden
 
-;; Point on the opening backtick of `name` expands like point on its first
-;; character (word, symbol, ...) instead of jumping to the paragraph.
-;; Not in Lisp, where `foo' is quoting.
 (defun gm/bagatelle-er--skip-opening-backtick (&rest _)
-  "Before `er--expand-region-1': step off an opening backtick."
+  "Move point from the opening backtick of \=`name\=` onto the name.
+Then expand-region starts with the word or symbol, as it does with
+point on the first character, instead of jumping to the paragraph.
+Do nothing when the region is active, or in Lisp modes, where
+\=`foo\=' is quoting.
+
+This is before advice on `er--expand-region-1'."
   (when (and (not (use-region-p))
              (not (derived-mode-p 'lisp-data-mode))
              (eq (char-after) ?`)
              (memq (char-syntax (or (char-after (1+ (point))) ?\s)) '(?w ?_)))
     (forward-char)))
 
-;; Where markup is hidden (ECA chat, markdown-hide-markup), the command loop
-;; moves point off the edge of an invisible backtick, so the next expansion
-;; starts from `eca instead of eca and skips the symbol.
 (defun gm/bagatelle-er--keep-point (&rest _)
-  "Keep point where expand-region put it, even next to invisible markup."
+  "Keep point where expand-region put it, even next to invisible markup.
+Where markup is hidden (an ECA chat, `markdown-hide-markup'), the
+command loop would move point off the edge of an invisible backtick,
+and the next expansion would start from \=`eca instead of eca and
+skip the symbol.
+
+This is after advice on `er/expand-region' and `er/contract-region'."
   (setq disable-point-adjustment t))
 
 (with-eval-after-load 'expand-region-core
@@ -487,5 +510,18 @@ Interactively, a prefix argument prompts for PARENT, with completion."
   (advice-add 'er/expand-region :after #'gm/bagatelle-er--keep-point)
   (advice-add 'er/contract-region :after #'gm/bagatelle-er--keep-point))
 
-(provide 'bagatelle-agent)
-;;; bagatelle-agent.el ends here
+;;;; Keys
+
+;; The author's keys, bound when the file loads.  expand-region is a
+;; separate package: the autoloads make its two keys load it on first
+;; use even where it has no autoloads of its own.
+(autoload 'er/expand-region "expand-region" nil t)
+(autoload 'er/contract-region "expand-region" nil t)
+
+(keymap-global-set "C-c f b" #'gm/bagatelle-beads-show-bead-at-point)
+(keymap-global-set "C-c f B" #'gm/bagatelle-beads-show-bead)
+(keymap-global-set "M-=" #'er/expand-region)
+(keymap-global-set "M-+" #'er/contract-region)
+
+(provide 'bagatelle--eca-herdr-beads)
+;;; bagatelle--eca-herdr-beads.el ends here

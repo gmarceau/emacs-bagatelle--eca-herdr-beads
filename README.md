@@ -3,103 +3,119 @@
 A *bagatelle* is a short, light piece of music, often a variation on
 someone else's tune. This repo is one: my own tuning of, and glue between,
 the tools in its name. It is not the official repo of any of them, and it
-does not re-implement them. The part after `--` names the tools it touches:
+does not re-implement them. The part after `--` names the tools it touches.
+
+The Emacs package is `bagatelle--eca-herdr-beads`, one file.
+
+## The tools
 
 - [ECA](https://github.com/editor-code-assistant/eca-emacs), the Editor
-  Code Assistant, is the context: these helpers came out of working with
-  coding agents from Emacs, and the expand-region tweaks are for ECA chat
-  buffers.
-- [herdr](https://github.com/herdrdev/herdr-core) runs coding agents in
-  terminals that stay alive; its command is `hc`.
-- [beads](https://github.com/gastownhall/beads) is an issue tracker for
-  agents; its command is `bd`.
+  Code Assistant, puts a chat with a coding agent in an Emacs buffer. The
+  chat is rendered markdown with the markup hidden: you see `name`, and the
+  backticks around it are in the buffer but invisible.
+- [herdr](https://github.com/herdrdev/herdr-core) runs coding agents, such
+  as Claude Code, in terminals that stay alive, each in a named tab. Its
+  command `hc` lists the terminals and types text into one of them.
+- [beads](https://github.com/gastownhall/beads) is an issue tracker made
+  for coding agents. Its command is `bd`. Issues ("beads") have ids such as
+  `proj-ee5.10`: the project's prefix, a short hash, then child numbers.
+  Agents write these ids everywhere: in chats, commit messages and notes.
+- [expand-region](https://github.com/magnars/expand-region.el) grows the
+  selection one step at a time: word, symbol, string, sentence, paragraph.
+  The repo name does not list it, but two parts below go through it.
 
-The repo also tunes
-[expand-region](https://github.com/magnars/expand-region.el), though the
-name does not list it.
+## What this tunes
 
-The Emacs package inside is called `bagatelle-agent` (file
-`bagatelle-agent.el`): the double hyphen belongs to the repo name only.
+**A bead id anywhere in Emacs is something you can act on.** In a project
+with a beads database (a `.beads/` directory above the current one):
 
-## What it does
-
-Three independent parts, each with its own prefix.
-
-**herdr** (`gm/bagatelle-herdr-`). Select some code and run
-`M-x gm/bagatelle-herdr-replace-with-pseudocode`. It asks which Claude Code
-session in herdr should do the work (the candidates are the live Claude
-terminals, shown with their herdr tab, so you can type the tab's name). It
-sends that session a `/pseudocode` request with `hc send --wait`, makes the
-buffer read-only while the session works, and then replaces the selected
-lines with the pseudocode. Undo brings the code back. If the session
-fails, the lines stay and a message says where the output file is.
-
-Note: this talks to **Claude Code sessions running in herdr**, not to ECA
-chats. And `/pseudocode` is not a Claude Code built-in: you need your own
-slash command or skill by that name, or set
-`gm/bagatelle-herdr-pseudocode-command` to one you have. It must write
-only the pseudocode to the output file named in the request.
-
-**beads** (`gm/bagatelle-beads-`). Inside a project that has a beads
-database (a `.beads/` directory above the current one):
-
-- `(thing-at-point 'gm/bagatelle-beads-id)` finds an issue id such as
-  `proj-ee5.10`. Only ids with this project's issue prefix count (asked
-  once per project with `bd config get issue_prefix`), so ordinary
-  hyphenated words and file names don't match.
+- `C-c f b` on an id runs `bd show` on it, wherever the id is written: an
+  ECA chat, a commit message, a terminal, a source comment.
 - `bd show` and `bd list` run in compilation buffers, in color, with long
-  lines kept whole. Ids in that output are buttons: click or RET runs
-  `bd show` on them.
-- expand-region stops on a whole id (`proj-ee5.10`) instead of jumping
-  from part of it to the whole sentence.
+  lines shown whole. Every id in that output is a button: click or `RET`
+  shows that bead, so you walk from a list to a bead to its parent.
+- expand-region stops on the whole id (`proj-ee5.10`) instead of jumping
+  from a part of it to the whole sentence. That makes an id easy to select
+  and copy out of a chat.
+- Only ids with this project's issue prefix count (asked once per project
+  with `bd config get issue_prefix`), so ordinary hyphenated words and
+  file names do not match.
+- `(thing-at-point 'gm/bagatelle-beads-id)` gives the id to your own code.
 
-**er** (`gm/bagatelle-er-`). Two expand-region tweaks for buffers that hide
-markup, such as ECA chats or `markdown-hide-markup`:
+**A Claude Code session in herdr can rewrite a region of the buffer.**
+Select some code and run `M-x gm/bagatelle-herdr-replace-with-pseudocode`.
 
-- With point on the opening backtick of `` `name` ``, expansion starts from
-  the name instead of jumping to the paragraph (not in Lisp modes, where
-  `` `foo' `` is quoting).
-- Point stays where expand-region put it, even next to an invisible
-  backtick, so the next expansion grows from the right place.
+- It asks which Claude session should do the work. The candidates are the
+  live Claude terminals in herdr, shown with their tab, so you can type
+  the tab's name. It remembers the choice as the next default.
+- It sends that session a `/pseudocode` request with `hc send --wait`,
+  naming a file with the selected lines, the buffer's file and line range,
+  and an output file.
+- The buffer is read-only while the session works. Emacs is not blocked.
+- When the turn ends, the selected lines (whole lines) are replaced with
+  the pseudocode. Undo brings the code back.
+- If the session fails or writes nothing, the lines stay, and a message
+  says where the output file is.
+
+This talks to Claude Code sessions running in herdr, not to ECA chats.
+`/pseudocode` is not a Claude Code built-in: see Requirements.
+
+## Tuning single packages
+
+Two expand-region tweaks, for buffers that hide markup, such as ECA chats
+or markdown with `markdown-hide-markup`:
+
+- **Backtick skip.** With point on the opening backtick of `` `name` ``,
+  expansion starts from the name instead of jumping to the paragraph. Not
+  in Lisp modes, where `` `foo' `` is quoting.
+- **Keep point.** Point stays where expand-region put it, even next to an
+  invisible backtick, so the next expansion grows from the right place.
+
+The package also binds expand-region's two commands to `M-=` and `M-+`.
+
+## Requirements
+
+Emacs 31.1 or later. The Install block installs expand-region. The other
+tools are not Emacs packages; each is needed only for its own part:
+
+| Tool | Needed for | Install |
+| --- | --- | --- |
+| `bd` on `exec-path` | the bead commands and buttons | see [beads](https://github.com/gastownhall/beads) |
+| `hc` on `exec-path` | replace-with-pseudocode | see [herdr](https://github.com/herdrdev/herdr-core) |
+| A Claude Code session in herdr, with a `/pseudocode` command | replace-with-pseudocode | write your own slash command or skill by that name, or set `gm/bagatelle-herdr-pseudocode-command` to one you have. It must write only the pseudocode to the output file named in the request |
+
+ECA is not required: the package never calls it.
 
 ## Install
 
-You need Emacs 31.1 or later. Each part needs its own tool, and only when
-you use it:
-
-| Part | Needs |
-| --- | --- |
-| herdr | herdr's `hc` on `exec-path`, and a Claude Code session in it with a `/pseudocode` command |
-| beads | `bd` on `exec-path` |
-| er, and the beads stop in expand-region | the `expand-region` package (the tweaks install when it loads) |
-
 ```elisp
-(use-package bagatelle-agent
+(use-package expand-region :defer t)
+(use-package bagatelle--eca-herdr-beads
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
-       :rev :newest)
+       ;; Until initial-import is merged into main.
+       :branch "initial-import" :rev :newest)
   :demand t)
 ```
 
-Loading the file sets everything up: there is no mode to turn on. It adds
-two compilation hooks (bead buttons and long lines in bd buffers) and,
-once expand-region loads, advice on expand-region. Use `:demand t` (or
-`require` it) so the bead buttons work in the first bd buffer.
+Loading the file sets everything up: there is no mode to turn on. It binds
+the keys below, adds two compilation hooks (bead buttons and long lines in
+bd buffers) and, once expand-region loads, advice on expand-region.
+`:demand t` makes the keys and the bead buttons work from the start.
 
-## Commands
+## Commands and keys
 
-| Command | What it does |
-| --- | --- |
-| `gm/bagatelle-herdr-replace-with-pseudocode` | Replace the region's lines with a Claude session's pseudocode |
-| `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
-| `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with titles) |
-| `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
+| Key | Command | What it does |
+| --- | --- | --- |
+| `C-c f b` | `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
+| `C-c f B` | `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with priority and title) |
+| | `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
+| | `gm/bagatelle-herdr-replace-with-pseudocode` | Replace the region's lines with a Claude session's pseudocode |
+| `M-=` | `er/expand-region` (from expand-region) | Grow the selection |
+| `M-+` | `er/contract-region` (from expand-region) | Shrink it back |
 
-No keys are bound. For example:
-
-```elisp
-(keymap-global-set "C-c f b" #'gm/bagatelle-beads-show-bead-at-point)
-(keymap-global-set "C-c f B" #'gm/bagatelle-beads-show-bead)
-```
+The keys are global and bound when the file loads. `C-c f` must be free or
+a prefix key in your config. To move a key, bind your own after the
+package loads.
 
 ## Settings
 
@@ -115,17 +131,17 @@ All are in `M-x customize-group` for `gm/bagatelle-herdr` and
 
 ## Left to your own config
 
-- Key bindings.
-- Installing and configuring herdr, beads, Claude Code and expand-region.
-- The `/pseudocode` command itself.
+- Installing and setting up herdr, beads and Claude Code.
+- The `/pseudocode` command itself: it is a prompt of your own, not code
+  this package can ship.
 
 ## Tests
 
 ```sh
-emacs -Q --batch -L . -l test/bagatelle-agent-test.el -f ert-run-tests-batch-and-exit
+emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
 ```
 
-The tests use a fake `hc` script and never run `bd`.
+29 tests. They use a fake `hc` script and never run `bd`.
 
 ## License
 
