@@ -54,23 +54,29 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
   chats, shown as workspace and title (`dotfiles: Fix the tests`), so you
   can type either. It remembers the choice as the next default.
 - With `C-u`, it does not ask: it starts a new chat in the ECA session
-  whose workspace holds the buffer's folder. If no session does, it says
-  to start one there with `M-x eca`; it never starts one itself.
+  whose workspace holds the buffer's folder. If no session does, it names
+  the folder and says to start one there with `M-x eca`; it never starts
+  one itself.
 - The chat gets a request in plain words: a file with the selected lines,
   the buffer's file and line range, what pseudocode to write
   (`gm/bagatelle-eca-pseudocode-instructions`), and an output file to
-  write it to. No slash command is needed.
+  write it to. No slash command is needed. Both files are
+  `.pseudocode-*` files at the root of the chat's workspace, so ECA's
+  file tools can write there without asking, and they are deleted as soon
+  as the turn ends.
 - The buffer is read-only while the chat works. Emacs is not blocked. A
-  busy chat is refused, and so is a second run on the same buffer.
+  busy chat is refused, and so is a second run on the same buffer. A chat
+  with a half-typed message in its prompt is refused too, since sending
+  would wipe it.
 - When that chat's turn ends (other chats' turns do not count), the
   selected lines (whole lines) are replaced with the pseudocode, as one
   undo step. Undo brings the code back.
 - If the chat writes nothing, is closed, or takes longer than
-  `gm/bagatelle-eca-pseudocode-timeout`, the lines stay, and a message
-  says where the output file is.
-
-The output file is a temporary file, outside the project, so ECA may ask
-you to approve the write in the chat.
+  `gm/bagatelle-eca-pseudocode-timeout`, the lines stay and a message
+  says why. If pseudocode came back but could not be used (the buffer was
+  killed), the output file is kept and the message names it.
+- If ECA ends a turn without telling (for example, a stop the server never
+  confirms), the buffer stays read-only until the timeout.
 
 ## Tuning single packages
 
@@ -98,11 +104,11 @@ part:
 | `hc` on `exec-path` | nothing yet: only `bagatelle--eca-herdr-beads-herdr.el` | see [herdr](https://github.com/herdrdev/herdr-core) |
 
 The command uses a few ECA internals (names with `--`), because ECA has
-no public way to send a prompt to one given chat, start a chat for a
-given session, or read chat titles and workspace folders:
-`eca-chat--send-prompt`, `eca-chat--new-chat`, `eca-chat--get-last-buffer`,
-`eca--session-workspace-folders`, `eca--sessions`, `eca-chat--title` and
-`eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
+no public way to send a prompt to one given chat, read its draft, start
+a chat for a given session, or read chat titles and workspace folders:
+`eca-chat--send-prompt`, `eca-chat--prompt-content`, `eca-chat--new-chat`,
+`eca-chat--get-last-buffer`, `eca--session-workspace-folders`,
+`eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 
 ## Install
@@ -163,7 +169,7 @@ loaded).
 emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
 ```
 
-49 tests. They use a fake ECA (no ECA process) and a fake `hc` script,
+52 tests. They use a fake ECA (no ECA process) and a fake `hc` script,
 and never run `bd`.
 
 ## License

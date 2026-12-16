@@ -98,6 +98,9 @@ Return the result and the arguments of `completing-read'."
 (defvar-local eca-chat--title nil)
 (defvar-local eca-chat--custom-title nil)
 
+(defvar-local gm/bagatelle-eca-pseudocode-test-draft ""
+  "The fake chat's prompt content.")
+
 (defvar gm/bagatelle-eca-pseudocode-test-sent nil
   "The prompts sent, newest first, as (SESSION CHAT-BUFFER PROMPT).")
 
@@ -118,18 +121,33 @@ Return the result and the arguments of `completing-read'."
   (and (string-match "pseudocode to \\([^ ]+\\) (it exists" prompt)
        (match-string 1 prompt)))
 
+(defun gm/bagatelle-eca-pseudocode-test-input (prompt)
+  "Return the input file named in PROMPT."
+  (and (string-match "code in \\([^ ,]+?\\)[,.] " prompt)
+       (match-string 1 prompt)))
+
+(defun gm/bagatelle-eca-pseudocode-test-leftovers (root)
+  "Return the request files left in ROOT."
+  (directory-files root nil "\\`\\.pseudocode-"))
+
 (defmacro gm/bagatelle-eca-pseudocode-test-with-fake-eca (&rest body)
-  "Run BODY with a fake ECA: session `proj' at /w/proj/ with chats `chat-a' and `chat-b'.
-The chats are titled \"Author\" and \"Planner\".  Session `other' at
-/w/other/ has `chat-c', with no title.  A sent prompt writes
+  "Run BODY with a fake ECA.
+Session `proj' has the workspace folder `proj-root' (a temporary
+directory, also `default-directory') and the chats `chat-a' and
+`chat-b', titled \"Author\" and \"Planner\".  Session `other' at
+`other-root' has `chat-c', with no title.  A sent prompt writes
 `gm/bagatelle-eca-pseudocode-test-answer' to the output file; the turn
-ends only when the test ends it.  Kill the chats afterwards."
+ends only when the test ends it.  Afterwards, kill the chats and
+delete the folders."
   (declare (indent 0))
-  `(let* ((chat-a (gm/bagatelle-eca-pseudocode-test-chat "Author"))
+  `(let* ((proj-root (make-temp-file "proj-" t))
+          (other-root (make-temp-file "other-" t))
+          (default-directory (file-name-as-directory proj-root))
+          (chat-a (gm/bagatelle-eca-pseudocode-test-chat "Author"))
           (chat-b (gm/bagatelle-eca-pseudocode-test-chat "Planner"))
           (chat-c (gm/bagatelle-eca-pseudocode-test-chat nil))
-          (proj (list :folders '("/w/proj") :chats (list chat-a chat-b)))
-          (other (list :folders '("/w/other") :chats (list chat-c)))
+          (proj (list :folders (list proj-root) :chats (list chat-a chat-b)))
+          (other (list :folders (list other-root) :chats (list chat-c)))
           (eca--sessions (list (cons 1 proj) (cons 2 other)))
           (gm/bagatelle-eca-pseudocode-chat nil)
           (gm/bagatelle-eca-pseudocode-test-sent nil)
@@ -142,11 +160,17 @@ ends only when the test ends it.  Kill the chats afterwards."
                     (lambda (session) (plist-get session :folders)))
                    ((symbol-function 'eca-chat-buffers)
                     (lambda (session) (seq-filter #'buffer-live-p (plist-get session :chats))))
+                   ((symbol-function 'eca-session)
+                    (lambda ()
+                      (seq-find (lambda (session) (memq (current-buffer) (plist-get session :chats)))
+                                (mapcar #'cdr eca--sessions))))
                    ((symbol-function 'eca-chat-status)
                     (lambda (_buffer) (if gm/bagatelle-eca-pseudocode-test-busy 'running 'idle)))
+                   ((symbol-function 'eca-chat--prompt-content)
+                    (lambda () gm/bagatelle-eca-pseudocode-test-draft))
                    ((symbol-function 'eca-session-for-root)
                     (lambda (root)
-                      (and (string-prefix-p "/w/proj/" (file-name-as-directory root)) proj)))
+                      (and (file-in-directory-p root proj-root) proj)))
                    ((symbol-function 'eca-chat--new-chat)
                     (lambda (session)
                       (let ((chat (gm/bagatelle-eca-pseudocode-test-chat nil)))
@@ -163,7 +187,9 @@ ends only when the test ends it.  Kill the chats afterwards."
                           (insert gm/bagatelle-eca-pseudocode-test-answer))))))
            ,@body)
        (dolist (chat (append (list chat-a chat-b chat-c) new-chats))
-         (when (buffer-live-p chat) (kill-buffer chat))))))
+         (when (buffer-live-p chat) (kill-buffer chat)))
+       (delete-directory proj-root t)
+       (delete-directory other-root t))))
 
 (defun gm/bagatelle-eca-pseudocode-test-end-turn (chat)
   "End the turn of CHAT, as ECA does."
@@ -179,53 +205,57 @@ Return the result and the arguments of `completing-read'."
                  (if (equal input "") (or (nth 6 rest) "") input))))
       (list (gm/bagatelle-eca-pseudocode-read-chat) args))))
 
-(defun gm/bagatelle-eca-pseudocode-test-run (session chat)
-  "Replace lines 2-3 of \"a\\nb\\nc\\nd\\n\" through CHAT of SESSION.
+(defun gm/bagatelle-eca-pseudocode-test-run (chat)
+  "Replace lines 2-3 of \"a\\nb\\nc\\nd\\n\" through CHAT.
 Return the buffer, which the caller kills, and the request."
   (let ((buffer (generate-new-buffer "code")))
     (with-current-buffer buffer
       (insert "a\nb\nc\nd\n")
-      (list buffer (gm/bagatelle-eca-pseudocode-replace-region 3 6 session chat)))))
+      (list buffer (gm/bagatelle-eca-pseudocode-replace-region 3 6 chat)))))
 
 ;;;; eca-pseudocode: choosing a chat
 
 (ert-deftest gm/bagatelle-eca-pseudocode-chats/workspace-and-title-labels ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (should (equal (gm/bagatelle-eca-pseudocode-chats)
-                   (list (list "proj: Author" proj chat-a)
-                         (list "proj: Planner" proj chat-b)
-                         (list (concat "other: " (buffer-name chat-c)) other chat-c))))))
+                   (list (cons (format "%s: Author" (file-name-nondirectory proj-root)) chat-a)
+                         (cons (format "%s: Planner" (file-name-nondirectory proj-root)) chat-b)
+                         (cons (format "%s: %s" (file-name-nondirectory other-root) (buffer-name chat-c))
+                               chat-c))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-chats/same-title-gets-buffer-name ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (with-current-buffer chat-b (setq eca-chat--title "Author"))
-    (should (equal (cadr (mapcar #'car (gm/bagatelle-eca-pseudocode-chats)))
-                   (format "proj: Author (%s)" (buffer-name chat-b))))))
+    (should (string-suffix-p (format ": Author (%s)" (buffer-name chat-b))
+                             (cadr (mapcar #'car (gm/bagatelle-eca-pseudocode-chats)))))))
 
-(ert-deftest gm/bagatelle-eca-pseudocode-read-chat/returns-session-and-chat-and-saves-it ()
+(ert-deftest gm/bagatelle-eca-pseudocode-read-chat/returns-chat-and-remembers-it ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (should (equal (car (gm/bagatelle-eca-pseudocode-test-read-chat "proj: Planner"))
-                   (list proj chat-b)))
-    (should (eq gm/bagatelle-eca-pseudocode-chat chat-b))))
+    (let ((label (car (rassq chat-b (gm/bagatelle-eca-pseudocode-chats)))))
+      (should (eq (car (gm/bagatelle-eca-pseudocode-test-read-chat label)) chat-b))
+      (should (eq gm/bagatelle-eca-pseudocode-chat chat-b)))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-read-chat/default-is-the-last-choice ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (gm/bagatelle-eca-pseudocode-test-read-chat "proj: Planner")
-    (let ((result (gm/bagatelle-eca-pseudocode-test-read-chat "")))
-      (should (equal (nth 6 (cadr result)) "proj: Planner"))
-      (should (equal (car result) (list proj chat-b))))))
+    (let ((label (car (rassq chat-b (gm/bagatelle-eca-pseudocode-chats)))))
+      (gm/bagatelle-eca-pseudocode-test-read-chat label)
+      (let ((result (gm/bagatelle-eca-pseudocode-test-read-chat "")))
+        (should (equal (nth 6 (cadr result)) label))
+        (should (eq (car result) chat-b))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-read-chat/killed-default-is-dropped ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (setq gm/bagatelle-eca-pseudocode-chat chat-b)
-    (kill-buffer chat-b)
-    (should-not (nth 6 (cadr (gm/bagatelle-eca-pseudocode-test-read-chat "proj: Author"))))))
+    (let ((label (car (rassq chat-a (gm/bagatelle-eca-pseudocode-chats)))))
+      (setq gm/bagatelle-eca-pseudocode-chat chat-b)
+      (kill-buffer chat-b)
+      (should-not (nth 6 (cadr (gm/bagatelle-eca-pseudocode-test-read-chat label)))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-read-chat/title-finds-chat ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (let ((candidates (nth 1 (cadr (gm/bagatelle-eca-pseudocode-test-read-chat "proj: Author")))))
-      (should (equal (completion-substring-all-completions "Planner" candidates nil 7)
-                     '("proj: Planner" . 0))))))
+    (let* ((labels (mapcar #'car (gm/bagatelle-eca-pseudocode-chats)))
+           (candidates (nth 1 (cadr (gm/bagatelle-eca-pseudocode-test-read-chat (car labels))))))
+      (should (equal (car (completion-substring-all-completions "Planner" candidates nil 7))
+                     (cadr labels))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-read-chat/no-chat-is-user-error ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
@@ -234,24 +264,23 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-new-chat/new-chat-in-owning-session ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (let* ((default-directory "/w/proj/src/")
-           (result (gm/bagatelle-eca-pseudocode-new-chat)))
-      (should (eq (car result) proj))
-      (should (memq (cadr result) new-chats))
-      (should (eq gm/bagatelle-eca-pseudocode-chat (cadr result))))))
+    (let* ((default-directory (file-name-as-directory (expand-file-name "src" proj-root)))
+           (chat (gm/bagatelle-eca-pseudocode-new-chat)))
+      (should (memq chat new-chats))
+      (should (memq chat (plist-get proj :chats)))
+      (should (eq gm/bagatelle-eca-pseudocode-chat chat)))))
 
-(ert-deftest gm/bagatelle-eca-pseudocode-new-chat/no-session-is-user-error ()
+(ert-deftest gm/bagatelle-eca-pseudocode-new-chat/no-session-names-the-folder ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (let* ((default-directory "/w/nowhere/")
            (err (should-error (gm/bagatelle-eca-pseudocode-new-chat) :type 'user-error)))
-      (should (string-match-p "start one there with M-x eca" (cadr err)))
+      (should (equal (cadr err) "No ECA session owns /w/nowhere/; start one there with M-x eca"))
       (should-not new-chats))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/prefix-argument-uses-a-new-chat ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (with-temp-buffer
-      (let ((default-directory "/w/proj/")
-            (transient-mark-mode t))
+      (let ((transient-mark-mode t))
         (insert "a\nb\n")
         (push-mark (point-min) t t)
         (cl-letf (((symbol-function 'completing-read)
@@ -313,18 +342,31 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/replaces-full-lines-when-turn-ends ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (progn
-            (should (eq (nth 1 (car gm/bagatelle-eca-pseudocode-test-sent)) chat-a))
+            (should (equal (butlast (car gm/bagatelle-eca-pseudocode-test-sent))
+                           (list proj chat-a)))
             (should (equal (with-current-buffer buffer (buffer-string)) "a\nb\nc\nd\n"))
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
             (should (equal (with-current-buffer buffer (buffer-string)) "a\npseudo\nd\n")))
         (kill-buffer buffer)))))
 
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/files-in-chat-workspace-root ()
+  (gm/bagatelle-eca-pseudocode-test-with-fake-eca
+    (with-temp-buffer
+      (insert "a\n")
+      (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-c)
+      (let ((prompt (nth 2 (car gm/bagatelle-eca-pseudocode-test-sent))))
+        (should (equal (file-name-directory (gm/bagatelle-eca-pseudocode-test-input prompt))
+                       (file-name-as-directory other-root)))
+        (should (equal (file-name-directory (gm/bagatelle-eca-pseudocode-test-output prompt))
+                       (file-name-as-directory other-root))))
+      (gm/bagatelle-eca-pseudocode-test-end-turn chat-c))))
+
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/read-only-during-turn ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (with-current-buffer buffer
             (should buffer-read-only)
@@ -334,10 +376,10 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/second-run-is-refused ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (with-current-buffer buffer
-            (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 proj chat-b)
+            (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-b)
                           :type 'buffer-read-only)
             (should (= (length gm/bagatelle-eca-pseudocode-test-sent) 1))
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a))
@@ -345,7 +387,7 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/other-chat-turn-end-is-ignored ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (with-current-buffer buffer
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-b)
@@ -358,7 +400,7 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/second-turn-end-does-nothing ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (with-current-buffer buffer
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
@@ -369,7 +411,7 @@ Return the buffer, which the caller kills, and the request."
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/replacement-is-one-undo-step ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (with-current-buffer buffer
             (buffer-enable-undo)
@@ -381,59 +423,69 @@ Return the buffer, which the caller kills, and the request."
             (should (equal (buffer-string) "a\nb\nc\nd\n")))
         (kill-buffer buffer)))))
 
-(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/empty-output-keeps-lines-and-file ()
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/deletes-files-on-success ()
+  (gm/bagatelle-eca-pseudocode-test-with-fake-eca
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
+      (unwind-protect
+          (progn
+            (should (= (length (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)) 2))
+            (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
+            (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)))
+        (kill-buffer buffer)))))
+
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/empty-output-keeps-lines-deletes-files ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (setq gm/bagatelle-eca-pseudocode-test-answer nil)
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (ert-with-message-capture messages
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
-            (let ((output (gm/bagatelle-eca-pseudocode-test-output
-                           (nth 2 (car gm/bagatelle-eca-pseudocode-test-sent)))))
-              (should (equal (with-current-buffer buffer (buffer-string)) "a\nb\nc\nd\n"))
-              (should-not (buffer-local-value 'buffer-read-only buffer))
-              (should (string-match-p (concat "No pseudocode .*wrote nothing.*" (regexp-quote output))
-                                      messages))
-              (should (file-exists-p output))
-              (delete-file output)))
+            (should (equal (with-current-buffer buffer (buffer-string)) "a\nb\nc\nd\n"))
+            (should-not (buffer-local-value 'buffer-read-only buffer))
+            (should (string-match-p "No pseudocode .*(the chat wrote nothing)" messages))
+            (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)))
         (kill-buffer buffer)))))
 
-(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/deletes-temp-files-on-success ()
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/unused-text-is-kept-and-named ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,_) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
-      (unwind-protect
-          (let ((prompt (nth 2 (car gm/bagatelle-eca-pseudocode-test-sent))))
-            (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
-            (should (string-match "code in \\([^ ]+\\)\\. " prompt))
-            (should-not (file-exists-p (match-string 1 prompt)))
-            (should-not (file-exists-p (gm/bagatelle-eca-pseudocode-test-output prompt))))
-        (kill-buffer buffer)))))
+    (pcase-let ((`(,buffer ,request) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
+      (ert-with-message-capture messages
+        (kill-buffer buffer)
+        (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
+        (let ((output (gm/bagatelle-eca-pseudocode--request-output request)))
+          (should (string-match-p (concat "not used (the buffer was killed); it is in "
+                                          (regexp-quote output))
+                                  messages))
+          (should (equal (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)
+                         (list (file-name-nondirectory output)))))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/timeout-gives-up ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
+    (setq gm/bagatelle-eca-pseudocode-test-answer nil)
     (let ((gm/bagatelle-eca-pseudocode-timeout 0.01))
-      (pcase-let ((`(,buffer ,request) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+      (pcase-let ((`(,buffer ,request) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
         (unwind-protect
             (ert-with-message-capture messages
               (with-timeout (5 (ert-fail "no timeout"))
                 (while (not (gm/bagatelle-eca-pseudocode--request-done request))
                   (accept-process-output nil 0.02)))
-              (should (string-match-p "No pseudocode .*timed out" messages))
+              (should (string-match-p "No pseudocode .*(timed out)" messages))
               (should-not (buffer-local-value 'buffer-read-only buffer))
               (should (equal (with-current-buffer buffer (buffer-string)) "a\nb\nc\nd\n"))
-              (delete-file (gm/bagatelle-eca-pseudocode--request-output request)))
+              (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)))
           (kill-buffer buffer))))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/killed-chat-gives-up ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
-    (pcase-let ((`(,buffer ,request) (gm/bagatelle-eca-pseudocode-test-run proj chat-a)))
+    (setq gm/bagatelle-eca-pseudocode-test-answer nil)
+    (pcase-let ((`(,buffer ,request) (gm/bagatelle-eca-pseudocode-test-run chat-a)))
       (unwind-protect
           (ert-with-message-capture messages
             (kill-buffer chat-a)
             (should (gm/bagatelle-eca-pseudocode--request-done request))
             (should (string-match-p "the chat was closed" messages))
             (should-not (buffer-local-value 'buffer-read-only buffer))
-            (delete-file (gm/bagatelle-eca-pseudocode--request-output request)))
+            (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)))
         (kill-buffer buffer)))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/busy-chat-is-refused ()
@@ -441,29 +493,42 @@ Return the buffer, which the caller kills, and the request."
     (setq gm/bagatelle-eca-pseudocode-test-busy t)
     (with-temp-buffer
       (insert "a\n")
-      (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 proj chat-a)
+      (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-a)
                     :type 'user-error)
       (should-not buffer-read-only)
       (should-not gm/bagatelle-eca-pseudocode-test-sent))))
+
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/chat-with-draft-is-refused ()
+  (gm/bagatelle-eca-pseudocode-test-with-fake-eca
+    (with-current-buffer chat-a (setq gm/bagatelle-eca-pseudocode-test-draft "half a thought"))
+    (with-temp-buffer
+      (insert "a\n")
+      (let ((err (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-a)
+                               :type 'user-error)))
+        (should (string-match-p "has a draft" (cadr err))))
+      (should-not buffer-read-only)
+      (should-not gm/bagatelle-eca-pseudocode-test-sent)
+      (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root)))))
 
 (ert-deftest gm/bagatelle-eca-pseudocode-replace-region/read-only-buffer-is-refused ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (with-temp-buffer
       (insert "a\n")
       (setq buffer-read-only t)
-      (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 proj chat-a)
+      (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-a)
                     :type 'buffer-read-only))))
 
-(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/send-failure-leaves-buffer-writable ()
+(ert-deftest gm/bagatelle-eca-pseudocode-replace-region/send-failure-cleans-up ()
   (gm/bagatelle-eca-pseudocode-test-with-fake-eca
     (cl-letf (((symbol-function 'eca-chat--send-prompt)
                (lambda (&rest _) (user-error "This chat is closed"))))
       (with-temp-buffer
         (insert "a\n")
-        (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 proj chat-a)
+        (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-a)
                       :type 'user-error)
         (should-not buffer-read-only)
-        (should-not (buffer-local-value 'eca-chat-finished-hook chat-a))))))
+        (should-not (buffer-local-value 'eca-chat-finished-hook chat-a))
+        (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root))))))
 
 ;;;; beads
 
