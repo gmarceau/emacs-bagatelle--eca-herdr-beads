@@ -158,11 +158,6 @@ loaded).
 | `gm/bagatelle-beads-program` | `"bd"` | beads' command |
 | `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
 
-## Left to your own config
-
-- Installing and setting up ECA, beads and herdr, and starting an ECA
-  session in the project.
-
 ## Tests
 
 ```sh
