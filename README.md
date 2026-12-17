@@ -118,8 +118,7 @@ from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 (use-package eca :defer t)
 (use-package bagatelle--eca-herdr-beads
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
-       ;; Until initial-import is merged into main.
-       :branch "initial-import" :rev :newest)
+       :rev :newest)
   :demand t)
 ```
 
