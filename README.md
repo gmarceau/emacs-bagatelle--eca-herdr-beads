@@ -5,9 +5,10 @@ someone else's tune. This repo is one: my own tuning of, and glue between,
 the tools in its name. It is not the official repo of any of them, and it
 does not re-implement them. The part after `--` names the tools it touches.
 
-The Emacs package is `bagatelle--eca-herdr-beads`: one main file, and
-`bagatelle--eca-herdr-beads-herdr.el`, which holds herdr code that no
-feature uses yet (see "The tools").
+The Emacs package is `bagatelle--eca-herdr-beads`: one main file;
+`bagatelle--eca-herdr-beads-notify.el`, which the main file loads (see
+"An ECA chat that waits on you"); and `bagatelle--eca-herdr-beads-herdr.el`,
+which holds herdr code that no feature uses yet (see "The tools").
 
 ## The tools
 
@@ -78,6 +79,33 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 - If ECA ends a turn without telling (for example, a stop the server never
   confirms), the buffer stays read-only until the timeout.
 
+**An ECA chat that waits on you raises a desktop notification.** When a
+tool call waits for your approval, or the agent asks you a question
+(ECA's `ask_user` tool):
+
+- The title is `ECA`, the subtitle is the chat's workspace folder name,
+  and the body is the question, or the tool and its main argument:
+  `shell_command: rm -rf build`, `edit_file: src/main.clj`. MCP tools
+  show as `server/tool`.
+- The body is on one line, cut at 160 characters with `...`. On macOS
+  the sound is `Morse`.
+- One tool call notifies once, even when it waits for approval and then
+  asks its question.
+- It runs inside Emacs, from ECA's own hooks, so there is no ECA hook to
+  set up in ECA's `config.json`. On macOS it starts `osascript` and does
+  not wait for it. A failed notification is ignored and never breaks a
+  chat.
+- Other systems get no notification until you set
+  `gm/bagatelle-notify-function` to a function of title, subtitle and
+  body, for example one that calls `notifications-notify`.
+
+macOS shows the notifications only if it lets the sender post them.
+Open System Settings > Notifications, find **Script Editor** (osascript
+posts under its name; it appears after the first notification), and turn
+on Allow notifications, with the Banners or Alerts style. Focus modes
+hide them too. To test, run in a terminal:
+`osascript -e 'display notification "test" with title "ECA"'`.
+
 ## Tuning single packages
 
 Two expand-region tweaks, for buffers that hide markup, such as ECA chats
@@ -110,6 +138,9 @@ a chat for a given session, or read chat titles and workspace folders:
 `eca-chat--get-last-buffer`, `eca--session-workspace-folders`,
 `eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
+The notifications come from the public `eca-chat-tool-call-functions`
+hook and advice after the public `eca-chat-handle-ask-question`; a
+question's workspace folder comes from `eca--session-workspace-folders`.
 
 ## Install
 
@@ -147,8 +178,8 @@ package's keys, bind your own after the package loads.
 
 ## Settings
 
-All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode` and
-`gm/bagatelle-beads` (and `gm/bagatelle-herdr` once the herdr file is
+All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode`,
+`gm/bagatelle-beads` and `gm/bagatelle-notify` (and `gm/bagatelle-herdr` once the herdr file is
 loaded).
 
 | Option | Default | What it is |
@@ -156,6 +187,10 @@ loaded).
 | `gm/bagatelle-eca-pseudocode-instructions` | "Rewrite it as pseudocode: ..." | What the chat is told to do with the code |
 | `gm/bagatelle-eca-pseudocode-timeout` | `1200` | Seconds to wait for the chat's turn to end |
 | `gm/bagatelle-beads-program` | `"bd"` | beads' command |
+| `gm/bagatelle-notify-title` | `"ECA"` | Title of the notifications |
+| `gm/bagatelle-notify-sound` | `"Morse"` | macOS sound name, or nil for none |
+| `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
+| `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
 | `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
 
 ## Tests
@@ -164,8 +199,8 @@ loaded).
 emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
 ```
 
-52 tests. They use a fake ECA (no ECA process) and a fake `hc` script,
-and never run `bd`.
+83 tests. They use a fake ECA (no ECA process), a fake `hc` script and
+a fake notifier, and never run `bd` or show a notification.
 
 ## License
 

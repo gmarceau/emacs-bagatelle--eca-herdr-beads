@@ -676,4 +676,219 @@ The prefix is put in the cache, so `bd' is never run."
       (should (string-match-p "C-c f is bound to .ignore." (cadr err))))
     (should (eq (keymap-global-lookup "C-c f") #'ignore))))
 
+;;;; notify (bagatelle--eca-herdr-beads-notify.el)
+
+;; Ported case for case from the Python hook's tests
+;; (notify-attention_test.py).  The notifier is a fake that records its
+;; calls: no notification is shown.
+
+(declare-function eca-chat-handle-ask-question "eca-chat" (session request params))
+
+(defvar gm/bagatelle-notify-test-calls nil
+  "The fake notifier's calls, oldest first, as (TITLE SUBTITLE BODY).")
+
+(defmacro gm/bagatelle-notify-test-with-fake-notifier (&rest body)
+  "Run BODY with a notifier that records its calls, and a fresh id list."
+  (declare (indent 0))
+  `(let ((gm/bagatelle-notify-test-calls nil)
+         (gm/bagatelle-notify--notified-ids nil)
+         (gm/bagatelle-notify-function
+          (lambda (&rest args)
+            (setq gm/bagatelle-notify-test-calls
+                  (append gm/bagatelle-notify-test-calls (list args))))))
+     ,@body))
+
+(cl-defun gm/bagatelle-notify-test-run (&key (type "toolCallRun") (approval t)
+                                             (name "shell_command") (server "eca")
+                                             (arguments '(:command "ls"))
+                                             (cwd "/tmp/") (id "call-1"))
+  "Run the tool call hook on a tool call; return the notifier's calls.
+APPROVAL is ECA's `:manualApproval'; CWD is the chat buffer's directory."
+  (gm/bagatelle-notify-test-with-fake-notifier
+    (let ((default-directory cwd))
+      (gm/bagatelle-notify--on-tool-call
+       'session
+       (list :type type :id id :name name :server server
+             :arguments arguments :manualApproval approval)))
+    gm/bagatelle-notify-test-calls))
+
+(defun gm/bagatelle-notify-test-text (calls)
+  "Return all the arguments of CALLS in one string."
+  (mapconcat (lambda (call) (string-join call " ")) calls " "))
+
+;;;;; Gating
+
+(ert-deftest gm/bagatelle-notify/ask-notifies ()
+  (let ((calls (gm/bagatelle-notify-test-run :arguments '(:command "ls -l")
+                                             :cwd "/Users/g/code/myproject/")))
+    (should (string-search "shell_command" (gm/bagatelle-notify-test-text calls)))))
+
+(ert-deftest gm/bagatelle-notify/allow-silent ()
+  (should-not (gm/bagatelle-notify-test-run :approval nil)))
+
+(ert-deftest gm/bagatelle-notify/deny-silent ()
+  (should-not (gm/bagatelle-notify-test-run :type "toolCallRejected")))
+
+(ert-deftest gm/bagatelle-notify/running-silent ()
+  (should-not (gm/bagatelle-notify-test-run :type "toolCallRunning")))
+
+;;;;; Message content
+
+(ert-deftest gm/bagatelle-notify/ask-user-shows-question ()
+  (let ((calls (gm/bagatelle-notify-test-run
+                :name "ask_user" :arguments '(:question "Which database should I use?"))))
+    (should (string-search "Which database should I use?"
+                           (gm/bagatelle-notify-test-text calls)))))
+
+(ert-deftest gm/bagatelle-notify/ask-user-hides-tool-name ()
+  (let ((calls (gm/bagatelle-notify-test-run
+                :name "ask_user" :arguments '(:question "Which database should I use?"))))
+    (should calls)
+    (should-not (string-search "ask_user" (gm/bagatelle-notify-test-text calls)))))
+
+(ert-deftest gm/bagatelle-notify/shell-command-shows-command ()
+  (should (string-search "shell_command: rm -rf /tmp/x"
+                         (gm/bagatelle-notify-test-text
+                          (gm/bagatelle-notify-test-run :arguments '(:command "rm -rf /tmp/x"))))))
+
+(ert-deftest gm/bagatelle-notify/edit-file-shows-path ()
+  (should (string-search "edit_file: /src/main.clj"
+                         (gm/bagatelle-notify-test-text
+                          (gm/bagatelle-notify-test-run :name "edit_file"
+                                                        :arguments '(:path "/src/main.clj"))))))
+
+(ert-deftest gm/bagatelle-notify/grep-shows-pattern ()
+  (should (string-search "grep: foo.*bar"
+                         (gm/bagatelle-notify-test-text
+                          (gm/bagatelle-notify-test-run :name "grep"
+                                                        :arguments '(:pattern "foo.*bar"))))))
+
+(ert-deftest gm/bagatelle-notify/unknown-tool-shows-name ()
+  (should (string-search "weird_tool"
+                         (gm/bagatelle-notify-test-text
+                          (gm/bagatelle-notify-test-run :name "weird_tool"
+                                                        :arguments '(:whatever 1))))))
+
+(ert-deftest gm/bagatelle-notify/mcp-tool-shows-server-slash-name ()
+  (should (string-search "github/create_issue"
+                         (gm/bagatelle-notify-test-text
+                          (gm/bagatelle-notify-test-run :name "create_issue" :server "github"
+                                                        :arguments nil)))))
+
+(ert-deftest gm/bagatelle-notify/workspace-basename-in-subtitle ()
+  (let ((calls (gm/bagatelle-notify-test-run :cwd "/Users/g/code/myproject/")))
+    (should (equal (car calls) '("ECA" "myproject" "shell_command: ls")))))
+
+;;;;; Escaping
+
+(ert-deftest gm/bagatelle-notify/double-quotes-escaped ()
+  (should (string-search "\\\"foo\\\""
+                         (gm/bagatelle-notify--applescript-escape "Use \"foo\" or bar?"))))
+
+(ert-deftest gm/bagatelle-notify/backslash-escaped ()
+  (should (string-search "\\\\d" (gm/bagatelle-notify--applescript-escape "grep \\d foo"))))
+
+(ert-deftest gm/bagatelle-notify/multiline-flattened ()
+  (let ((escaped (gm/bagatelle-notify--applescript-escape "line one\nline two")))
+    (should-not (string-search "\n" escaped))
+    (should (string-search "line one" escaped))
+    (should (string-search "line two" escaped))))
+
+(ert-deftest gm/bagatelle-notify/long-body-truncated ()
+  (let ((short (gm/bagatelle-notify--shorten (make-string 400 ?x))))
+    (should (string-suffix-p "..." short))
+    (should (<= (length short) (+ gm/bagatelle-notify-body-max 3)))))
+
+(ert-deftest gm/bagatelle-notify/long-body-readable-length ()
+  (should (< (length (gm/bagatelle-notify--shorten (make-string 400 ?x))) 300)))
+
+;;;;; Robustness
+
+(ert-deftest gm/bagatelle-notify/malformed-content-silent ()
+  (gm/bagatelle-notify-test-with-fake-notifier
+    (dolist (content '(nil "not a plist" [1 2] (:type)))
+      (gm/bagatelle-notify--on-tool-call 'session content))
+    (should-not gm/bagatelle-notify-test-calls))
+  (should (equal (gm/bagatelle-notify-test-run :arguments "not a plist")
+                 '(("ECA" "tmp" "shell_command")))))
+
+(ert-deftest gm/bagatelle-notify/notifier-error-is-swallowed ()
+  (let ((gm/bagatelle-notify--notified-ids nil)
+        (gm/bagatelle-notify-function (lambda (&rest _) (error "Boom"))))
+    (should-not (gm/bagatelle-notify--on-tool-call
+                 'session '(:type "toolCallRun" :id "x" :name "grep" :manualApproval t)))))
+
+(ert-deftest gm/bagatelle-notify/normal-notification-does-not-signal ()
+  (should (gm/bagatelle-notify-test-run)))
+
+(ert-deftest gm/bagatelle-notify/approval-and-name-from-one-event ()
+  (should (string-search "shell_command: ls"
+                         (gm/bagatelle-notify-test-text (gm/bagatelle-notify-test-run)))))
+
+;;;;; Helpers
+
+(ert-deftest gm/bagatelle-notify/shorten-collapses-whitespace ()
+  (should (equal (gm/bagatelle-notify--shorten "  hello   world  ") "hello world")))
+
+(ert-deftest gm/bagatelle-notify/shorten-no-truncation-when-short ()
+  (should (equal (gm/bagatelle-notify--shorten "short text") "short text")))
+
+(ert-deftest gm/bagatelle-notify/question-of-non-ask-user ()
+  (should-not (gm/bagatelle-notify--question "shell_command" '(:command "ls"))))
+
+(ert-deftest gm/bagatelle-notify/tool-summary-url-arg ()
+  (should (equal (gm/bagatelle-notify--tool-summary "web_search" "eca" '(:url "https://example.com"))
+                 "web_search: https://example.com")))
+
+;;;;; In Emacs: questions, one notification per tool call, osascript
+
+(ert-deftest gm/bagatelle-notify/ask-question-notifies-with-question ()
+  (gm/bagatelle-notify-test-with-fake-notifier
+    (cl-letf (((symbol-function 'eca--session-workspace-folders)
+               (lambda (_session) '("/Users/g/code/myproject"))))
+      (gm/bagatelle-notify--on-ask-question
+       'session 'request '(:chatId "c" :question "Ship it?" :toolCallId "q-1")))
+    (should (equal gm/bagatelle-notify-test-calls '(("ECA" "myproject" "Ship it?"))))))
+
+(ert-deftest gm/bagatelle-notify/one-notification-per-tool-call ()
+  (gm/bagatelle-notify-test-with-fake-notifier
+    (let ((default-directory "/tmp/"))
+      (gm/bagatelle-notify--on-tool-call
+       'session '(:type "toolCallRun" :id "q-1" :name "ask_user" :server "eca"
+                  :arguments (:question "Ship it?") :manualApproval t)))
+    (gm/bagatelle-notify--on-ask-question
+     'session 'request '(:chatId "c" :question "Ship it?" :toolCallId "q-1"))
+    (should (= (length gm/bagatelle-notify-test-calls) 1))))
+
+(ert-deftest gm/bagatelle-notify/osascript-script-has-sound ()
+  (should (equal (gm/bagatelle-notify--osascript-script "ECA" "proj" "say \"hi\"")
+                 "display notification \"say \\\"hi\\\"\" with title \"ECA\" subtitle \"proj\" sound name \"Morse\""))
+  (let ((gm/bagatelle-notify-sound nil))
+    (should-not (string-search "sound" (gm/bagatelle-notify--osascript-script "ECA" "p" "b")))))
+
+(ert-deftest gm/bagatelle-notify/osascript-is-asynchronous ()
+  (let (command)
+    (cl-letf (((symbol-function 'make-process)
+               (lambda (&rest args) (setq command (plist-get args :command)) nil))
+              ((symbol-function 'call-process)
+               (lambda (&rest _) (error "Must not wait for osascript"))))
+      (gm/bagatelle-notify-osascript "ECA" "proj" "body"))
+    (should (equal (seq-take command 2) '("osascript" "-e")))))
+
+(ert-deftest gm/bagatelle-notify/missing-osascript-is-swallowed ()
+  (let ((gm/bagatelle-notify--notified-ids nil)
+        (gm/bagatelle-notify-function #'gm/bagatelle-notify-osascript))
+    (cl-letf (((symbol-function 'make-process)
+               (lambda (&rest _) (signal 'file-missing '("Searching for program" "osascript")))))
+      (should-not (gm/bagatelle-notify--send "x" "proj" "body")))))
+
+(ert-deftest gm/bagatelle-notify/wired-to-eca-once-eca-chat-loads ()
+  (gm/bagatelle-notify-test-with-fake-notifier
+    (cl-letf (((symbol-function 'eca-chat-handle-ask-question) (lambda (&rest _) :async)))
+      (provide 'eca-chat)
+      (should (memq #'gm/bagatelle-notify--on-tool-call
+                    (default-value 'eca-chat-tool-call-functions)))
+      (should (eq (eca-chat-handle-ask-question 'session 'request '(:question "Q?")) :async))
+      (should (equal (mapcar #'last gm/bagatelle-notify-test-calls) '(("Q?")))))))
+
 ;;; bagatelle--eca-herdr-beads-test.el ends here

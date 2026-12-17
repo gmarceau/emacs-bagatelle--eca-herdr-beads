@@ -36,6 +36,9 @@
 ;;   Needs the `bd' command.
 ;; - er (gm/bagatelle-er-): expand-region tweaks for buffers that hide
 ;;   markup, such as ECA chats.
+;; - notify (gm/bagatelle-notify-): a desktop notification when an ECA
+;;   chat waits on you, in bagatelle--eca-herdr-beads-notify.el, which
+;;   this file loads.
 ;;
 ;; Loading this file sets everything up, keys included (see "Keys" at
 ;; the end); there is no mode to turn on.  The herdr code is in
@@ -49,6 +52,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'thingatpt)
+(require 'bagatelle--eca-herdr-beads-notify)
 
 ;;;; eca-pseudocode: an ECA chat replaces lines with pseudocode
 
