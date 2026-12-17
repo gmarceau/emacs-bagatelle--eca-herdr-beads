@@ -22,6 +22,10 @@
 (require 'bagatelle--eca-herdr-beads)
 (require 'bagatelle--eca-herdr-beads-herdr)
 
+;; No test shows a real notification: a turn end in any test (the
+;; pseudocode tests end turns too) reaches this notifier at most.
+(setq gm/bagatelle-notify-function #'ignore)
+
 ;;;; herdr (bagatelle--eca-herdr-beads-herdr.el, not used yet)
 
 (defmacro gm/bagatelle-herdr-test-with-fake-hc (script &rest body)
@@ -404,7 +408,7 @@ Return the buffer, which the caller kills, and the request."
       (unwind-protect
           (with-current-buffer buffer
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
-            (should-not (buffer-local-value 'eca-chat-finished-hook chat-a))
+            (should-not (local-variable-p 'eca-chat-finished-hook chat-a))
             (gm/bagatelle-eca-pseudocode-test-end-turn chat-a)
             (should (equal (buffer-string) "a\npseudo\nd\n")))
         (kill-buffer buffer)))))
@@ -527,7 +531,7 @@ Return the buffer, which the caller kills, and the request."
         (should-error (gm/bagatelle-eca-pseudocode-replace-region 1 2 chat-a)
                       :type 'user-error)
         (should-not buffer-read-only)
-        (should-not (buffer-local-value 'eca-chat-finished-hook chat-a))
+        (should-not (local-variable-p 'eca-chat-finished-hook chat-a))
         (should-not (gm/bagatelle-eca-pseudocode-test-leftovers proj-root))))))
 
 ;;;; beads
@@ -890,5 +894,165 @@ APPROVAL is ECA's `:manualApproval'; CWD is the chat buffer's directory."
                     (default-value 'eca-chat-tool-call-functions)))
       (should (eq (eca-chat-handle-ask-question 'session 'request '(:question "Q?")) :async))
       (should (equal (mapcar #'last gm/bagatelle-notify-test-calls) '(("Q?")))))))
+
+;;;;; The end of a turn
+
+(defvar-local eca-chat--chat-loading nil)
+
+(defmacro gm/bagatelle-notify-test-with-chat (spec &rest body)
+  "Run BODY in a fake chat buffer, with a fake notifier.
+SPEC is (&key MODE FOCUSED SHOWN STATUS TITLE): the value of
+`gm/bagatelle-notify-on-finish', whether Emacs has the focus, whether
+the chat is shown, what `eca-chat-status' returns (default `idle') and
+the chat's title.  The chat's folder is /Users/g/code/myproject/.
+ECA's `eca-chat--set-chat-loading' exists (it does nothing)."
+  (declare (indent 1))
+  (let ((mode (plist-get spec :mode))
+        (focused (plist-get spec :focused))
+        (shown (plist-get spec :shown))
+        (status (or (plist-get spec :status) ''idle))
+        (title (plist-get spec :title)))
+    `(gm/bagatelle-notify-test-with-fake-notifier
+       (let ((gm/bagatelle-notify-on-finish ,(or mode ''always)))
+         (cl-letf (((symbol-function 'gm/bagatelle-notify--emacs-focused-p)
+                    (lambda () ,focused))
+                   ((symbol-function 'gm/bagatelle-notify--chat-shown-p)
+                    (lambda (_buffer) ,shown))
+                   ((symbol-function 'eca-chat-status)
+                    (lambda (_buffer) ,status))
+                   ((symbol-function 'eca-chat--set-chat-loading) #'ignore))
+           (with-temp-buffer
+             (setq default-directory "/Users/g/code/myproject/")
+             (setq eca-chat--title ,title)
+             ,@body))))))
+
+(defun gm/bagatelle-notify-test-turn (&optional stop)
+  "Run one turn in the current chat buffer, as ECA does.
+With STOP, the user stops it.  Return the notifier's calls so far."
+  (gm/bagatelle-notify--on-set-chat-loading 'session t)
+  (setq eca-chat--chat-loading t)
+  (when stop
+    (gm/bagatelle-notify--on-set-chat-loading 'session 'stopping)
+    (setq eca-chat--chat-loading 'stopping))
+  (gm/bagatelle-notify--on-set-chat-loading 'session nil)
+  (setq eca-chat--chat-loading nil)
+  (gm/bagatelle-notify--on-finished)
+  gm/bagatelle-notify-test-calls)
+
+(ert-deftest gm/bagatelle-notify/finish-table ()
+  "Each mode, with Emacs focused or not and the chat shown or not."
+  (pcase-dolist (`(,mode ,focused ,shown ,wanted)
+                 '((off        t   t   nil) (off        t   nil nil)
+                   (off        nil t   nil) (off        nil nil nil)
+                   (background t   t   nil) (background t   nil nil)
+                   (background nil t   t)   (background nil nil t)
+                   (hidden     t   t   nil) (hidden     t   nil t)
+                   (hidden     nil t   nil) (hidden     nil nil t)
+                   (always     t   t   t)   (always     t   nil t)
+                   (always     nil t   t)   (always     nil nil t)))
+    (should (eq (and (gm/bagatelle-notify--finish-wanted-p mode focused shown) t)
+                wanted))
+    (should (eq (and (gm/bagatelle-notify-test-with-chat
+                         (:mode mode :focused focused :shown shown)
+                       (gm/bagatelle-notify-test-turn))
+                     t)
+                wanted))))
+
+(ert-deftest gm/bagatelle-notify/finish-default-is-background ()
+  (should (eq (default-value 'gm/bagatelle-notify-on-finish) 'background)))
+
+(ert-deftest gm/bagatelle-notify/finish-message-with-title ()
+  (gm/bagatelle-notify-test-with-chat (:title "Fix the parser")
+    (should (equal (gm/bagatelle-notify-test-turn)
+                   '(("ECA" "myproject" "Finished: Fix the parser"))))))
+
+(ert-deftest gm/bagatelle-notify/finish-message-without-title ()
+  (gm/bagatelle-notify-test-with-chat ()
+    (should (equal (gm/bagatelle-notify-test-turn) '(("ECA" "myproject" "Finished"))))))
+
+(ert-deftest gm/bagatelle-notify/finish-message-one-line-and-cut ()
+  (gm/bagatelle-notify-test-with-chat (:title (concat "two\nlines " (make-string 400 ?x)))
+    (let ((body (nth 2 (car (gm/bagatelle-notify-test-turn)))))
+      (should (string-prefix-p "Finished: two lines x" body))
+      (should (string-suffix-p "..." body))
+      (should (= (length body) (+ gm/bagatelle-notify-body-max 3))))))
+
+(ert-deftest gm/bagatelle-notify/finish-custom-title-wins ()
+  (gm/bagatelle-notify-test-with-chat (:title "Old")
+    (setq eca-chat--custom-title "Mine")
+    (should (equal (nth 2 (car (gm/bagatelle-notify-test-turn))) "Finished: Mine"))))
+
+(ert-deftest gm/bagatelle-notify/finish-stopped-turn-is-silent ()
+  (gm/bagatelle-notify-test-with-chat ()
+    (should-not (gm/bagatelle-notify-test-turn 'stop))
+    (should (= (length (gm/bagatelle-notify-test-turn)) 1))))
+
+(ert-deftest gm/bagatelle-notify/finish-late-stop-does-not-silence-next-turn ()
+  "ECA's safety timer can clear a stop without running the hook."
+  (gm/bagatelle-notify-test-with-chat ()
+    (gm/bagatelle-notify--on-set-chat-loading 'session t)
+    (setq eca-chat--chat-loading 'stopping)
+    (gm/bagatelle-notify--on-set-chat-loading 'session nil)
+    (setq eca-chat--chat-loading nil)
+    (should (= (length (gm/bagatelle-notify-test-turn)) 1))))
+
+(ert-deftest gm/bagatelle-notify/finish-silent-when-a-queued-prompt-starts ()
+  (gm/bagatelle-notify-test-with-chat (:status 'running)
+    (should-not (gm/bagatelle-notify-test-turn))))
+
+(ert-deftest gm/bagatelle-notify/finish-once-per-turn ()
+  (gm/bagatelle-notify-test-with-chat ()
+    (gm/bagatelle-notify-test-turn)
+    (gm/bagatelle-notify--on-finished)
+    (should (= (length gm/bagatelle-notify-test-calls) 1))
+    (gm/bagatelle-notify-test-turn)
+    (should (= (length gm/bagatelle-notify-test-calls) 2))))
+
+(ert-deftest gm/bagatelle-notify/finish-after-approval-of-same-turn ()
+  "An approval and the end of the same turn are two notifications."
+  (gm/bagatelle-notify-test-with-chat ()
+    (gm/bagatelle-notify--on-set-chat-loading 'session t)
+    (setq eca-chat--chat-loading t)
+    (gm/bagatelle-notify--on-tool-call
+     'session '(:type "toolCallRun" :id "c-1" :name "shell_command" :server "eca"
+                :arguments (:command "ls") :manualApproval t))
+    (gm/bagatelle-notify--on-set-chat-loading 'session nil)
+    (setq eca-chat--chat-loading nil)
+    (gm/bagatelle-notify--on-finished)
+    (should (equal (mapcar #'last gm/bagatelle-notify-test-calls)
+                   '(("shell_command: ls") ("Finished"))))))
+
+(ert-deftest gm/bagatelle-notify/finish-nil-notifier-is-silent ()
+  (gm/bagatelle-notify-test-with-chat ()
+    (let ((gm/bagatelle-notify-function nil))
+      (should-not (gm/bagatelle-notify-test-turn)))))
+
+(ert-deftest gm/bagatelle-notify/finish-failing-notifier-is-swallowed ()
+  (gm/bagatelle-notify-test-with-chat ()
+    (let ((gm/bagatelle-notify-function (lambda (&rest _) (error "Boom"))))
+      (should-not (gm/bagatelle-notify-test-turn)))))
+
+(ert-deftest gm/bagatelle-notify/emacs-focused-p ()
+  (pcase-dolist (`(,states ,focused)
+                 '(((nil t) t) ((t) t) ((unknown t) t)
+                   ((nil nil) nil) ((unknown) nil) ((nil unknown) nil) (() nil)))
+    (let ((frames (number-sequence 1 (length states))))
+      (cl-letf (((symbol-function 'frame-list) (lambda () frames))
+                ((symbol-function 'frame-focus-state)
+                 (lambda (frame) (nth (1- frame) states))))
+        (should (eq (and (gm/bagatelle-notify--emacs-focused-p) t) focused))))))
+
+(ert-deftest gm/bagatelle-notify/chat-shown-p ()
+  (with-temp-buffer
+    (should-not (gm/bagatelle-notify--chat-shown-p (current-buffer)))
+    (save-window-excursion
+      (switch-to-buffer (current-buffer))
+      (should (gm/bagatelle-notify--chat-shown-p (current-buffer))))))
+
+(ert-deftest gm/bagatelle-notify/finish-wired-to-eca-once-eca-chat-loads ()
+  (provide 'eca-chat)
+  (should (memq #'gm/bagatelle-notify--on-finished (default-value 'eca-chat-finished-hook)))
+  (should (advice-member-p #'gm/bagatelle-notify--on-set-chat-loading
+                           'eca-chat--set-chat-loading)))
 
 ;;; bagatelle--eca-herdr-beads-test.el ends here
