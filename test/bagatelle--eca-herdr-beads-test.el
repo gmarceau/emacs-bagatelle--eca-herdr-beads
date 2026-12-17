@@ -6,8 +6,8 @@
 ;;; Commentary:
 
 ;; Run from the repo root:
-;;   emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
-;; `hc' is a fake shell script made in a temporary file.  ECA is never
+;;   task test
+;; herdr.el's public functions are stubbed.  ECA is never
 ;; loaded: a fake stands in (see "a fake ECA").  `bd' is never run: the
 ;; tests fill the issue-prefix cache for a temporary directory.
 
@@ -26,69 +26,118 @@
 ;; pseudocode tests end turns too) reaches this notifier at most.
 (setq gm/bagatelle-notify-function #'ignore)
 
-;;;; herdr (bagatelle--eca-herdr-beads-herdr.el, not used yet)
+;;;; herdr (bagatelle--eca-herdr-beads-herdr.el)
 
-(defmacro gm/bagatelle-herdr-test-with-fake-hc (script &rest body)
-  "Run BODY with `gm/bagatelle-herdr-program' bound to a temporary shell SCRIPT.
-Delete the script afterwards."
-  (declare (indent 1))
-  `(let ((gm/bagatelle-herdr-program
-          (make-temp-file "fake-hc-" nil nil (concat "#!/bin/sh\n" ,script))))
-     (unwind-protect
-         (progn (set-file-modes gm/bagatelle-herdr-program #o755) ,@body)
-       (delete-file gm/bagatelle-herdr-program))))
+;; Layer 1: herdr.el's public functions are stubbed
+;; (`herdr-agent-sessions', `herdr-read-agent', `herdr-agent-run'); no
+;; core is reached.  The contract tests call the real ones.
 
-(defconst gm/bagatelle-herdr-test-hc-ls
-  "echo '{\"terminals\":[
- {\"address\":\"t2\",\"agent\":\"claude-code\",\"state\":\"live\",\"where\":\"proj / Author\"},
- {\"address\":\"t3\",\"agent\":\"zsh\",\"state\":\"live\",\"where\":\"proj / Shell\"},
- {\"address\":\"t4\",\"agent\":\"claude-code\",\"state\":\"finished\",\"where\":\"proj / Old\"},
- {\"address\":\"t5\",\"agent\":null,\"state\":\"live\",\"where\":null},
- {\"address\":\"t6\",\"agent\":\"claude-code\",\"state\":\"live\",\"where\":\"proj / Planner\"}]}'"
-  "A fake `hc' that lists terminals.")
+(defconst gm/bagatelle-herdr-test-sessions
+  '(((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t1") (agent . "claude") (name . "author"))
+    ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t2") (agent . "codex") (name . "coder"))
+    ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t3") (agent . "claude-code") (name . "lookalike"))
+    ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "box/t1") (agent . "claude") (name . "far")))
+  "What the stubbed `herdr-agent-sessions' answers.")
 
-(defun gm/bagatelle-herdr-test-read-terminal (input)
-  "Call `gm/bagatelle-herdr-read-claude-terminal', answering INPUT.
-Return the result and the arguments of `completing-read'."
-  (let (args)
-    (cl-letf (((symbol-function 'completing-read)
-               (lambda (&rest rest)
-                 (setq args rest)
-                 (if (equal input "") (or (nth 6 rest) "") input))))
-      (list (gm/bagatelle-herdr-read-claude-terminal) args))))
+(defvar gm/bagatelle-herdr-test-calls nil
+  "The stubs' calls, oldest first, as (FUNCTION . ARGS).")
 
-(ert-deftest gm/bagatelle-herdr-claude-terminals/live-claude-terminals-only ()
-  (gm/bagatelle-herdr-test-with-fake-hc gm/bagatelle-herdr-test-hc-ls
-    (should (equal (gm/bagatelle-herdr-claude-terminals)
-                   '(("t2" . "proj / Author") ("t6" . "proj / Planner"))))))
+(defmacro gm/bagatelle-herdr-test-with-stubs (sessions pick &rest body)
+  "Run BODY with herdr.el's public functions stubbed.
+`herdr-agent-sessions' answers SESSIONS, `herdr-read-agent' returns
+the result of calling PICK with its entries, and `herdr-agent-run' is
+recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
+  (declare (indent 2))
+  `(let ((gm/bagatelle-herdr-test-calls nil)
+         (herdr--recent-session-targets nil))
+     (cl-letf (((symbol-function 'herdr-agent-sessions)
+                (lambda () (copy-tree ,sessions)))
+               ((symbol-function 'herdr-read-agent)
+                (lambda (prompt &optional entries local)
+                  (setq gm/bagatelle-herdr-test-calls
+                        (append gm/bagatelle-herdr-test-calls
+                                (list (list 'herdr-read-agent prompt entries local))))
+                  (funcall ,pick entries)))
+               ((symbol-function 'herdr-agent-run)
+                (lambda (target text)
+                  (setq gm/bagatelle-herdr-test-calls
+                        (append gm/bagatelle-herdr-test-calls
+                                (list (list 'herdr-agent-run target text)))))))
+       ,@body)))
 
-(ert-deftest gm/bagatelle-herdr-claude-terminals/hc-failure-is-user-error ()
-  (gm/bagatelle-herdr-test-with-fake-hc "echo 'herdr is not running' >&2; exit 1"
-    (should-error (gm/bagatelle-herdr-claude-terminals) :type 'user-error)))
+(defun gm/bagatelle-herdr-test-ids (entries)
+  "Return the `terminal_id' of each of ENTRIES."
+  (mapcar (lambda (entry) (alist-get 'terminal_id entry)) entries))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/default-is-a-candidate ()
-  (gm/bagatelle-herdr-test-with-fake-hc gm/bagatelle-herdr-test-hc-ls
-    (let* ((gm/bagatelle-herdr-claude-terminal "t6")
-           (args (cadr (gm/bagatelle-herdr-test-read-terminal ""))))
-      (should (equal (nth 6 args) "t6 proj / Planner"))
-      (should (member (nth 6 args) (nth 1 args))))))
+(ert-deftest gm/bagatelle-herdr-claude-terminals/exact-claude-only ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (should (equal (gm/bagatelle-herdr-test-ids (gm/bagatelle-herdr-claude-terminals))
+                   '("t1" "box/t1")))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/tab-name-finds-terminal ()
-  (gm/bagatelle-herdr-test-with-fake-hc gm/bagatelle-herdr-test-hc-ls
-    (let ((candidates (nth 1 (cadr (gm/bagatelle-herdr-test-read-terminal "t2")))))
-      (should (equal (completion-substring-all-completions "Planner" candidates nil 7)
-                     '("t6 proj / Planner" . 0))))))
+(ert-deftest gm/bagatelle-herdr-claude-terminals/none ()
+  (gm/bagatelle-herdr-test-with-stubs nil #'car
+    (should-not (gm/bagatelle-herdr-claude-terminals))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/empty-input-without-default-is-user-error ()
-  (gm/bagatelle-herdr-test-with-fake-hc gm/bagatelle-herdr-test-hc-ls
-    (let ((gm/bagatelle-herdr-claude-terminal nil))
-      (should-error (gm/bagatelle-herdr-test-read-terminal "") :type 'user-error))))
+(ert-deftest gm/bagatelle-herdr-read-claude-terminal/offers-only-claude ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions (lambda (e) (car (last e)))
+    (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
+      (should (equal (alist-get 'terminal_id entry) "box/t1"))
+      (pcase-let ((`(,fn ,prompt ,entries ,local) (car gm/bagatelle-herdr-test-calls)))
+        (should (eq fn 'herdr-read-agent))
+        (should (equal prompt "Claude agent: "))
+        (should (equal (gm/bagatelle-herdr-test-ids entries) '("t1" "box/t1")))
+        (should-not local)))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/returns-bare-address ()
-  (gm/bagatelle-herdr-test-with-fake-hc gm/bagatelle-herdr-test-hc-ls
-    (let ((gm/bagatelle-herdr-claude-terminal "t6"))
-      (should (equal (car (gm/bagatelle-herdr-test-read-terminal "t2 proj / Author")) "t2"))
-      (should (equal gm/bagatelle-herdr-claude-terminal "t2")))))
+(ert-deftest gm/bagatelle-herdr-read-claude-terminal/prompt ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (gm/bagatelle-herdr-read-claude-terminal "Which? ")
+    (should (equal (nth 1 (car gm/bagatelle-herdr-test-calls)) "Which? "))))
+
+(ert-deftest gm/bagatelle-herdr-read-claude-terminal/none-is-user-error ()
+  (gm/bagatelle-herdr-test-with-stubs (cdr (butlast (cdr gm/bagatelle-herdr-test-sessions))) #'car
+    (should-error (gm/bagatelle-herdr-read-claude-terminal) :type 'user-error)
+    (should-not gm/bagatelle-herdr-test-calls)))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/runs-on-the-entry-and-records-it ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (let ((entry (nth 3 gm/bagatelle-herdr-test-sessions)))
+      (should (equal (gm/bagatelle-herdr-send-claude "hello" entry) "Sent to far"))
+      (should (equal gm/bagatelle-herdr-test-calls
+                     '((herdr-agent-run ("/s.sock" . "box/t1") "hello"))))
+      (should (equal herdr--recent-session-targets '(("/s.sock" . "box/t1")))))))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/reads-the-agent-without-entry ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (gm/bagatelle-herdr-send-claude "hi")
+    (should (equal (mapcar #'car gm/bagatelle-herdr-test-calls)
+                   '(herdr-read-agent herdr-agent-run)))
+    (should (equal (cdr (nth 1 gm/bagatelle-herdr-test-calls))
+                   '(("/s.sock" . "t1") "hi")))))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/blank-text-is-user-error ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (should-error (gm/bagatelle-herdr-send-claude " \n") :type 'user-error)
+    (should-not gm/bagatelle-herdr-test-calls)))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/interactive-sends-the-region ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (with-temp-buffer
+      (insert "one two three")
+      (transient-mark-mode 1)
+      (set-mark 5) (goto-char 8)
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (error "Read"))))
+        (call-interactively #'gm/bagatelle-herdr-send-claude)))
+    (should (equal (car (last gm/bagatelle-herdr-test-calls))
+                   '(herdr-agent-run ("/s.sock" . "t1") "two")))))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/interactive-reads-without-region ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (with-temp-buffer
+      (deactivate-mark)
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "typed")))
+        (call-interactively #'gm/bagatelle-herdr-send-claude)))
+    (should (equal (car (last gm/bagatelle-herdr-test-calls))
+                   '(herdr-agent-run ("/s.sock" . "t1") "typed")))))
 
 ;;;; eca-pseudocode: a fake ECA
 
@@ -651,6 +700,7 @@ The prefix is put in the cache, so `bd' is never run."
 (ert-deftest gm/bagatelle-beads-test-keys/bound-at-load ()
   (should (eq (keymap-global-lookup "C-c f b") #'gm/bagatelle-beads-show-bead-at-point))
   (should (eq (keymap-global-lookup "C-c f B") #'gm/bagatelle-beads-show-bead))
+  (should (eq (keymap-global-lookup "C-c e h") #'gm/bagatelle-herdr-send-claude))
   (should (eq (keymap-global-lookup "M-=") #'er/expand-region))
   (should (eq (keymap-global-lookup "M-+") #'er/contract-region)))
 

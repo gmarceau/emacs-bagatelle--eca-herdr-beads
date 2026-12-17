@@ -5,7 +5,8 @@
 
 ;;; Commentary:
 
-;; These tests pin what this package assumes about herdr.el: the fields
+;; These tests pin what this package assumes about herdr.el, and run
+;; this package's functions on the real herdr.el: the fields
 ;; of an agent entry, the exact `agent' value of a Claude terminal, and
 ;; which terminals are not agents.  They call the real `herdr-agents'
 ;; and `herdr-read-entry'.  Only `herdr-api-terminal-list', herdr.el's
@@ -26,6 +27,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'herdr)
+(require 'bagatelle--eca-herdr-beads-herdr)
 
 (defconst gm/bagatelle-herdr-contract-fixtures
   (expand-file-name
@@ -138,6 +140,65 @@ default `terminal.list' leaving finished terminals out."
                               (herdr-agents))))
       (should-error (herdr-read-entry "Claude: " others :require-agent "claude")
                     :type 'user-error))))
+
+;;;; This package's functions, on the real herdr.el
+
+(defmacro gm/bagatelle-herdr-contract-with-core (name &rest body)
+  "Run BODY against the fixture NAME on a made-up server.
+`herdr-socket-path' names a socket that does not exist, the agents'
+kept names go to a temporary file, and the recent list starts empty."
+  (declare (indent 1) (debug t))
+  `(let* ((dir (make-temp-file "bagatelle-herdr-" t))
+          (herdr-socket-path (expand-file-name "core.sock" dir))
+          (herdr-agent-names-file (expand-file-name "names.eld" dir))
+          (herdr--recent-session-targets nil))
+     (unwind-protect
+         (gm/bagatelle-herdr-with-fixture ,name ,@body)
+       (delete-directory dir t))))
+
+(ert-deftest gm/bagatelle-herdr-contract/claude-terminals ()
+  "`gm/bagatelle-herdr-claude-terminals' gives the Claude agents with a server key."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let ((claude (gm/bagatelle-herdr-claude-terminals)))
+      (should (equal (gm/bagatelle-herdr-contract-ids claude) '("t1" "box/t1")))
+      (dolist (entry claude)
+        (should (equal (alist-get 'server_key entry) (herdr-server-key)))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/read-claude-terminal ()
+  "Only Claude agents are offered, and the chosen one's entry comes back."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let (offered)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt collection &rest _)
+                   (setq offered (all-completions "" collection))
+                   (car (last offered)))))
+        (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
+          (should (= (length offered) 2))
+          (should (equal (alist-get 'agent entry) "claude")))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/read-claude-terminal-recent-first ()
+  "The Claude agent sent to last is offered first."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let (offered)
+      (cl-letf (((symbol-function 'herdr-api-terminal-send) #'ignore)
+                ((symbol-function 'completing-read)
+                 (lambda (_prompt collection &rest _)
+                   (setq offered (all-completions "" collection))
+                   (car offered))))
+        (gm/bagatelle-herdr-send-claude
+         "hi" (car (last (gm/bagatelle-herdr-claude-terminals))))
+        (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-claude-terminal))
+                       "box/t1"))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/send-claude ()
+  "The text is sent to the agent's terminal on its server, and submitted."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let ((entry (car (gm/bagatelle-herdr-claude-terminals)))
+          sent)
+      (cl-letf (((symbol-function 'herdr-api-terminal-send)
+                 (lambda (&rest args) (push (cons herdr-socket-path args) sent))))
+        (gm/bagatelle-herdr-send-claude "do it" entry))
+      (should (equal sent `((,(herdr-server-key) "t1" "do it")))))))
 
 (provide 'bagatelle--eca-herdr-beads-herdr-contract-test)
 ;;; bagatelle--eca-herdr-beads-herdr-contract-test.el ends here

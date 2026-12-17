@@ -6,9 +6,9 @@ the tools in its name. It is not the official repo of any of them, and it
 does not re-implement them. The part after `--` names the tools it touches.
 
 The Emacs package is `bagatelle--eca-herdr-beads`: one main file;
-`bagatelle--eca-herdr-beads-notify.el`, which the main file loads (see
-"An ECA chat that waits on you"); and `bagatelle--eca-herdr-beads-herdr.el`,
-which holds herdr code that no feature uses yet (see "The tools").
+`bagatelle--eca-herdr-beads-notify.el` (see "An ECA chat that waits on
+you"); and `bagatelle--eca-herdr-beads-herdr.el` (see "Send text to a
+Claude agent in herdr"). The main file loads both.
 
 ## The tools
 
@@ -17,11 +17,11 @@ which holds herdr code that no feature uses yet (see "The tools").
   chat is rendered markdown with the markup hidden: you see `name`, and the
   backticks around it are in the buffer but invisible.
 - [herdr](https://github.com/herdrdev/herdr-core) runs coding agents, such
-  as Claude Code, in terminals that stay alive, each in a named tab. Its
-  command `hc` lists the terminals and types text into one of them. No
-  feature uses herdr right now: `bagatelle--eca-herdr-beads-herdr.el`
-  keeps the code that lists and picks Claude terminals, for herdr
-  features to come. The main file does not load it.
+  as Claude Code, in terminals that stay alive, each in a named tab.
+  [herdr.el](https://github.com/srnnkls/herdr.el) is its Emacs client: it
+  talks to the herdr core over its socket, lists the agents, picks one
+  and types into it. This package goes through herdr.el and never runs
+  herdr's `hc` command itself.
 - [beads](https://github.com/gastownhall/beads) is an issue tracker made
   for coding agents. Its command is `bd`. Issues ("beads") have ids such as
   `proj-ee5.10`: the project's prefix, a short hash, then child numbers.
@@ -79,6 +79,25 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 - If ECA ends a turn without telling (for example, a stop the server never
   confirms), the buffer stays read-only until the timeout.
 
+**Send text to a Claude agent in herdr.** Select some text and press
+`C-c e h` (`gm/bagatelle-herdr-send-claude`); with no region, it reads
+the text in the minibuffer.
+
+- It asks which Claude Code agent should get it, with herdr.el's own
+  picker (`herdr-read-agent`): state, name, branch and folder, the agent
+  used last first. Only agents whose harness is exactly `claude` are
+  offered.
+- The text is typed into the agent's prompt and submitted
+  (`herdr-agent-run`), and the echo area says `Sent to <name>`. The
+  agent's terminal is not shown.
+- The agent becomes herdr.el's last used one, so it leads the next pick
+  here and in herdr.el's own commands. herdr.el has no public function
+  for that, so this calls its private `herdr--record-session-target`.
+- For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
+  Claude agents as herdr.el entries, and
+  `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
+  entry.
+
 **An ECA chat that waits on you raises a desktop notification.** When a
 tool call waits for your approval, or the agent asks you a question
 (ECA's `ask_user` tool):
@@ -121,7 +140,8 @@ The package also binds expand-region's two commands to `M-=` and `M-+`.
 
 ## Requirements
 
-Emacs 31.1 or later. The Install block installs expand-region and ECA.
+Emacs 31.1 or later. The Install block installs expand-region, ECA and
+herdr.el (which brings transient and magit-section).
 The other tools are not Emacs packages; each is needed only for its own
 part:
 
@@ -129,7 +149,7 @@ part:
 | --- | --- | --- |
 | `bd` on `exec-path` | the bead commands and buttons | see [beads](https://github.com/gastownhall/beads) |
 | A running ECA session | `gm/bagatelle-eca-pseudocode-replace-region` | `M-x eca` in the project. The package loads ECA only when the command runs |
-| `hc` on `exec-path` | nothing yet: only `bagatelle--eca-herdr-beads-herdr.el` | see [herdr](https://github.com/herdrdev/herdr-core) |
+| A running herdr core | `gm/bagatelle-herdr-send-claude` | see [herdr](https://github.com/herdrdev/herdr-core); herdr.el finds its socket |
 
 The command uses a few ECA internals (names with `--`), because ECA has
 no public way to send a prompt to one given chat, read its draft, start
@@ -147,6 +167,9 @@ question's workspace folder comes from `eca--session-workspace-folders`.
 ```elisp
 (use-package expand-region :defer t)
 (use-package eca :defer t)
+(use-package herdr
+  :vc (:url "https://github.com/srnnkls/herdr.el" :rev :newest)
+  :defer t)
 (use-package bagatelle--eca-herdr-beads
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
        ;; Until initial-import is merged into main.
@@ -165,13 +188,14 @@ bd buffers) and, once expand-region loads, advice on expand-region.
 | --- | --- | --- |
 | `C-c f b` | `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
 | `C-c f B` | `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with priority and title) |
+| `C-c e h` | `gm/bagatelle-herdr-send-claude` | Send the region, or text read in the minibuffer, to a Claude agent in herdr |
 | | `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
 | | `gm/bagatelle-eca-pseudocode-replace-region` | Replace the region's lines with an ECA chat's pseudocode; with `C-u`, in a new chat |
 | `M-=` | `er/expand-region` (from expand-region) | Grow the selection |
 | `M-+` | `er/contract-region` (from expand-region) | Shrink it back |
 
-The keys are global and bound when the file loads. `C-c f` becomes a
-prefix key if it is not one already. If it is bound to a command, loading
+The keys are global and bound when the file loads. `C-c f` and `C-c e`
+become prefix keys if they are not already. If one is bound to a command, loading
 fails with an error that names the command and changes nothing: unbind
 or move that command, then load the package again. To move one of the
 package's keys, bind your own after the package loads.
@@ -179,8 +203,8 @@ package's keys, bind your own after the package loads.
 ## Settings
 
 All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode`,
-`gm/bagatelle-beads` and `gm/bagatelle-notify` (and `gm/bagatelle-herdr` once the herdr file is
-loaded).
+`gm/bagatelle-beads` and `gm/bagatelle-notify`. The herdr part has no
+settings of its own: herdr.el's (`M-x customize-group` for `herdr`) apply.
 
 | Option | Default | What it is |
 | --- | --- | --- |
@@ -191,7 +215,6 @@ loaded).
 | `gm/bagatelle-notify-sound` | `"Morse"` | macOS sound name, or nil for none |
 | `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
 | `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
-| `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
 
 ## Development
 
@@ -218,13 +241,17 @@ cond-let, llama) from an ELPA directory. Nothing is downloaded. Set:
 ### Tests
 
 `test/bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use
-a fake ECA (no ECA process), a fake `hc` script and a fake notifier,
-and never run `bd` or show a notification.
+a fake ECA (no ECA process), stubs of herdr.el's public functions
+(`herdr-agent-sessions`, `herdr-read-agent`, `herdr-agent-run`) and a
+fake notifier, and never run `bd`, reach a herdr core or show a
+notification.
 
 `test/bagatelle--eca-herdr-beads-herdr-contract-test.el` holds the
-contract tests. They call the real `herdr-agents` and `herdr-read-entry`
-and replace only `herdr-api-terminal-list`, which answers with a
-`terminal.list` result recorded from a real core. They pin what this
+contract tests. They call the real herdr.el and this package's three
+functions on it, and replace only herdr.el's socket wrappers:
+`herdr-api-terminal-list`, which answers with a `terminal.list` result
+recorded from a real core, and `herdr-api-terminal-send`, which records
+what would be sent. They pin what this
 package assumes about herdr.el: the fields of an agent entry
 (`terminal_id`, `agent`, `name`), that a Claude terminal's agent is
 exactly `"claude"`, and that plain shells and exited agents are left out.
