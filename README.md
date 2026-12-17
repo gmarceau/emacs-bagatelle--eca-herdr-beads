@@ -193,14 +193,61 @@ loaded).
 | `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
 | `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
 
-## Tests
+## Development
+
+The tasks run with [go-task](https://taskfile.dev) (`task --list`):
+
+| Task | What it does |
+| --- | --- |
+| `task test` | Unit and contract tests in batch Emacs. No hc core needed |
+| `task test:live` | Live tests (ERT tag `live`) against a separate hc core. None yet |
+| `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
+| `task checkdoc` | Check the docstrings of the sources |
+| `task fixtures:record` | Record new contract fixtures (see below) |
+| `task clean` | Remove `.elc` and autoloads files |
+
+The contract tests load [herdr.el](https://github.com/srnnkls/herdr.el)
+from a checkout, and its dependencies (transient, magit-section, compat,
+cond-let, llama) from an ELPA directory. Nothing is downloaded. Set:
+
+| Variable | Default |
+| --- | --- |
+| `HERDR_EL_DIR` | `~/code/srnnkls-herdr.el` |
+| `HERDR_ELPA_DIR` | `~/.emacs.d/elpa` (the newest copy of each package) |
+
+### Tests
+
+`test/bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use
+a fake ECA (no ECA process), a fake `hc` script and a fake notifier,
+and never run `bd` or show a notification.
+
+`test/bagatelle--eca-herdr-beads-herdr-contract-test.el` holds the
+contract tests. They call the real `herdr-agents` and `herdr-read-entry`
+and replace only `herdr-api-terminal-list`, which answers with a
+`terminal.list` result recorded from a real core. They pin what this
+package assumes about herdr.el: the fields of an agent entry
+(`terminal_id`, `agent`, `name`), that a Claude terminal's agent is
+exactly `"claude"`, and that plain shells and exited agents are left out.
+
+### Recording fixtures
+
+Re-record the fixtures after an hc or herdr.el upgrade:
 
 ```sh
-emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
+task fixtures:record
+git diff test/fixtures/
+task test
 ```
 
-83 tests. They use a fake ECA (no ECA process), a fake `hc` script and
-a fake notifier, and never run `bd` or show a notification.
+`scripts/record-fixtures.sh` needs `hc` and `python3`. It starts a
+throwaway core with its own home and socket, plus a second core reached
+as the machine `box`. It runs fake `claude`, `codex` and `pi` scripts, a
+plain zsh, a claude that exits, and a claude on `box`. It saves the
+`terminal.list` answers as `test/fixtures/terminal-list.json` (live
+terminals) and `terminal-list-all.json` (with `all: true`), then stops
+both cores. The temporary directory is written as `/fixture` and the
+host name as `host`. To run the tests on other fixtures, set
+`BAGATELLE_FIXTURES_DIR`.
 
 ## License
 
