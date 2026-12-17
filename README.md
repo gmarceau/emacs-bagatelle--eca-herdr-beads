@@ -223,9 +223,9 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 | Task | What it does |
 | --- | --- |
 | `task test` | Unit and contract tests in batch Emacs. No hc core needed |
-| `task test:live` | Live tests (ERT tag `live`) against a separate hc core. None yet |
+| `task test:live` | Live tests (ERT tag `live`) against a throwaway hc core (see below) |
 | `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
-| `task checkdoc` | Check the docstrings of the sources |
+| `task checkdoc` | Check the docstrings of the sources and test helpers |
 | `task fixtures:record` | Record new contract fixtures (see below) |
 | `task clean` | Remove `.elc` and autoloads files |
 
@@ -256,6 +256,41 @@ package assumes about herdr.el: the fields of an agent entry
 (`terminal_id`, `agent`, `name`), that a Claude terminal's agent is
 exactly `"claude"`, and that plain shells and exited agents are left out.
 
+### Live tests
+
+`test/bagatelle--eca-herdr-beads-herdr-live-test.el` holds the live
+tests. They run this package and herdr.el against a real herdr core, so
+they are opt-in: they are skipped unless `BAGATELLE_LIVE=1`, and
+`task test` leaves them out. Run them with:
+
+```sh
+task test:live
+```
+
+They need `hc` on `PATH` (or `$HC`) and `python3`. Each test starts its
+own core, with its own home and state directory and a socket under
+`/tmp`. The core you use every day is never touched. Each test stops
+its core and deletes its files at the end, even when it fails. The
+Claude agents are `test/fake-claude`, run under the name `claude`
+because herdr takes a terminal for a Claude agent by its program's name.
+The fake draws an input line like Claude Code's (`❯ <draft>` between two
+rules), echoes each submitted line as `you said: <line>`, and sets the
+draft aside on C-s as Claude Code does. The tests check that:
+
+- `gm/bagatelle-herdr-claude-terminals` lists the fake Claude and not a
+  plain shell;
+- `gm/bagatelle-herdr-read-claude-terminal` offers both of two fakes, the one
+  sent to last first, and returns the pick;
+- text sent with `gm/bagatelle-herdr-send-claude` shows up on the
+  agent's screen (`herdr-agent-read`);
+- `herdr-agent-prompt` keeps a half-typed draft: herdr.el sends C-s, the
+  message is submitted, and the draft comes back.
+
+A wait for text on a screen gives up after 5 seconds, and the whole run
+is stopped after 60 seconds (its cores are still stopped). When `hc
+--version` differs from `test/fixtures/hc-version`, the version the
+fixtures were recorded with, the run prints a warning and goes on.
+
 ### Recording fixtures
 
 Re-record the fixtures after an hc or herdr.el upgrade:
@@ -271,7 +306,8 @@ throwaway core with its own home and socket, plus a second core reached
 as the machine `box`. It runs fake `claude`, `codex` and `pi` scripts, a
 plain zsh, a claude that exits, and a claude on `box`. It saves the
 `terminal.list` answers as `test/fixtures/terminal-list.json` (live
-terminals) and `terminal-list-all.json` (with `all: true`), then stops
+terminals) and `terminal-list-all.json` (with `all: true`), and `hc
+--version` as `test/fixtures/hc-version`, then stops
 both cores. The temporary directory is written as `/fixture` and the
 host name as `host`. To run the tests on other fixtures, set
 `BAGATELLE_FIXTURES_DIR`.

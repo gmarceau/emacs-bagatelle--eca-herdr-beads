@@ -11,6 +11,8 @@
 # Then it saves the `result' of terminal.list as
 #   test/fixtures/terminal-list.json      (default: live terminals)
 #   test/fixtures/terminal-list-all.json  (all: true, finished too)
+# and the output of `hc --version' as test/fixtures/hc-version, which
+# the live tests compare with the hc they run;
 # with the temporary directory written as /fixture and the host name
 # as "host", so a new recording only differs where hc changed.
 set -euo pipefail
@@ -83,3 +85,5 @@ open(path, "w").write(text + "\n")
 mkdir -p "$out"
 record '{}' "$out/terminal-list.json"
 record '{"all":true}' "$out/terminal-list-all.json"
+"$hc" --version > "$out/hc-version"
+echo "recorded $out/hc-version"

@@ -12,6 +12,7 @@ vars:
   TESTS: >-
     test/bagatelle--eca-herdr-beads-test.el
     test/bagatelle--eca-herdr-beads-herdr-contract-test.el
+    test/bagatelle--eca-herdr-beads-herdr-live-test.el
   EMACS: emacs -Q --batch -L . -L test -l test/test-deps.el
 
 tasks:
@@ -26,7 +27,7 @@ tasks:
         --eval '(ert-run-tests-batch-and-exit (quote (not (tag live))))'
 
   test:live:
-    desc: Live tests against a separate hc core (tests tagged `live')
+    desc: Live tests against a throwaway hc core and a fake claude (tests tagged `live')
     env:
       BAGATELLE_LIVE: '1'
     cmds:
@@ -56,6 +57,7 @@ tasks:
         {{.EMACS}}
         --eval '(progn (dolist (f command-line-args-left) (checkdoc-file f)) (setq command-line-args-left nil) (when (get-buffer "*Warnings*") (kill-emacs 1)))'
         {{.SOURCES}} test/test-deps.el test/bagatelle--eca-herdr-beads-herdr-contract-test.el
+        test/bagatelle--eca-herdr-beads-herdr-live-test.el
 
   clean:
     desc: Remove byte-compiled and autoloads files
