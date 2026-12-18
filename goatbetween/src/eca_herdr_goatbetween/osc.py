@@ -12,7 +12,7 @@ State = Literal["idle", "working", "done", "blocked", "error"]
 
 
 def report(state: State, app: str = "eca", msg: str | None = None) -> str:
-    """Return the OSC 7501 sequence that reports STATE for APP, with MSG."""
+    """Return the OSC 7501 sequence that reports `state` for `app`, with `msg` if given."""
     fields = [f"state={state}", f"app={app}"]
     if msg is not None:
         fields.append("msg=" + base64.b64encode(msg.encode()).decode("ascii"))
