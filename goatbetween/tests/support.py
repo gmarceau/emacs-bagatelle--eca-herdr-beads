@@ -70,11 +70,17 @@ class FakeEmacsclient:
 
         Its title is `title`, its ECA status `status`, and it finished
         `turns` turns; a `title` of None means its buffer is gone.  A
-        submit is queued unless the chat is idle.
+        submit is queued unless the chat is idle; a stop stops a chat
+        that is not idle; a close kills a live chat's buffer.
         """
         self.reset()
         self.answer_json("goatbetween-attach", {"chat_id": "c1"})
         self.answer_json("goatbetween-submit", {"queued": status != "idle"})
+        self.answer_json("goatbetween-stop", {"stopped": status != "idle"})
+        gone = [{"match": f"goatbetween-{name}", "stdout": b64_json(obj)} for name, obj in
+                (("attach", {"chat_id": "c1"}), ("close", {"closed": False}),
+                 ("status", {"live": False}))]
+        self.answer_json("goatbetween-close", {"closed": title is not None}, then=gone)
         self.answer_json("goatbetween-status",
                          {"live": False} if title is None
                          else {"live": True, "title": title, "status": status,
@@ -88,6 +94,10 @@ class FakeEmacsclient:
         """Return the texts goatbetween-submit got so far, decoded."""
         return [base64.b64decode(call[-1].split('"')[3]).decode("utf-8")
                 for call in self.calls() if "goatbetween-submit" in call[-1]]
+
+    def called(self, name: str) -> int:
+        """Return how many times the entry point goatbetween-`name` was called."""
+        return sum(f"goatbetween-{name} " in call[-1] for call in self.calls())
 
     def polled(self) -> bool:
         """Return whether goatbetween-status was called yet."""

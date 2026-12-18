@@ -226,5 +226,65 @@ each as (CHAT-ID . TEXT)."
                                       (gm/bagatelle-eca-herdr-goatbetween-status "c1")))
                    2))))
 
+;;;; Stopping and closing a goatbetween's chat
+
+(defmacro gm/bagatelle-eca-herdr-test-with-stops (&rest body)
+  "Run BODY with ECA's stop stubbed: the ids of stopped chats go to `stopped'.
+Also records in `kill-command' the `this-command' each chat buffer is
+killed under."
+  (declare (indent 0) (debug t))
+  `(let ((stopped nil) (kill-command nil))
+     (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
+               ((symbol-function 'eca-chat--stop-prompt)
+                (lambda (_session) (push eca-chat--id stopped))))
+       (let ((kill-buffer-hook
+              (cons (lambda () (when (local-variable-p 'eca-chat--id)
+                                 (push this-command kill-command)))
+                    kill-buffer-hook)))
+         ,@body))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-stop/stops-a-running-turn ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running)
+                                            ("c2" "Asking" waiting-answer)
+                                            ("c3" "Quiet" idle))
+    (gm/bagatelle-eca-herdr-test-with-stops
+      (with-current-buffer (nth 0 buffers) (setq-local eca-chat--chat-loading t))
+      (with-current-buffer (nth 1 buffers)
+        (setq-local eca-chat--pending-questions '(q1)))
+      (with-current-buffer (nth 2 buffers)
+        (setq-local eca-chat--pending-questions nil))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-stop "c1"))
+                     '((stopped . t))))
+      ;; A turn that waits on a question is stopped too, as ECA does.
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-stop "c2"))
+                     '((stopped . t))))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-stop "c3"))
+                     '((stopped . :json-false))))
+      (should (equal stopped '("c2" "c1")))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-stop "gone"))
+                     '((error . "No live chat gone")))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-close/stops-then-kills-the-buffer ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
+    (gm/bagatelle-eca-herdr-test-with-stops
+      (with-current-buffer (car buffers)
+        (setq-local eca-chat--chat-loading t)
+        (setq-local eca-chat--pending-questions nil))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
+                     '((closed . t))))
+      (should (equal stopped '("c1")))
+      (should-not (buffer-live-p (car buffers)))
+      ;; Killed as a person kills it, so ECA tidies its session.
+      (should (equal kill-command (list #'kill-buffer)))
+      ;; A chat gone already is no error: the tab only has to end.
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
+                     '((closed . :json-false)))))))
+
 (provide 'bagatelle--eca-herdr-beads-eca-herdr-test)
 ;;; bagatelle--eca-herdr-beads-eca-herdr-test.el ends here

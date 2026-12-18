@@ -2,6 +2,8 @@
 
 import asyncio
 import io
+import os
+import signal
 import threading
 from collections.abc import Callable
 
@@ -85,3 +87,45 @@ def test_a_refused_attach_exits_1_and_says_why(fake_emacsclient: FakeEmacsclient
     code, out = run_tab(fake_emacsclient, lambda pipe: None)
     assert code == 1
     assert out == 'eca-herdr-goatbetween: 2 chats are titled "Fix"\n'
+
+
+def stopper(fake: FakeEmacsclient, stop_key: str) -> Callable[[PipeInput], None]:
+    """Return a driver that types a draft, presses `stop_key`, then Enter once
+    the chat was stopped; it ends the chat once the draft was submitted."""
+    def drive(pipe: PipeInput) -> None:
+        wait_until(fake.polled)
+        pipe.send_text("draft")
+        pipe.send_text(stop_key)
+        wait_until(lambda: fake.called("stop") == 1)
+        pipe.send_text("\r")
+        wait_until(lambda: bool(fake.submitted()))
+        fake.answer_chat(None)
+    return drive
+
+
+@pytest.mark.parametrize("stop_key", ["\x1b", "\x03"], ids=["esc", "ctrl-c"])
+def test_esc_and_ctrl_c_stop_the_turn_and_keep_the_draft(
+    fake_emacsclient: FakeEmacsclient, stop_key: str,
+) -> None:
+    fake_emacsclient.answer_chat("Fix", "running")
+    code, _ = run_tab(fake_emacsclient, stopper(fake_emacsclient, stop_key))
+    assert code == 0
+    assert fake_emacsclient.called("stop") == 1
+    assert fake_emacsclient.submitted() == ["draft"]
+
+
+@pytest.mark.parametrize("signum", [signal.SIGHUP, signal.SIGTERM], ids=["hup", "term"])
+def test_a_hangup_closes_the_chat_and_ends_the_tab(
+    fake_emacsclient: FakeEmacsclient, signum: int,
+) -> None:
+    fake_emacsclient.answer_chat("Fix", "running")
+
+    def drive(pipe: PipeInput) -> None:
+        wait_until(fake_emacsclient.polled)
+        os.kill(os.getpid(), signum)
+
+    code, _ = run_tab(fake_emacsclient, drive)
+    assert code == 0
+    assert fake_emacsclient.called("close") == 1
+    # The tab is gone, and so are its signal handlers.
+    assert signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler)

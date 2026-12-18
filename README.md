@@ -369,8 +369,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   puts around a message from another agent, and the `<hc>…</hc>` notes
   it types about exited children, reach the chat unchanged.
 - A person can type into the tab too (`hc attach fix`): Backspace
-  edits, Enter sends, a blank line is not sent. Ctrl-C and Ctrl-D only
-  clear the line for now.
+  edits, Enter sends, a blank line is not sent. Esc and Ctrl-C stop
+  the chat's turn (see below); Ctrl-D on an empty line does nothing.
 - `hc send --wait fix "…"` returns when the turn that send started ends.
   The tab reports `working` as soon as it has handed the text to Emacs,
   without waiting for the next poll, and `idle` once the chat is idle.
@@ -388,12 +388,35 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
 - When Emacs cannot be reached, the text stays in the editor and the
   state is `error`; press Enter again later.
 
-On the Emacs side it calls three functions of the eca-herdr file
+#### Stopping, killing and the end of the tab
+
+- `hc interrupt fix` presses Esc, the stop key of a program that
+  reports its status. Esc, or Ctrl-C, in the tab stops the chat's
+  running turn, as `eca-chat-stop-prompt` does (which also cancels
+  questions the turn waits on), and keeps the draft in the editor. The
+  chat goes `stopping` (`working`), then `idle`, and `hc interrupt`
+  answers `{"key":"esc","outcome":"stopped"}`. A chat with no turn
+  running is left alone.
+- `hc kill fix` hangs the tab up, then sends SIGTERM half a second
+  later and SIGKILL after a second. On the hangup (or a SIGTERM) the
+  goatbetween stops the chat's turn, kills the chat buffer and exits 0,
+  well before the SIGKILL. The chat is not deleted: as when you kill a
+  chat buffer yourself, ECA keeps it on its server, where it can be
+  resumed. (To delete it, use `eca-chat-delete` in Emacs.)
+- However the tab ends (its chat buffer killed in Emacs, or `hc
+  kill`), hc marks it `finished` and, when it was started by another
+  terminal (`hc run` from inside one), types a note into that parent:
+  `<hc>t2 fix exited (exit 0). Read: hc read t2</hc>`. After `hc kill`
+  the tab's `reason` is `killed`, else `exited`.
+
+On the Emacs side it calls five functions of the eca-herdr file
 through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-attach`,
 `gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
-turns) and `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the
+turns), `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the
 text, or queues it while the chat is busy; the text goes base64 on the
-command line). They answer in JSON, base64-encoded so that
+command line), `gm/bagatelle-eca-herdr-goatbetween-stop` and
+`gm/bagatelle-eca-herdr-goatbetween-close` (stop the turn, then kill
+the buffer). They answer in JSON, base64-encoded so that
 emacsclient's printing leaves it intact.
 
 Its tests come in three layers, in `goatbetween/tests/`:
@@ -423,7 +446,7 @@ Its tests come in three layers, in `goatbetween/tests/`:
   model, only the few ECA functions the eca-herdr file calls, and
   `fake-eca-` functions the tests call to add a chat, set its status,
   list the prompts it got, end its turn (sending a queued prompt, as
-  ECA does) or kill it.
+  ECA does), count the stops of its turn or kill it.
 
 ### Recording fixtures
 

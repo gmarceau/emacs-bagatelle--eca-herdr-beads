@@ -161,3 +161,44 @@ def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(
     fake_emacsclient.answer_chat("Fix", "idle", turns=2)
     goat.step()
     assert reports[-1] == osc("Fix", "idle")
+
+
+def test_stop_stops_a_running_chat_and_polls_show_it_end(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, reports = make(fake_emacsclient)
+    assert not goat.stop()
+    assert fake_emacsclient.called("stop") == 0
+    fake_emacsclient.answer_chat("Fix", "running")
+    goat.step()
+    assert goat.stop()
+    # The stop itself reports nothing: ECA says stopping, then idle.
+    assert reports == [osc("Fix", "running")]
+    fake_emacsclient.answer_chat("Fix", "idle")
+    assert not goat.stop()
+    goat.step()
+    assert reports[-1] == osc("Fix", "idle")
+
+
+def test_stop_with_emacs_down_shows_the_error(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    fake_emacsclient.answer_chat("Fix", "running")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert not goat.stop()
+    assert reports[-1] == View.error("Fix", "emacsclient exited 1: can't find socket").osc()
+
+
+def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    assert not goat.close()
+    fake_emacsclient.answer_chat("Fix", "running")
+    goat.step()
+    assert goat.close()
+    assert not goat.step()
+    assert reports == [osc("Fix", "running")]
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert not goat.close()
+    assert reports == [osc("Fix", "running")]

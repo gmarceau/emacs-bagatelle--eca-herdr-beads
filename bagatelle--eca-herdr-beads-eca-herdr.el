@@ -34,8 +34,10 @@
 ;; once, to find or create its chat, then
 ;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second, and
 ;; `gm/bagatelle-eca-herdr-goatbetween-submit' for each text `hc send'
-;; types into its tab.  These return base64 JSON instead of writing a
-;; result file.
+;; types into its tab.  Esc or Ctrl-C in the tab (`hc interrupt')
+;; calls `gm/bagatelle-eca-herdr-goatbetween-stop', and a hangup
+;; (`hc kill') calls `gm/bagatelle-eca-herdr-goatbetween-close'.
+;; These return base64 JSON instead of writing a result file.
 ;;
 ;; Ownership: this file owns the registry file
 ;; (~/.cache/eca-herdr/registry.json); the shim only reads it.  Every
@@ -83,6 +85,7 @@ When nil, spawned chats open without one."
 (defvar eca--sessions)
 (defvar eca-chat--id)
 (defvar eca-chat--chat-loading)
+(defvar eca-chat--pending-questions)
 (defvar eca-chat-finished-hook)
 (declare-function eca-session "eca-util" ())
 (declare-function eca-vals "eca-util" (map))
@@ -92,6 +95,7 @@ When nil, spawned chats open without one."
 (declare-function eca-chat--get-last-buffer "eca-chat" (session))
 (declare-function eca-chat--send-prompt "eca-chat" (session prompt))
 (declare-function eca-chat--queue-prompt "eca-chat" (prompt))
+(declare-function eca-chat--stop-prompt "eca-chat" (session))
 (declare-function eca-chat--older-content-start "eca-chat" ())
 (declare-function eca-chat--read-only-end-point "eca-chat" ())
 (declare-function eca-chat--needs-attention-p "eca-chat" (buffer))
@@ -482,6 +486,47 @@ ECA queues it.  Return base64 JSON: {\"queued\"}, or {\"error\"}."
       (list :queued (if (gm/bagatelle-eca-herdr--submit-text buffer text)
                         t
                       json-false)))))
+
+(defun gm/bagatelle-eca-herdr--stop-turn (buffer)
+  "Stop the running turn of chat BUFFER, as `eca-chat-stop-prompt' does.
+Return non-nil when there was a turn to stop: ECA stops a turn that
+is loading or waits on questions, and cancels those questions."
+  (with-current-buffer buffer
+    (when (or (eq eca-chat--chat-loading t) eca-chat--pending-questions)
+      (eca-chat--stop-prompt (eca-session))
+      t)))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-stop (chat-id)
+  "Stop the running turn of the chat whose id is CHAT-ID.
+This is what Esc or Ctrl-C in the chat's goatbetween tab does, so
+`hc interrupt' on the tab stops the chat.  Return base64 JSON:
+{\"stopped\"}, false when the chat had no turn running, or {\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((buffer (or (gm/bagatelle-eca-herdr--chat-by-id chat-id)
+                      (error "No live chat %s" chat-id))))
+      (list :stopped (if (gm/bagatelle-eca-herdr--stop-turn buffer) t json-false)))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-close (chat-id)
+  "Stop the chat whose id is CHAT-ID and kill its buffer.
+This is what `hc kill' on the chat's goatbetween tab does.  The
+chat is not deleted: as when a person kills a chat buffer, ECA
+keeps it on the server, where it can be resumed.  Return base64
+JSON: {\"closed\"}, false when the chat was gone already, or
+{\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((buffer (gm/bagatelle-eca-herdr--chat-by-id chat-id)))
+      (when buffer
+        (gm/bagatelle-eca-herdr--stop-turn buffer)
+        ;; ECA's kill hook tidies the session (drops the chat, moves
+        ;; windows to a sibling chat) only for a kill a person asked
+        ;; for, which it tells by `this-command'.
+        (let ((this-command #'kill-buffer))
+          (kill-buffer buffer)))
+      (list :closed (if buffer t json-false)))))
 
 ;;;; Hooks
 

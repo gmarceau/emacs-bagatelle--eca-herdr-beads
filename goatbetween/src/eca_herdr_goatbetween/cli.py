@@ -22,7 +22,9 @@ class GoatbetweenApp(cli.Application):
     session whose workspace holds --cwd, else in any running session.
     Exits when the chat buffer is killed.  Text pasted (as `hc send`
     does) or typed into the tab goes to the chat as its next prompt when
-    Enter is pressed.
+    Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
+    turn; a hangup (`hc kill`) or SIGTERM stops it, kills its buffer and
+    exits 0.
     """
 
     PROGNAME = "eca-herdr-goatbetween"

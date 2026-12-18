@@ -8,7 +8,7 @@
 ;; Stands in for ECA in the throwaway Emacs daemon of the live tests:
 ;; no ECA server, no model.  It defines only what
 ;; bagatelle--eca-herdr-beads-eca-herdr.el uses of ECA to find, create,
-;; poll and prompt a chat, and provides `eca-chat' so that file's
+;; poll, prompt, stop and close a chat, and provides `eca-chat' so that file's
 ;; `(require 'eca-chat)' loads it.  The tests drive it through
 ;; emacsclient with the `fake-eca-' functions.
 
@@ -30,6 +30,8 @@
 (defvar-local eca-chat--custom-title nil "The chat's title, as the user names it.")
 (defvar-local eca-chat--chat-loading nil "Whether the chat is in a turn.")
 (defvar-local eca-chat--queued-prompt nil "The text to send when the turn ends.")
+(defvar-local eca-chat--pending-questions nil "The questions the turn waits on.")
+(defvar-local fake-eca-stops 0 "How many times this chat's turn was stopped.")
 (defvar eca-chat-finished-hook nil "Run in the chat buffer when a turn ends.")
 (defvar-local fake-eca-status 'idle
   "What `eca-chat-status' answers for this chat when it is not in a turn.")
@@ -74,6 +76,11 @@
   (setq eca-chat--queued-prompt (if eca-chat--queued-prompt
                                     (concat eca-chat--queued-prompt "\n" prompt)
                                   prompt)))
+
+(defun eca-chat--stop-prompt (_session)
+  "Stop the current chat's turn.  ECA's ends when the server says so; this one at once."
+  (cl-incf fake-eca-stops)
+  (setq eca-chat--chat-loading nil eca-chat--pending-questions nil))
 
 (defun eca-chat--new-chat (session)
   "Make a new, empty chat in SESSION, its last chat."

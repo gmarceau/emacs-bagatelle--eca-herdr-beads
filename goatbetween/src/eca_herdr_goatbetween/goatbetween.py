@@ -161,3 +161,32 @@ class Goatbetween:
             if self.shown is None or self.shown.state in ("idle", "error"):
                 self.show_status("running")
             return True
+
+    def stop(self) -> bool:
+        """Stop the chat's running turn; return whether one was running.
+
+        The polls that follow show the chat stopping, then idle.  When
+        Emacs fails, the error shows until the next poll.
+        """
+        with self.lock:
+            if self.chat_id is None:
+                return False
+            try:
+                return self.chats.stop(self.chat_id)
+            except (EmacsError, ChatError) as err:
+                self.show_error(err)
+                return False
+
+    def close(self) -> bool:
+        """Stop the chat and kill its buffer; return whether it was closed.
+
+        Nothing is reported: the tab is ending.  An error is ignored for
+        the same reason.
+        """
+        with self.lock:
+            if self.chat_id is None:
+                return False
+            try:
+                return self.chats.close(self.chat_id)
+            except (EmacsError, ChatError):
+                return False

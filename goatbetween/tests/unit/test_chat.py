@@ -67,3 +67,14 @@ def test_submit_sends_the_text_as_base64(fake_emacsclient: FakeEmacsclient) -> N
     encoded = base64.b64encode(text.encode()).decode()
     assert fake_emacsclient.calls()[-1][-1] == (
         f'(gm/bagatelle-eca-herdr-goatbetween-submit "c1" "{encoded}")')
+
+
+def test_stop_and_close_name_the_chat(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_json("goatbetween-stop", {"stopped": True})
+    fake_emacsclient.answer_json("goatbetween-close", {"closed": False})
+    assert chats(fake_emacsclient).stop("c1")
+    assert not chats(fake_emacsclient).close("c1")
+    assert [call[-1] for call in fake_emacsclient.calls()] == [
+        '(gm/bagatelle-eca-herdr-goatbetween-stop "c1")',
+        '(gm/bagatelle-eca-herdr-goatbetween-close "c1")',
+    ]

@@ -5,13 +5,20 @@ bracketed paste, so the text `hc send` pastes arrives whole, newlines
 included, and the Enter `hc send` presses after it submits it.  A
 person can also type into the tab: Enter submits the line.  A poll of
 the chat runs beside the editor, on a thread, about once a second.
+
+Esc (the stop key `hc interrupt` presses) and Ctrl-C stop the chat's
+running turn and keep the draft.  A hangup (`hc kill` sends one, then
+SIGTERM, then SIGKILL) or SIGTERM stops the chat, kills its buffer
+and ends the tab.
 """
 
 import asyncio
+import signal
 from typing import TextIO
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import get_app_session
+from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.goatbetween import Goatbetween
@@ -41,9 +48,48 @@ class Tab:
         # `session.app`, so the tab could never close its editor.  The
         # tab draws its line with cursor moves either way.
         self.session: PromptSession[str] = PromptSession(
-            erase_when_done=True, output=get_app_session().output)
+            erase_when_done=True, output=get_app_session().output,
+            key_bindings=self.key_bindings())
         self.done: asyncio.Future[int] = self.loop.create_future()
         self.failure: str | None = None
+        self.closing: asyncio.Future[None] | None = None
+
+    def key_bindings(self) -> KeyBindings:
+        """Return the tab's own keys: Esc and Ctrl-C stop the chat's turn."""
+        keys = KeyBindings()
+
+        # Eager: a lone Esc stops at once instead of waiting to see
+        # whether it starts an Alt key.
+        @keys.add("escape", eager=True)
+        @keys.add("c-c")
+        def _stop(event: KeyPressEvent) -> None:
+            event.app.create_background_task(self.stop())
+
+        return keys
+
+    async def stop(self) -> None:
+        """Stop the chat's running turn; the draft stays."""
+        await asyncio.to_thread(self.goat.stop)
+
+    def finish(self, code: int) -> None:
+        """End the tab with exit code `code`, unless it is ending already."""
+        if not self.done.done():
+            self.done.set_result(code)
+        self.close_editor()
+
+    def hang_up(self) -> None:
+        """Close the chat and end the tab, on a hangup or SIGTERM.
+
+        `hc kill` sends SIGKILL about a second after the hangup, so the
+        chat is closed first, before anything is drawn.
+        """
+        if self.closing is None:
+            self.closing = asyncio.ensure_future(self.close())
+
+    async def close(self) -> None:
+        """Stop the chat, kill its buffer and end the tab with exit code 0."""
+        await asyncio.to_thread(self.goat.close)
+        self.finish(0)
 
     def write(self, text: str) -> None:
         """Write `text` to the tab now."""
@@ -73,26 +119,25 @@ class Tab:
         """Poll the chat until it is gone or Emacs refuses it; then end the editor."""
         code = 0
         try:
-            while await asyncio.to_thread(self.goat.step):
+            while not self.done.done() and await asyncio.to_thread(self.goat.step):
                 self.session.app.invalidate()
                 await asyncio.sleep(self.interval)
         except ChatError as err:
             self.failure = str(err)
             code = 1
-        self.done.set_result(code)
-        self.close_editor()
+        self.finish(code)
 
     async def read_line(self, draft: str) -> str | None:
         """Return the next line entered, starting from `draft`; None once the tab closes.
 
-        Ctrl-C and Ctrl-D only clear the line for now: they return "".
+        Ctrl-D on an empty line returns "".
         """
         try:
             return await self.session.prompt_async(
                 self.message, default=draft, pre_run=self.close_editor_if_done)
         except Closed:
             return None
-        except (KeyboardInterrupt, EOFError):
+        except EOFError:
             return ""
 
     async def submit(self, text: str) -> bool:
@@ -116,9 +161,17 @@ class Tab:
 
     async def run(self) -> int:
         """Run the poll and the editor until the chat is gone; return the exit code."""
-        poller = asyncio.create_task(self.poll())
-        await self.edit()
-        await poller
+        for signum in (signal.SIGHUP, signal.SIGTERM):
+            self.loop.add_signal_handler(signum, self.hang_up)
+        try:
+            poller = asyncio.create_task(self.poll())
+            await self.edit()
+            await poller
+            if self.closing is not None:
+                await self.closing
+        finally:
+            for signum in (signal.SIGHUP, signal.SIGTERM):
+                self.loop.remove_signal_handler(signum)
         if self.failure is not None:
             self.write(f"eca-herdr-goatbetween: {self.failure}\n")
         return self.done.result()
@@ -127,6 +180,7 @@ class Tab:
 async def run(chats: Chats, chat: str, cwd: str, out: TextIO, interval: float = 1.0) -> int:
     """Run the tab of `chat` until the chat is gone; return the exit code.
 
-    0 when the chat buffer was killed, 1 when Emacs refused to attach.
+    0 when the chat buffer was killed or the tab hung up, 1 when Emacs
+    refused to attach.
     """
     return await Tab(chats, chat, cwd, out, interval).run()

@@ -87,3 +87,14 @@ class Chats:
         """
         encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
         return bool(self.call("submit", chat_id, encoded)["queued"])
+
+    def stop(self, chat_id: str) -> bool:
+        """Stop the running turn of chat `chat_id`; return False when none was running."""
+        return bool(self.call("stop", chat_id)["stopped"])
+
+    def close(self, chat_id: str) -> bool:
+        """Stop chat `chat_id` and kill its buffer; return False when it was gone already.
+
+        ECA keeps the chat on its server, where it can be resumed.
+        """
+        return bool(self.call("close", chat_id)["closed"])
