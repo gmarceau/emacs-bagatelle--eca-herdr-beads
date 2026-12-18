@@ -5,7 +5,7 @@
 ;; Author: Guillaume Marceau
 ;; URL: https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "31.1"))
+;; Package-Requires: ((emacs "31.1") (herdr "0.1.0"))
 ;; Keywords: convenience, tools
 
 ;; This program is free software; you can redistribute it and/or modify
@@ -36,11 +36,15 @@
 ;;   Needs the `bd' command.
 ;; - er (gm/bagatelle-er-): expand-region tweaks for buffers that hide
 ;;   markup, such as ECA chats.
+;; - notify (gm/bagatelle-notify-): a desktop notification when an ECA
+;;   chat waits on you, in bagatelle--eca-herdr-beads-notify.el, which
+;;   this file loads.
+;; - herdr (gm/bagatelle-herdr-): list, pick and send text to the
+;;   Claude Code agents running in herdr, through herdr.el, in
+;;   bagatelle--eca-herdr-beads-herdr.el, which this file loads.
 ;;
 ;; Loading this file sets everything up, keys included (see "Keys" at
-;; the end); there is no mode to turn on.  The herdr code is in
-;; bagatelle--eca-herdr-beads-herdr.el, which this file does not load:
-;; it is not used yet.
+;; the end); there is no mode to turn on.
 
 ;;; Code:
 
@@ -49,6 +53,8 @@
 (require 'seq)
 (require 'subr-x)
 (require 'thingatpt)
+(require 'bagatelle--eca-herdr-beads-notify)
+(require 'bagatelle--eca-herdr-beads-herdr)
 
 ;;;; eca-pseudocode: an ECA chat replaces lines with pseudocode
 
@@ -626,12 +632,14 @@ it, then load this package again."
     (cond ((or (null old) (numberp old))
            (keymap-global-set key (make-sparse-keymap)))
           ((keymapp old))
-          (t (error "%s is bound to `%s'; this package needs it as a prefix key for the bead commands (unbind or move it, then load the package again)"
+          (t (error "%s is bound to `%s'; this package needs it as a prefix key for its own keys (unbind or move it, then load the package again)"
                     key old)))))
 
 (gm/bagatelle-beads--ensure-prefix "C-c f")
+(gm/bagatelle-beads--ensure-prefix "C-c e")
 (keymap-global-set "C-c f b" #'gm/bagatelle-beads-show-bead-at-point)
 (keymap-global-set "C-c f B" #'gm/bagatelle-beads-show-bead)
+(keymap-global-set "C-c e h" #'gm/bagatelle-herdr-send-claude)
 (keymap-global-set "M-=" #'er/expand-region)
 (keymap-global-set "M-+" #'er/contract-region)
 

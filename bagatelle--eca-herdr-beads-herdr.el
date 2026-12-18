@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads-herdr.el --- List and pick Claude terminals in herdr  -*- lexical-binding: t -*-
+;;; bagatelle--eca-herdr-beads-herdr.el --- List, pick and send to Claude agents in herdr  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -20,69 +20,63 @@
 
 ;;; Commentary:
 
-;; Not used yet.  This file keeps the herdr code that
-;; replace-with-pseudocode used before it moved to ECA chats: list the
-;; live Claude Code terminals in herdr with `hc ls --json', and read
-;; one with completion.  New herdr features will build on it.
+;; The Claude Code agents running in herdr, through herdr.el
+;; (https://github.com/srnnkls/herdr.el), which talks to herdr-core
+;; over its socket:
 ;;
-;; `bagatelle--eca-herdr-beads' does not load this file.  To use it:
-;;   (require 'bagatelle--eca-herdr-beads-herdr)
-;; Needs herdr's `hc' command.
+;; - `gm/bagatelle-herdr-claude-terminals' lists them.
+;; - `gm/bagatelle-herdr-read-claude-terminal' picks one with
+;;   herdr.el's `herdr-read-agent', the agent used last first.
+;; - `gm/bagatelle-herdr-send-claude' types the region, or text read in
+;;   the minibuffer, into the one picked and submits it.
+;;
+;; The main file loads this one and binds the send command to C-c e h.
+;;
+;; herdr.el only remembers an agent as the last one used when its own
+;; commands reach it; `herdr-agent-run' does not.  The send command
+;; therefore calls herdr.el's private `herdr--record-session-target'
+;; until herdr.el has a public way.
 
 ;;; Code:
 
 (require 'seq)
 (require 'subr-x)
-
-(defgroup gm/bagatelle-herdr nil
-  "Talk to Claude Code sessions running in herdr."
-  :group 'tools
-  :prefix "gm/bagatelle-herdr-")
-
-(defcustom gm/bagatelle-herdr-program "hc"
-  "The herdr `hc' command."
-  :type 'string)
-
-(defvar gm/bagatelle-herdr-claude-terminal nil
-  "The herdr terminal last chosen with `gm/bagatelle-herdr-read-claude-terminal'.
-An address such as \"t6\", or nil.")
+(require 'herdr)
+(require 'herdr-agent)
 
 (defun gm/bagatelle-herdr-claude-terminals ()
-  "Return the live Claude terminals in herdr, as (ADDRESS . WHERE) pairs.
-ADDRESS is such as \"t6\", WHERE such as \"project / Tab\"."
-  (with-temp-buffer
-    (unless (eq 0 (call-process gm/bagatelle-herdr-program nil '(t nil) nil "ls" "--json"))
-      (user-error "`hc ls' failed"))
-    (goto-char (point-min))
-    (let ((terminals (alist-get 'terminals (json-parse-buffer :object-type 'alist
-                                                              :array-type 'list
-                                                              :null-object nil))))
-      (seq-keep (lambda (terminal)
-                  (let-alist terminal
-                    (when (and (equal .state "live") (string-match-p "claude" (or .agent "")))
-                      (cons .address .where))))
-                terminals))))
+  "Return the entries of the Claude Code agents running in herdr.
+They are the entries of `herdr-agent-sessions' whose `agent' is
+exactly \"claude\"."
+  (seq-filter (lambda (entry) (equal (alist-get 'agent entry) "claude"))
+              (herdr-agent-sessions)))
 
-(defun gm/bagatelle-herdr-read-claude-terminal ()
-  "Ask for a Claude terminal in herdr and return its address.
-The default is `gm/bagatelle-herdr-claude-terminal'.  Each candidate
-is an address and its herdr tab, such as \"t6 project / Planner\", so
-typing a tab name finds its terminal.  Save the address in
-`gm/bagatelle-herdr-claude-terminal'.  Signal `user-error' on empty
-input when there is no default."
-  (let* ((candidates (mapcar (lambda (terminal) (format "%s %s" (car terminal) (cdr terminal)))
-                             (gm/bagatelle-herdr-claude-terminals)))
-         (default (and gm/bagatelle-herdr-claude-terminal
-                       (or (seq-find (lambda (candidate)
-                                       (string-prefix-p
-                                        (concat gm/bagatelle-herdr-claude-terminal " ")
-                                        candidate))
-                                     candidates)
-                           gm/bagatelle-herdr-claude-terminal)))
-         (choice (completing-read (format-prompt "Claude terminal" default)
-                                  candidates nil nil nil nil default)))
-    (when (string-blank-p choice) (user-error "No terminal"))
-    (setq gm/bagatelle-herdr-claude-terminal (car (split-string choice)))))
+(defun gm/bagatelle-herdr-read-claude-terminal (&optional prompt)
+  "Ask for a Claude agent in herdr with PROMPT and return its entry.
+PROMPT defaults to \"Claude agent: \".  The picker is
+`herdr-read-agent', which puts the agent used last first.  Signal
+`user-error' when no Claude agent runs."
+  (let ((claude (gm/bagatelle-herdr-claude-terminals)))
+    (unless claude (user-error "No Claude agent is running in herdr"))
+    (herdr-read-agent (or prompt "Claude agent: ") claude)))
+
+;;;###autoload
+(defun gm/bagatelle-herdr-send-claude (text &optional entry)
+  "Type TEXT into the Claude agent ENTRY in herdr and submit it.
+Interactively, TEXT is the active region, or else read in the
+minibuffer, and ENTRY is read with
+`gm/bagatelle-herdr-read-claude-terminal'.  From Lisp, ENTRY nil
+reads it too.  The agent becomes the one used last."
+  (interactive
+   (list (if (use-region-p)
+             (buffer-substring-no-properties (region-beginning) (region-end))
+           (read-string "Send to Claude: "))))
+  (when (string-blank-p text) (user-error "Nothing to send"))
+  (let* ((entry (or entry (gm/bagatelle-herdr-read-claude-terminal)))
+         (target (cons (alist-get 'server_key entry) (alist-get 'terminal_id entry))))
+    (herdr-agent-run target text)
+    (herdr--record-session-target target)
+    (message "Sent to %s" (or (alist-get 'name entry) (cdr target)))))
 
 (provide 'bagatelle--eca-herdr-beads-herdr)
 ;;; bagatelle--eca-herdr-beads-herdr.el ends here

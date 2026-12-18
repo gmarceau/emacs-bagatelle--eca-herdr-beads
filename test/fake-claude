@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""A stand-in for Claude Code, for the live tests.
+
+herdr takes a terminal for a Claude agent when its program's file
+name is `claude', so the live tests run this script under that name.
+It draws a screen shaped like Claude Code's, which herdr.el reads:
+the transcript, then the input line `❯ <draft>' in a box of rules.
+
+It reads the keyboard byte by byte:
+  printable text   goes into the draft (bracketed paste marks are dropped)
+  Return           submits the draft: the transcript gets `you said: <draft>'
+                   and a stashed draft comes back into the input line
+  C-s              stashes the draft and empties the input line, as
+                   Claude Code's C-s does (herdr.el's `:stash' key)
+  C-u              empties the input line
+  DEL, C-h         delete the last character
+  C-d              on an empty line, exits
+Other escape sequences are ignored.
+"""
+
+import os
+import re
+import sys
+import termios
+import tty
+
+RULE = "─" * 40
+COMPLETE_ESCAPE = re.compile(rb"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|[@-Z\\-_])")
+ESCAPE = re.compile(COMPLETE_ESCAPE.pattern + rb"|\x1b")
+
+transcript = ["claude ready (fake)"]
+draft = ""
+stash = None
+
+
+def draw():
+    lines = transcript[-12:] + ["", RULE, "❯ " + draft, RULE]
+    sys.stdout.write("\x1b[H\x1b[2J" + "\r\n".join(lines))
+    sys.stdout.flush()
+
+
+def submit():
+    global draft, stash
+    if draft:
+        transcript.append("you said: " + draft)
+    draft, stash = (stash or ""), None
+
+
+def key(byte):
+    """Apply one key BYTE; answer False to exit."""
+    global draft, stash
+    if byte in (b"\r", b"\n"):
+        submit()
+    elif byte == b"\x13":
+        if draft:
+            stash, draft = draft, ""
+    elif byte == b"\x15":
+        draft = ""
+    elif byte in (b"\x7f", b"\x08"):
+        draft = draft[:-1]
+    elif byte == b"\x04" and not draft:
+        return False
+    elif byte >= b" ":
+        draft += byte.decode("utf-8", "replace")
+    return True
+
+
+def main():
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd) if os.isatty(fd) else None
+    if saved:
+        tty.setraw(fd)  # also turns off XON/XOFF, so C-s reaches us
+    pending = b""
+    try:
+        draw()
+        while True:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                return
+            pending += chunk
+            # Keep a partial UTF-8 character or escape sequence for later.
+            text, pending = split_complete(pending)
+            for part in ESCAPE.split(text):
+                for byte in iter_chars(part):
+                    if not key(byte):
+                        return
+            draw()
+    finally:
+        if saved:
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+def split_complete(data):
+    """Return DATA cut before an unfinished escape or UTF-8 character."""
+    cut = data.rfind(b"\x1b")
+    if cut >= 0 and len(data) - cut < 16 and not COMPLETE_ESCAPE.match(data, cut):
+        return data[:cut], data[cut:]
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 == 0xC0:  # the lead byte of a multibyte character
+            need = 2 if byte < 0xE0 else 3 if byte < 0xF0 else 4
+            if back < need:
+                return data[:-back], data[-back:]
+            break
+        if byte < 0x80:
+            break
+    return data, b""
+
+
+def iter_chars(data):
+    """Yield DATA one character at a time, as bytes."""
+    i = 0
+    while i < len(data):
+        byte = data[i]
+        size = 1 if byte < 0xC0 else 2 if byte < 0xE0 else 3 if byte < 0xF0 else 4
+        yield data[i:i + size]
+        i += size
+
+
+if __name__ == "__main__":
+    main()

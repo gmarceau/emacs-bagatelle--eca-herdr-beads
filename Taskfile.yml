@@ -1,0 +1,65 @@
+# Development tasks, run with go-task: `task --list`.
+# herdr.el comes from $HERDR_EL_DIR (default ~/code/srnnkls-herdr.el) and
+# its dependencies from $HERDR_ELPA_DIR (default ~/.emacs.d/elpa): see
+# test/test-deps.el.
+version: '3'
+
+vars:
+  SOURCES: >-
+    bagatelle--eca-herdr-beads.el
+    bagatelle--eca-herdr-beads-herdr.el
+    bagatelle--eca-herdr-beads-notify.el
+  TESTS: >-
+    test/bagatelle--eca-herdr-beads-test.el
+    test/bagatelle--eca-herdr-beads-herdr-contract-test.el
+    test/bagatelle--eca-herdr-beads-herdr-live-test.el
+  EMACS: emacs -Q --batch -L . -L test -l test/test-deps.el
+
+tasks:
+  default:
+    cmds: [task: test]
+
+  test:
+    desc: Unit and contract tests (batch, no hc core needed)
+    cmds:
+      - >-
+        {{.EMACS}} {{range splitList " " .TESTS}}-l {{.}} {{end}}
+        --eval '(ert-run-tests-batch-and-exit (quote (not (tag live))))'
+
+  test:live:
+    desc: Live tests against a throwaway hc core and a fake claude (tests tagged `live')
+    env:
+      BAGATELLE_LIVE: '1'
+    cmds:
+      - >-
+        {{.EMACS}} {{range splitList " " .TESTS}}-l {{.}} {{end}}
+        --eval '(ert-run-tests-batch-and-exit (quote (tag live)))'
+
+  fixtures:record:
+    desc: Record terminal.list answers from a throwaway hc core into test/fixtures/
+    cmds:
+      - scripts/record-fixtures.sh
+
+  compile:
+    desc: Byte-compile the sources, warnings as errors (no .elc left behind)
+    cmds:
+      - >-
+        out=$(mktemp -d) && trap 'rm -rf "$out"' EXIT &&
+        OUT="$out" {{.EMACS}}
+        --eval '(setq byte-compile-error-on-warn t byte-compile-dest-file-function (lambda (f) (expand-file-name (concat (file-name-nondirectory f) "c") (getenv "OUT"))))'
+        --eval '(progn (dolist (f command-line-args-left) (unless (byte-compile-file f) (kill-emacs 1))) (setq command-line-args-left nil))'
+        {{.SOURCES}}
+
+  checkdoc:
+    desc: Check the docstrings of the sources and test helpers
+    cmds:
+      - >-
+        {{.EMACS}}
+        --eval '(progn (dolist (f command-line-args-left) (checkdoc-file f)) (setq command-line-args-left nil) (when (get-buffer "*Warnings*") (kill-emacs 1)))'
+        {{.SOURCES}} test/test-deps.el test/bagatelle--eca-herdr-beads-herdr-contract-test.el
+        test/bagatelle--eca-herdr-beads-herdr-live-test.el
+
+  clean:
+    desc: Remove byte-compiled and autoloads files
+    cmds:
+      - rm -f *.elc test/*.elc bagatelle--eca-herdr-beads-autoloads.el

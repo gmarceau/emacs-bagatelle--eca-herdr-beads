@@ -5,9 +5,10 @@ someone else's tune. This repo is one: my own tuning of, and glue between,
 the tools in its name. It is not the official repo of any of them, and it
 does not re-implement them. The part after `--` names the tools it touches.
 
-The Emacs package is `bagatelle--eca-herdr-beads`: one main file, and
-`bagatelle--eca-herdr-beads-herdr.el`, which holds herdr code that no
-feature uses yet (see "The tools").
+The Emacs package is `bagatelle--eca-herdr-beads`: one main file;
+`bagatelle--eca-herdr-beads-notify.el` (see "An ECA chat that waits on
+you"); and `bagatelle--eca-herdr-beads-herdr.el` (see "Send text to a
+Claude agent in herdr"). The main file loads both.
 
 ## The tools
 
@@ -16,11 +17,11 @@ feature uses yet (see "The tools").
   chat is rendered markdown with the markup hidden: you see `name`, and the
   backticks around it are in the buffer but invisible.
 - [herdr](https://github.com/herdrdev/herdr-core) runs coding agents, such
-  as Claude Code, in terminals that stay alive, each in a named tab. Its
-  command `hc` lists the terminals and types text into one of them. No
-  feature uses herdr right now: `bagatelle--eca-herdr-beads-herdr.el`
-  keeps the code that lists and picks Claude terminals, for herdr
-  features to come. The main file does not load it.
+  as Claude Code, in terminals that stay alive, each in a named tab.
+  [herdr.el](https://github.com/srnnkls/herdr.el) is its Emacs client: it
+  talks to the herdr core over its socket, lists the agents, picks one
+  and types into it. This package goes through herdr.el and never runs
+  herdr's `hc` command itself.
 - [beads](https://github.com/gastownhall/beads) is an issue tracker made
   for coding agents. Its command is `bd`. Issues ("beads") have ids such as
   `proj-ee5.10`: the project's prefix, a short hash, then child numbers.
@@ -78,6 +79,52 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 - If ECA ends a turn without telling (for example, a stop the server never
   confirms), the buffer stays read-only until the timeout.
 
+**Send text to a Claude agent in herdr.** Select some text and press
+`C-c e h` (`gm/bagatelle-herdr-send-claude`); with no region, it reads
+the text in the minibuffer.
+
+- It asks which Claude Code agent should get it, with herdr.el's own
+  picker (`herdr-read-agent`): state, name, branch and folder, the agent
+  used last first. Only agents whose harness is exactly `claude` are
+  offered.
+- The text is typed into the agent's prompt and submitted
+  (`herdr-agent-run`), and the echo area says `Sent to <name>`. The
+  agent's terminal is not shown.
+- The agent becomes herdr.el's last used one, so it leads the next pick
+  here and in herdr.el's own commands. herdr.el has no public function
+  for that, so this calls its private `herdr--record-session-target`.
+- For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
+  Claude agents as herdr.el entries, and
+  `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
+  entry.
+
+**An ECA chat that waits on you raises a desktop notification.** When a
+tool call waits for your approval, or the agent asks you a question
+(ECA's `ask_user` tool):
+
+- The title is `ECA`, the subtitle is the chat's workspace folder name,
+  and the body is the question, or the tool and its main argument:
+  `shell_command: rm -rf build`, `edit_file: src/main.clj`. MCP tools
+  show as `server/tool`.
+- The body is on one line, cut at 160 characters with `...`. On macOS
+  the sound is `Morse`.
+- One tool call notifies once, even when it waits for approval and then
+  asks its question.
+- It runs inside Emacs, from ECA's own hooks, so there is no ECA hook to
+  set up in ECA's `config.json`. On macOS it starts `osascript` and does
+  not wait for it. A failed notification is ignored and never breaks a
+  chat.
+- Other systems get no notification until you set
+  `gm/bagatelle-notify-function` to a function of title, subtitle and
+  body, for example one that calls `notifications-notify`.
+
+macOS shows the notifications only if it lets the sender post them.
+Open System Settings > Notifications, find **Script Editor** (osascript
+posts under its name; it appears after the first notification), and turn
+on Allow notifications, with the Banners or Alerts style. Focus modes
+hide them too. To test, run in a terminal:
+`osascript -e 'display notification "test" with title "ECA"'`.
+
 ## Tuning single packages
 
 Two expand-region tweaks, for buffers that hide markup, such as ECA chats
@@ -93,7 +140,8 @@ The package also binds expand-region's two commands to `M-=` and `M-+`.
 
 ## Requirements
 
-Emacs 31.1 or later. The Install block installs expand-region and ECA.
+Emacs 31.1 or later. The Install block installs expand-region, ECA and
+herdr.el (which brings transient and magit-section).
 The other tools are not Emacs packages; each is needed only for its own
 part:
 
@@ -101,7 +149,7 @@ part:
 | --- | --- | --- |
 | `bd` on `exec-path` | the bead commands and buttons | see [beads](https://github.com/gastownhall/beads) |
 | A running ECA session | `gm/bagatelle-eca-pseudocode-replace-region` | `M-x eca` in the project. The package loads ECA only when the command runs |
-| `hc` on `exec-path` | nothing yet: only `bagatelle--eca-herdr-beads-herdr.el` | see [herdr](https://github.com/herdrdev/herdr-core) |
+| A running herdr core | `gm/bagatelle-herdr-send-claude` | see [herdr](https://github.com/herdrdev/herdr-core); herdr.el finds its socket |
 
 The command uses a few ECA internals (names with `--`), because ECA has
 no public way to send a prompt to one given chat, read its draft, start
@@ -110,12 +158,18 @@ a chat for a given session, or read chat titles and workspace folders:
 `eca-chat--get-last-buffer`, `eca--session-workspace-folders`,
 `eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
+The notifications come from the public `eca-chat-tool-call-functions`
+hook and advice after the public `eca-chat-handle-ask-question`; a
+question's workspace folder comes from `eca--session-workspace-folders`.
 
 ## Install
 
 ```elisp
 (use-package expand-region :defer t)
 (use-package eca :defer t)
+(use-package herdr
+  :vc (:url "https://github.com/srnnkls/herdr.el" :rev :newest)
+  :defer t)
 (use-package bagatelle--eca-herdr-beads
   :vc (:url "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
        :rev :newest)
@@ -133,38 +187,129 @@ bd buffers) and, once expand-region loads, advice on expand-region.
 | --- | --- | --- |
 | `C-c f b` | `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
 | `C-c f B` | `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with priority and title) |
+| `C-c e h` | `gm/bagatelle-herdr-send-claude` | Send the region, or text read in the minibuffer, to a Claude agent in herdr |
 | | `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
 | | `gm/bagatelle-eca-pseudocode-replace-region` | Replace the region's lines with an ECA chat's pseudocode; with `C-u`, in a new chat |
 | `M-=` | `er/expand-region` (from expand-region) | Grow the selection |
 | `M-+` | `er/contract-region` (from expand-region) | Shrink it back |
 
-The keys are global and bound when the file loads. `C-c f` becomes a
-prefix key if it is not one already. If it is bound to a command, loading
+The keys are global and bound when the file loads. `C-c f` and `C-c e`
+become prefix keys if they are not already. If one is bound to a command, loading
 fails with an error that names the command and changes nothing: unbind
 or move that command, then load the package again. To move one of the
 package's keys, bind your own after the package loads.
 
 ## Settings
 
-All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode` and
-`gm/bagatelle-beads` (and `gm/bagatelle-herdr` once the herdr file is
-loaded).
+All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode`,
+`gm/bagatelle-beads` and `gm/bagatelle-notify`. The herdr part has no
+settings of its own: herdr.el's (`M-x customize-group` for `herdr`) apply.
 
 | Option | Default | What it is |
 | --- | --- | --- |
 | `gm/bagatelle-eca-pseudocode-instructions` | "Rewrite it as pseudocode: ..." | What the chat is told to do with the code |
 | `gm/bagatelle-eca-pseudocode-timeout` | `1200` | Seconds to wait for the chat's turn to end |
 | `gm/bagatelle-beads-program` | `"bd"` | beads' command |
-| `gm/bagatelle-herdr-program` | `"hc"` | herdr's command (herdr file only) |
+| `gm/bagatelle-notify-title` | `"ECA"` | Title of the notifications |
+| `gm/bagatelle-notify-sound` | `"Morse"` | macOS sound name, or nil for none |
+| `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
+| `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
 
-## Tests
+## Development
+
+The tasks run with [go-task](https://taskfile.dev) (`task --list`):
+
+| Task | What it does |
+| --- | --- |
+| `task test` | Unit and contract tests in batch Emacs. No hc core needed |
+| `task test:live` | Live tests (ERT tag `live`) against a throwaway hc core (see below) |
+| `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
+| `task checkdoc` | Check the docstrings of the sources and test helpers |
+| `task fixtures:record` | Record new contract fixtures (see below) |
+| `task clean` | Remove `.elc` and autoloads files |
+
+The contract tests load [herdr.el](https://github.com/srnnkls/herdr.el)
+from a checkout, and its dependencies (transient, magit-section, compat,
+cond-let, llama) from an ELPA directory. Nothing is downloaded. Set:
+
+| Variable | Default |
+| --- | --- |
+| `HERDR_EL_DIR` | `~/code/srnnkls-herdr.el` |
+| `HERDR_ELPA_DIR` | `~/.emacs.d/elpa` (the newest copy of each package) |
+
+### Tests
+
+`test/bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use
+a fake ECA (no ECA process), stubs of herdr.el's public functions
+(`herdr-agent-sessions`, `herdr-read-agent`, `herdr-agent-run`) and a
+fake notifier, and never run `bd`, reach a herdr core or show a
+notification.
+
+`test/bagatelle--eca-herdr-beads-herdr-contract-test.el` holds the
+contract tests. They call the real herdr.el and this package's three
+functions on it, and replace only herdr.el's socket wrappers:
+`herdr-api-terminal-list`, which answers with a `terminal.list` result
+recorded from a real core, and `herdr-api-terminal-send`, which records
+what would be sent. They pin what this
+package assumes about herdr.el: the fields of an agent entry
+(`terminal_id`, `agent`, `name`), that a Claude terminal's agent is
+exactly `"claude"`, and that plain shells and exited agents are left out.
+
+### Live tests
+
+`test/bagatelle--eca-herdr-beads-herdr-live-test.el` holds the live
+tests. They run this package and herdr.el against a real herdr core, so
+they are opt-in: they are skipped unless `BAGATELLE_LIVE=1`, and
+`task test` leaves them out. Run them with:
 
 ```sh
-emacs -Q --batch -L . -l test/bagatelle--eca-herdr-beads-test.el -f ert-run-tests-batch-and-exit
+task test:live
 ```
 
-52 tests. They use a fake ECA (no ECA process) and a fake `hc` script,
-and never run `bd`.
+They need `hc` on `PATH` (or `$HC`) and `python3`. Each test starts its
+own core, with its own home and state directory and a socket under
+`/tmp`. The core you use every day is never touched. Each test stops
+its core and deletes its files at the end, even when it fails. The
+Claude agents are `test/fake-claude`, run under the name `claude`
+because herdr takes a terminal for a Claude agent by its program's name.
+The fake draws an input line like Claude Code's (`❯ <draft>` between two
+rules), echoes each submitted line as `you said: <line>`, and sets the
+draft aside on C-s as Claude Code does. The tests check that:
+
+- `gm/bagatelle-herdr-claude-terminals` lists the fake Claude and not a
+  plain shell;
+- `gm/bagatelle-herdr-read-claude-terminal` offers both of two fakes, the one
+  sent to last first, and returns the pick;
+- text sent with `gm/bagatelle-herdr-send-claude` shows up on the
+  agent's screen (`herdr-agent-read`);
+- `herdr-agent-prompt` keeps a half-typed draft: herdr.el sends C-s, the
+  message is submitted, and the draft comes back.
+
+A wait for text on a screen gives up after 5 seconds, and the whole run
+is stopped after 60 seconds (its cores are still stopped). When `hc
+--version` differs from `test/fixtures/hc-version`, the version the
+fixtures were recorded with, the run prints a warning and goes on.
+
+### Recording fixtures
+
+Re-record the fixtures after an hc or herdr.el upgrade:
+
+```sh
+task fixtures:record
+git diff test/fixtures/
+task test
+```
+
+`scripts/record-fixtures.sh` needs `hc` and `python3`. It starts a
+throwaway core with its own home and socket, plus a second core reached
+as the machine `box`. It runs fake `claude`, `codex` and `pi` scripts, a
+plain zsh, a claude that exits, and a claude on `box`. It saves the
+`terminal.list` answers as `test/fixtures/terminal-list.json` (live
+terminals) and `terminal-list-all.json` (with `all: true`), and `hc
+--version` as `test/fixtures/hc-version`, then stops
+both cores. The temporary directory is written as `/fixture` and the
+host name as `host`. To run the tests on other fixtures, set
+`BAGATELLE_FIXTURES_DIR`.
 
 ## License
 
