@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.conftest import REPO, env_flag
+from tests.support import REPO, env_flag
 
 
 @pytest.fixture(autouse=True)

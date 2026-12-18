@@ -4,7 +4,7 @@ import sys
 from typing import Any
 
 from eca_herdr_goatbetween.osc import report
-from tests.contract.conftest import HcCore, wait_for
+from tests.support import HcCore, wait_for
 
 # A program that reports as ECA, then waits.  hc run does not pass the
 # caller's environment to the new terminal, so it takes its text as argv.

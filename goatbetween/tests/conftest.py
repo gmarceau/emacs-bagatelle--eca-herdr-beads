@@ -1,44 +1,19 @@
 """Fixtures shared by every layer of the goatbetween's tests."""
 
-import json
-import os
 from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 from plumbum import local
 
-TESTS = Path(__file__).resolve().parent
-REPO = TESTS.parent.parent
+from tests.support import TESTS, FakeEmacsclient
 
 
 @pytest.fixture
 def tmp(tmp_path: Path) -> Any:
     """The test's temporary directory as a plumbum path."""
     return local.path(str(tmp_path))
-
-
-@dataclass
-class FakeEmacsclient:
-    """The fake emacsclient: its path, the calls it got, the answers it gives."""
-
-    path: str
-    log: Path
-    answers_file: Path
-
-    def answer(self, match: str, stdout: str, exit: int = 0) -> None:
-        """Answer STDOUT (and exit EXIT) to an -e expression containing MATCH."""
-        answers = json.loads(self.answers_file.read_text())
-        answers.append({"match": match, "stdout": stdout, "exit": exit})
-        self.answers_file.write_text(json.dumps(answers))
-
-    def calls(self) -> list[list[str]]:
-        """Return the arguments of each call so far."""
-        if not self.log.exists():
-            return []
-        return [json.loads(line) for line in self.log.read_text().splitlines()]
 
 
 @pytest.fixture
@@ -66,7 +41,3 @@ def fake_emacsclient(
     with local.env(**settings):
         yield fake
 
-
-def env_flag(name: str) -> bool:
-    """Return whether the environment variable NAME is 1."""
-    return os.environ.get(name) == "1"

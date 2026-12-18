@@ -3,7 +3,7 @@
 import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs, EmacsError
-from tests.conftest import FakeEmacsclient
+from tests.support import FakeEmacsclient
 
 
 def test_eval_passes_socket_and_expression(fake_emacsclient: FakeEmacsclient) -> None:

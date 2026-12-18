@@ -7,54 +7,18 @@ files deleted at the end, even when the test fails.  Needs `hc' on PATH
 fixtures were recorded with (test/fixtures/hc-version at the repo root).
 """
 
-import json
-import os
 import shutil
 import tempfile
-import time
 import warnings
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from plumbum import local
 
-from tests.conftest import REPO
+from tests.support import HC, REPO, HcCore
 
-HC = os.environ.get("HC", "hc")
 HC_VERSION_FILE = REPO / "test" / "fixtures" / "hc-version"
-
-
-@dataclass
-class HcCore:
-    """A throwaway hc core: its socket and the environment that reaches it."""
-
-    socket: str
-    env: dict[str, str]
-
-    def hc(self, *args: str) -> str:
-        """Run hc with ARGS against this core and return its output."""
-        with local.env(**self.env):
-            return str(local[HC][args]())
-
-    def ls(self) -> list[dict[str, Any]]:
-        """Return `hc ls --json' as a list of terminals."""
-        terminals: list[dict[str, Any]] = json.loads(self.hc("ls", "--json"))["terminals"]
-        return terminals
-
-
-def wait_for[T](probe: Callable[[], T | None], timeout: float = 5.0) -> T:
-    """Call PROBE until it returns non-None, for at most TIMEOUT seconds."""
-    deadline = time.monotonic() + timeout
-    while True:
-        value = probe()
-        if value is not None:
-            return value
-        if time.monotonic() > deadline:
-            raise TimeoutError(f"gave up after {timeout} s")
-        time.sleep(0.1)
 
 
 @pytest.fixture(scope="session", autouse=True)
