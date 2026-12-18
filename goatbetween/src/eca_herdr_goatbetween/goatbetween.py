@@ -13,50 +13,47 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TextIO
 
-from eca_herdr_goatbetween.chat import Attached, ChatError, Chats, ChatState
+from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError
 from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
-# What eca-chat-status says -> the state herdr-core gets, and the kind of
-# wait for a blocked chat.  A chat that is stopping still works.
-STATES: dict[str, tuple[State, Kind | None]] = {
-    "idle": ("idle", None),
-    "running": ("working", None),
-    "stopping": ("working", None),
-    "waiting-approval": ("blocked", "permission"),
-    "waiting-answer": ("blocked", "question"),
-}
-
-# How the status line words a state.
-WORDS: dict[tuple[State, Kind | None], str] = {
-    ("idle", None): "idle",
-    ("working", None): "working",
-    ("blocked", "permission"): "blocked: waiting for a tool approval",
-    ("blocked", "question"): "blocked: waiting for an answer",
-    ("error", None): "Emacs unreachable, retrying",
+# What eca-chat-status says -> the state herdr-core gets, the kind of
+# wait for a blocked chat, and how the status line words it.  A chat
+# that is stopping still works; an unknown status counts as idle.
+STATES: dict[str, tuple[State, Kind | None, str]] = {
+    "idle": ("idle", None, "idle"),
+    "running": ("working", None, "working"),
+    "stopping": ("working", None, "working"),
+    "waiting-approval": ("blocked", "permission", "blocked: waiting for a tool approval"),
+    "waiting-answer": ("blocked", "question", "blocked: waiting for an answer"),
 }
 
 
 @dataclass(frozen=True)
 class View:
-    """What the tab shows: the chat's title, its state, and the kind of wait."""
+    """What the tab shows: the chat's title, its state, the kind of wait,
+    and the words the status line gives the state."""
 
     title: str
     state: State
-    kind: Kind | None = None
+    kind: Kind | None
+    words: str
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
-        """Return the view of a live `chat`; an unknown status counts as idle."""
-        state, kind = STATES.get(chat.status, ("idle", None))
-        return cls(chat.title, state, kind)
+        """Return the view of `chat`."""
+        return cls(chat.title, *STATES.get(chat.status, STATES["idle"]))
+
+    @classmethod
+    def error(cls, title: str, reason: str) -> "View":
+        """Return the view of chat `title` when polling it failed for `reason`."""
+        return cls(title, "error", None, f"Emacs error, retrying: {reason}")
 
     def line(self) -> str:
         """Return the status line."""
-        words = WORDS.get((self.state, self.kind), self.state)
-        return f'ECA chat "{self.title}" · {words} · {HINT}'
+        return f'ECA chat "{self.title}" · {self.words} · {HINT}'
 
     def osc(self) -> str:
         """Return the OSC 7501 report of this view."""
@@ -85,7 +82,7 @@ class Goatbetween:
         self.out = out
         self.interval = interval
         self.sleep = sleep
-        self.attached: Attached | None = None
+        self.chat_id: str | None = None
         self.shown: View | None = None
         self.title = chat
 
@@ -99,18 +96,21 @@ class Goatbetween:
     def step(self) -> bool:
         """Poll once and redraw; return False once the chat is gone.
 
+        When Emacs cannot be reached, or answers a poll with an error,
+        show the error state and return True: the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for.
         """
         try:
-            if self.attached is None:
-                self.attached = self.chats.attach(self.chat, self.cwd)
-                self.title = self.attached.title
-            chat = self.chats.state(self.attached.chat_id)
-        except EmacsError:
-            self.show(View(self.title, "error"))
+            if self.chat_id is None:
+                self.chat_id = self.chats.attach(self.chat, self.cwd)
+            chat = self.chats.state(self.chat_id)
+        except (EmacsError, ChatError) as err:
+            if isinstance(err, ChatError) and self.chat_id is None:
+                raise
+            self.show(View.error(self.title, " ".join(str(err).split())))
             return True
-        if not chat.live:
+        if chat is None:
             return False
         self.title = chat.title
         self.show(View.of(chat))
@@ -120,7 +120,7 @@ class Goatbetween:
         """Poll until the chat is gone and return the exit code.
 
         0 when the chat buffer was killed, 1 when Emacs refused to attach.
-        While Emacs cannot be reached, keep trying.
+        Any other error shows and the polling goes on.
         """
         try:
             while self.step():

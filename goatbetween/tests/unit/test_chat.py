@@ -2,7 +2,7 @@
 
 import pytest
 
-from eca_herdr_goatbetween.chat import Attached, ChatError, Chats, ChatState, decode, elisp_string
+from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState, decode, elisp_string
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.support import FakeEmacsclient
 
@@ -20,9 +20,15 @@ def test_decode_rejects_what_is_not_a_string() -> None:
         decode("nil")
 
 
+@pytest.mark.parametrize("printed", ['"not base64!"', '"' + "W10=" + '"', '"/w=="'])
+def test_decode_turns_a_malformed_answer_into_chat_error(printed: str) -> None:
+    with pytest.raises(ChatError, match="unexpected answer"):
+        decode(printed)
+
+
 def test_attach_sends_chat_and_cwd(fake_emacsclient: FakeEmacsclient) -> None:
-    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix «it»"})
-    assert chats(fake_emacsclient).attach('Fix "it"', "/w") == Attached("c1", "Fix «it»")
+    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
+    assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
     assert fake_emacsclient.calls() == [[
         "-s", "/tmp/s", "-e",
         '(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w")',
@@ -38,9 +44,9 @@ def test_attach_raises_the_error_emacs_gives(fake_emacsclient: FakeEmacsclient) 
 def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "T", "status": "running"})
-    assert chats(fake_emacsclient).state("c1") == ChatState(True, "T", "running")
+    assert chats(fake_emacsclient).state("c1") == ChatState("T", "running")
 
 
 def test_state_of_a_gone_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status", {"live": False})
-    assert chats(fake_emacsclient).state("c1") == ChatState(live=False)
+    assert chats(fake_emacsclient).state("c1") is None

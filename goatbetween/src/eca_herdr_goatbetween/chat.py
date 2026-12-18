@@ -20,24 +20,15 @@ class ChatError(Exception):
 
 
 @dataclass(frozen=True)
-class Attached:
-    """The chat a goatbetween found or created: its ECA id and its title."""
-
-    chat_id: str
-    title: str
-
-
-@dataclass(frozen=True)
 class ChatState:
-    """What the goatbetween polls: whether the chat lives, its title and status.
+    """What the goatbetween polls of a live chat: its title and status.
 
     `status` is the name of what `eca-chat-status` returns: idle, running,
     stopping, waiting-approval or waiting-answer.
     """
 
-    live: bool
-    title: str = ""
-    status: str = ""
+    title: str
+    status: str
 
 
 def elisp_string(text: str) -> str:
@@ -48,12 +39,17 @@ def elisp_string(text: str) -> str:
 def decode(printed: str) -> dict[str, Any]:
     """Return the JSON object in `printed`, the base64 string emacsclient printed.
 
-    Raise `ChatError` when the object is an error.
+    Raise `ChatError` when the object is an error, or `printed` is not one.
     """
     text = printed.strip()
-    if len(text) < 2 or text[0] != '"' or text[-1] != '"':
-        raise ChatError(f"unexpected answer from Emacs: {printed!r}")
-    obj: dict[str, Any] = json.loads(base64.b64decode(text[1:-1]).decode("utf-8"))
+    try:
+        if len(text) < 2 or text[0] != '"' or text[-1] != '"':
+            raise ValueError("not a string")
+        obj = json.loads(base64.b64decode(text[1:-1], validate=True).decode("utf-8"))
+        if not isinstance(obj, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as err:
+        raise ChatError(f"unexpected answer from Emacs: {printed!r} ({err})") from err
     if "error" in obj:
         raise ChatError(str(obj["error"]))
     return obj
@@ -70,14 +66,13 @@ class Chats:
         expr = f"({PREFIX}{name} {' '.join(elisp_string(a) for a in args)})"
         return decode(self.emacs.eval(expr))
 
-    def attach(self, chat: str, cwd: str) -> Attached:
-        """Find the chat whose id or title is `chat`, or create it in `cwd`'s session."""
-        obj = self.call("attach", chat, cwd)
-        return Attached(chat_id=str(obj["chat_id"]), title=str(obj["title"]))
+    def attach(self, chat: str, cwd: str) -> str:
+        """Find the chat whose id or title is `chat`, or create it; return its id."""
+        return str(self.call("attach", chat, cwd)["chat_id"])
 
-    def state(self, chat_id: str) -> ChatState:
-        """Return the state of the chat whose id is `chat_id`."""
+    def state(self, chat_id: str) -> ChatState | None:
+        """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
         obj = self.call("status", chat_id)
         if not obj.get("live"):
-            return ChatState(live=False)
-        return ChatState(live=True, title=str(obj["title"]), status=str(obj["status"]))
+            return None
+        return ChatState(title=str(obj["title"]), status=str(obj["status"]))
