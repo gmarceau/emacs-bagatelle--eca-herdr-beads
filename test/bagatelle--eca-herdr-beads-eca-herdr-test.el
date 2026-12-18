@@ -82,6 +82,7 @@ buffer-local variables the fake buffers get.  The new chats that
   `(let* ((buffers (mapcar (lambda (spec)
                              (with-current-buffer (generate-new-buffer "fake-chat")
                                (setq-local eca-chat--id (nth 0 spec))
+                               (setq-local eca-chat--chat-loading nil)
                                (setq-local eca-chat--custom-title (nth 1 spec))
                                (setq-local gm/bagatelle-eca-herdr-test--status (nth 2 spec))
                                (current-buffer)))
@@ -140,11 +141,72 @@ buffer-local variables the fake buffers get.  The new chats that
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-status "c1"))
-                   '((live . t) (title . "Fix the tests") (status . "waiting-approval"))))
+                   '((live . t) (title . "Fix the tests") (status . "waiting-approval")
+                     (turns . 0))))
     (kill-buffer (car buffers))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-status "c1"))
                    '((live . :json-false))))))
+
+;;;; Sending to a goatbetween's chat
+
+(defun gm/bagatelle-eca-herdr-test-b64 (text)
+  "Return TEXT as the goatbetween sends it: UTF-8 then base64."
+  (base64-encode-string (encode-coding-string text 'utf-8) t))
+
+(defmacro gm/bagatelle-eca-herdr-test-with-prompts (&rest body)
+  "Run BODY with ECA's prompt functions stubbed.
+Sent prompts go to `sent' and queued ones to `queued' (bound in BODY),
+each as (CHAT-ID . TEXT)."
+  (declare (indent 0) (debug t))
+  `(let ((sent nil) (queued nil))
+     (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
+               ((symbol-function 'eca-chat--send-prompt)
+                (lambda (_session text) (push (cons eca-chat--id text) sent)))
+               ((symbol-function 'eca-chat--queue-prompt)
+                (lambda (text) (push (cons eca-chat--id text) queued))))
+       ,@body)))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/sends-the-text-unchanged ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (let ((text "<hc from=\"t3 lead\">Run «the» tests\n\\ \"now\"</hc>"))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-submit
+                         "c1" (gm/bagatelle-eca-herdr-test-b64 text)))
+                       '((queued . :json-false))))
+        (should (equal sent (list (cons "c1" text))))
+        (should-not queued)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/queues-while-busy ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (with-current-buffer (car buffers) (setq-local eca-chat--chat-loading t))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-submit
+                       "c1" (gm/bagatelle-eca-herdr-test-b64 "next")))
+                     '((queued . t))))
+      (should (equal queued '(("c1" . "next"))))
+      (should-not sent))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/no-such-chat ()
+  (gm/bagatelle-eca-herdr-test-with-chats '()
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-submit
+                     "gone" (gm/bagatelle-eca-herdr-test-b64 "x")))
+                   '((error . "No live chat gone"))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/counts-finished-turns ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w")
+    ;; Attaching twice must not count each turn twice.
+    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w")
+    (with-current-buffer (car buffers)
+      (run-hooks 'eca-chat-finished-hook)
+      (run-hooks 'eca-chat-finished-hook))
+    (should (equal (alist-get 'turns (gm/bagatelle-eca-herdr-test-decode
+                                      (gm/bagatelle-eca-herdr-goatbetween-status "c1")))
+                   2))))
 
 (provide 'bagatelle--eca-herdr-beads-eca-herdr-test)
 ;;; bagatelle--eca-herdr-beads-eca-herdr-test.el ends here

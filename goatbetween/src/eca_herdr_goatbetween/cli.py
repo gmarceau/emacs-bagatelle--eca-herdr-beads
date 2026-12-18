@@ -4,14 +4,15 @@
 setting is an option.
 """
 
+import asyncio
 import os
 import sys
 
 from plumbum import cli
 
+from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import Goatbetween
 
 
 class GoatbetweenApp(cli.Application):
@@ -19,7 +20,8 @@ class GoatbetweenApp(cli.Application):
 
     With no chat of that id or title, create one titled CHAT in the ECA
     session whose workspace holds --cwd.  Exits when the chat buffer is
-    killed.
+    killed.  Text pasted (as `hc send` does) or typed into the tab goes
+    to the chat as its next prompt when Enter is pressed.
     """
 
     PROGNAME = "eca-herdr-goatbetween"
@@ -32,10 +34,10 @@ class GoatbetweenApp(cli.Application):
                               help="seconds between two polls")
 
     def main(self, chat: str) -> int:
-        """Poll CHAT until its buffer is killed."""
+        """Stand in for CHAT until its buffer is killed."""
         emacs = Emacs(client=self.emacsclient, socket=self.socket)
-        return Goatbetween(Chats(emacs), chat, self.cwd or os.getcwd(),
-                           sys.stdout, interval=self.interval).run()
+        return asyncio.run(tab.run(Chats(emacs), chat, self.cwd or os.getcwd(),
+                                   sys.stdout, interval=self.interval))
 
 
 def main() -> None:

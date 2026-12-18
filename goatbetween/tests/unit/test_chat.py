@@ -1,5 +1,7 @@
 """Layer 1: the goatbetween entry points, called on the fake emacsclient."""
 
+import base64
+
 import pytest
 
 from eca_herdr_goatbetween.chat import Attached, ChatError, Chats, ChatState, decode, elisp_string
@@ -44,3 +46,18 @@ def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
 def test_state_of_a_gone_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status", {"live": False})
     assert chats(fake_emacsclient).state("c1") == ChatState(live=False)
+
+
+def test_state_counts_turns(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "T", "status": "idle", "turns": 3})
+    assert chats(fake_emacsclient).state("c1").turns == 3
+
+
+def test_submit_sends_the_text_as_base64(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_json("goatbetween-submit", {"queued": True})
+    text = '<hc from="t3 lead">Run «the» tests\n"now"</hc>'
+    assert chats(fake_emacsclient).submit("c1", text) is True
+    encoded = base64.b64encode(text.encode()).decode()
+    assert fake_emacsclient.calls()[-1][-1] == (
+        f'(gm/bagatelle-eca-herdr-goatbetween-submit "c1" "{encoded}")')

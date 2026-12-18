@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from plumbum import local
+from plumbum import ProcessExecutionError, local
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
@@ -25,6 +25,11 @@ def env_flag(name: str) -> bool:
     return os.environ.get(name) == "1"
 
 
+def b64_json(obj: object) -> str:
+    """Return `obj` as a goatbetween entry point prints it: a base64 JSON string."""
+    return '"' + base64.b64encode(json.dumps(obj).encode()).decode("ascii") + '"'
+
+
 @dataclass
 class FakeEmacsclient:
     """The fake emacsclient: its path, the calls it got, the answers it gives."""
@@ -33,16 +38,28 @@ class FakeEmacsclient:
     log: Path
     answers_file: Path
 
-    def answer(self, match: str, stdout: str, exit: int = 0, stderr: str = "") -> None:
-        """Answer STDOUT and STDERR, and exit EXIT, to an -e expression containing MATCH."""
+    def answer(self, match: str, stdout: str, exit: int = 0, stderr: str = "",
+               then: list[dict[str, Any]] | None = None) -> None:
+        """Answer STDOUT and STDERR, and exit EXIT, to an -e expression containing MATCH.
+
+        With THEN, giving this answer replaces all answers with THEN.
+        """
         answers = json.loads(self.answers_file.read_text())
-        answers.append({"match": match, "stdout": stdout, "stderr": stderr, "exit": exit})
+        answer: dict[str, Any] = {"match": match, "stdout": stdout, "stderr": stderr,
+                                  "exit": exit}
+        if then is not None:
+            answer["then"] = then
+        answers.append(answer)
         self.answers_file.write_text(json.dumps(answers))
 
-    def answer_json(self, match: str, obj: object) -> None:
+    def answer_json(self, match: str, obj: object,
+                    then: list[dict[str, Any]] | None = None) -> None:
         """Answer `obj` as a goatbetween entry point does: a base64 JSON string."""
-        encoded = base64.b64encode(json.dumps(obj).encode()).decode("ascii")
-        self.answer(match, f'"{encoded}"')
+        self.answer(match, b64_json(obj), then=then)
+
+    def set_answers(self, answers: list[dict[str, Any]]) -> None:
+        """Replace all answers with `answers`, in the answers file's format."""
+        self.answers_file.write_text(json.dumps(answers))
 
     def reset(self) -> None:
         """Forget every answer given so far."""
@@ -85,6 +102,22 @@ class HcCore:
     def ls(self) -> list[Terminal]:
         """Return the live terminals, as `hc ls --json` lists them."""
         return [Terminal.of(t) for t in json.loads(self.hc("ls", "--json"))["terminals"]]
+
+    def send(self, *args: str, timeout: float = 10) -> dict[str, Any]:
+        """Run `hc send --json ARGS`, retrying while the target is still starting.
+
+        hc refuses to type into a terminal whose output has not settled
+        since it started (about two seconds).
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                obj: dict[str, Any] = json.loads(self.hc("send", "--json", *args))
+                return obj
+            except ProcessExecutionError as err:
+                if "still starting" not in str(err.stderr) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
 
     def get(self, terminal: str) -> dict[str, Any]:
         """Return `hc get --json` of `terminal`."""

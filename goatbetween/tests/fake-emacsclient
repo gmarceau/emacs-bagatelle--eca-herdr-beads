@@ -4,8 +4,10 @@
 Each call appends its arguments, as one JSON list, to the file named by
 $FAKE_EMACSCLIENT_LOG.  The answer comes from the JSON file named by
 $FAKE_EMACSCLIENT_ANSWERS: a list of {"match": TEXT, "stdout": TEXT,
-"stderr": TEXT, "exit": N}; the first whose "match" is in the -e expression wins (an
-empty match matches all).  With no match it prints "nil" and exits 0,
+"stderr": TEXT, "exit": N, "then": LIST}; the first whose "match" is in
+the -e expression wins (an empty match matches all).  An answer with
+"then" replaces the whole list with LIST once it is given, as when a
+call changes Emacs's state.  With no match it prints "nil" and exits 0,
 as emacsclient does for an expression that returns nil.
 """
 
@@ -27,6 +29,9 @@ if answers_file:
         answers = json.load(f)
 for answer in answers:
     if answer.get("match", "") in expr:
+        if "then" in answer:
+            with open(answers_file, "w") as f:
+                json.dump(answer["then"], f)
         sys.stdout.write(answer.get("stdout", "nil") + "\n")
         sys.stderr.write(answer.get("stderr", ""))
         sys.exit(answer.get("exit", 0))

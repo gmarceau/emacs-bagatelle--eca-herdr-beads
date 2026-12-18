@@ -348,10 +348,50 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 
-On the Emacs side it calls two functions of the eca-herdr file through
-emacsclient, `gm/bagatelle-eca-herdr-goatbetween-attach` and
-`gm/bagatelle-eca-herdr-goatbetween-status`. They answer in JSON,
-base64-encoded so that emacsclient's printing leaves it intact.
+#### Sending to the chat
+
+Under the status line the tab has a one-line editor
+([prompt_toolkit](https://python-prompt-toolkit.readthedocs.io/), the
+library under ptpython), so `hc read` shows two lines:
+
+```text
+ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask it to hc send you its result
+> 
+```
+
+- `hc send fix "Run the tests"` pastes the text and presses Enter. The
+  tab turns on bracketed paste, so a pasted text arrives whole,
+  newlines included, and Enter sends it to the chat as its next prompt,
+  exactly as it came: the `<hc from="t3 lead">…</hc>` envelope the core
+  puts around a message from another agent, and the `<hc>…</hc>` notes
+  it types about exited children, reach the chat unchanged.
+- A person can type into the tab too (`hc attach fix`): Backspace
+  edits, Enter sends, a blank line is not sent. Ctrl-C and Ctrl-D only
+  clear the line for now.
+- `hc send --wait fix "…"` returns when the turn that send started ends.
+  The tab reports `working` as soon as it has handed the text to Emacs,
+  without waiting for the next poll, and `idle` once the chat is idle.
+- Sending to a busy chat queues the text in ECA, which sends it when
+  the turn ends (texts queued together go out as one prompt). The tab
+  counts the turns the chat finishes and, when one ends while the chat
+  works on (ECA sent the queued prompt), reports a short `idle`, so hc
+  counts a turn ending and `hc wait` from then on follows the queued
+  prompt's turn. But hc ties a send to a busy tab to the turn already
+  running: `hc send --wait` then returns when *that* turn ends, before
+  the queued prompt's turn. Use `hc send --if idle` to be sure, or wait
+  again.
+- For about two seconds after the tab starts, hc refuses to type into
+  it ("its output has not settled"); retry.
+- When Emacs cannot be reached, the text stays in the editor and the
+  state is `error`; press Enter again later.
+
+On the Emacs side it calls three functions of the eca-herdr file
+through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-attach`,
+`gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
+turns) and `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the
+text, or queues it while the chat is busy; the text goes base64 on the
+command line). They answer in JSON, base64-encoded so that
+emacsclient's printing leaves it intact.
 
 Its tests come in three layers, in `goatbetween/tests/`:
 
@@ -363,7 +403,8 @@ Its tests come in three layers, in `goatbetween/tests/`:
 
 - The fake emacsclient (fixture `fake_emacsclient`) writes each call's
   arguments to a log and answers from a list of scripted answers,
-  chosen by text in the `-e` expression.
+  chosen by text in the `-e` expression. An answer can replace the list
+  when it is given (`then`), as a submit makes an idle chat run.
 - The `hc_core` fixture starts a core with its own HOME and XDG
   directories and a socket in a private directory under
   `/private/tmp`, and stops it and deletes its files at the end. The core you use every day is never touched. It
@@ -377,8 +418,9 @@ Its tests come in three layers, in `goatbetween/tests/`:
   directory under `/private/tmp`, and kills it at the end. It loads
   `tests/live/fake-eca/eca-chat.el` as ECA: no ECA server and no
   model, only the few ECA functions the eca-herdr file calls, and
-  `fake-eca-` functions the tests call to add a chat, set its status
-  or kill it.
+  `fake-eca-` functions the tests call to add a chat, set its status,
+  list the prompts it got, end its turn (sending a queued prompt, as
+  ECA does) or kill it.
 
 ### Recording fixtures
 

@@ -7,14 +7,15 @@
 
 ;; Stands in for ECA in the throwaway Emacs daemon of the live tests:
 ;; no ECA server, no model.  It defines only what
-;; bagatelle--eca-herdr-beads-eca-herdr.el uses of ECA to find, create
-;; and poll a chat, and provides `eca-chat' so that file's
+;; bagatelle--eca-herdr-beads-eca-herdr.el uses of ECA to find, create,
+;; poll and prompt a chat, and provides `eca-chat' so that file's
 ;; `(require 'eca-chat)' loads it.  The tests drive it through
 ;; emacsclient with the `fake-eca-' functions.
 
 ;;; Code:
 
 (require 'cl-lib)
+(require 'json)
 (require 'seq)
 
 (cl-defstruct fake-eca-session
@@ -27,8 +28,12 @@
 (defvar-local eca-chat--id nil "The chat's id.")
 (defvar-local eca-chat--title nil "The chat's title, as the server names it.")
 (defvar-local eca-chat--custom-title nil "The chat's title, as the user names it.")
+(defvar-local eca-chat--chat-loading nil "Whether the chat is in a turn.")
+(defvar-local eca-chat--queued-prompt nil "The text to send when the turn ends.")
+(defvar eca-chat-finished-hook nil "Run in the chat buffer when a turn ends.")
 (defvar-local fake-eca-status 'idle
-  "What `eca-chat-status' answers for this chat.")
+  "What `eca-chat-status' answers for this chat when it is not in a turn.")
+(defvar-local fake-eca-prompts nil "The prompts sent to this chat, newest first.")
 
 (defvar fake-eca--count 0 "How many chats were made, for their ids and buffer names.")
 
@@ -49,8 +54,26 @@
   (or eca-chat--custom-title eca-chat--title "Empty chat"))
 
 (defun eca-chat-status (buffer)
-  "Return the status of chat BUFFER."
-  (buffer-local-value 'fake-eca-status buffer))
+  "Return the status of chat BUFFER: running while in a turn."
+  (if (buffer-local-value 'eca-chat--chat-loading buffer)
+      'running
+    (buffer-local-value 'fake-eca-status buffer)))
+
+(defun eca-session ()
+  "Return the session of the current chat."
+  (seq-find (lambda (session) (memq (current-buffer) (fake-eca-session-chats session)))
+            (eca-vals eca--sessions)))
+
+(defun eca-chat--send-prompt (_session prompt)
+  "Send PROMPT to the current chat: a turn starts."
+  (push prompt fake-eca-prompts)
+  (setq eca-chat--chat-loading t))
+
+(defun eca-chat--queue-prompt (prompt)
+  "Queue PROMPT, after any queued already, for when the turn ends."
+  (setq eca-chat--queued-prompt (if eca-chat--queued-prompt
+                                    (concat eca-chat--queued-prompt "\n" prompt)
+                                  prompt)))
 
 (defun eca-chat--new-chat (session)
   "Make a new, empty chat in SESSION, its last chat."
@@ -93,6 +116,26 @@
   (with-current-buffer (fake-eca--buffer chat-id)
     (setq fake-eca-status status))
   nil)
+
+(defun fake-eca-finish (chat-id)
+  "End the turn of the chat CHAT-ID as ECA does.
+Send its queued prompt, if any, then run `eca-chat-finished-hook'."
+  (with-current-buffer (fake-eca--buffer chat-id)
+    (setq eca-chat--chat-loading nil)
+    (when eca-chat--queued-prompt
+      (eca-chat--send-prompt (eca-session) eca-chat--queued-prompt)
+      (setq eca-chat--queued-prompt nil))
+    (run-hooks 'eca-chat-finished-hook))
+  nil)
+
+(defun fake-eca-prompts (chat-id)
+  "Return the prompts sent to the chat CHAT-ID, oldest first, as base64 JSON."
+  (base64-encode-string
+   (encode-coding-string
+    (json-encode (vconcat (reverse (buffer-local-value 'fake-eca-prompts
+                                                       (fake-eca--buffer chat-id)))))
+    'utf-8)
+   t))
 
 (defun fake-eca-titles ()
   "Return the titles of the live chats, as one string joined by |."

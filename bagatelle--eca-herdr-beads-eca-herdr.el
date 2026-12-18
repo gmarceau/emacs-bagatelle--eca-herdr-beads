@@ -32,8 +32,10 @@
 ;;
 ;; The goatbetween calls `gm/bagatelle-eca-herdr-goatbetween-attach'
 ;; once, to find or create its chat, then
-;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second.
-;; These two return base64 JSON instead of writing a result file.
+;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second, and
+;; `gm/bagatelle-eca-herdr-goatbetween-submit' for each text `hc send'
+;; types into its tab.  These return base64 JSON instead of writing a
+;; result file.
 ;;
 ;; Ownership: this file owns the registry file
 ;; (~/.cache/eca-herdr/registry.json); the shim only reads it.  Every
@@ -50,6 +52,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'json)
 (require 'seq)
 (require 'subr-x)
@@ -71,6 +74,9 @@ When nil, spawned chats open without one."
 
 (defvar-local gm/bagatelle-eca-herdr--name nil
   "The herdr terminal name of this chat buffer, when it is bridged.")
+
+(defvar-local gm/bagatelle-eca-herdr--turns 0
+  "How many turns this chat finished since a goatbetween attached to it.")
 
 ;; These are ECA's; the ones whose names have a double hyphen are
 ;; internal to ECA.
@@ -232,6 +238,17 @@ TEMPLATE and CWD go into the registry entry.  Return NAME."
       (error "Terminal %s has no live chat buffer" name))
     buffer))
 
+(defun gm/bagatelle-eca-herdr--submit-text (buffer text)
+  "Send TEXT as the next prompt of chat BUFFER; return non-nil if queued.
+While the chat is busy, ECA queues the text and sends it when the
+turn ends; texts queued together go out as one prompt."
+  (with-current-buffer buffer
+    (let ((queued (and eca-chat--chat-loading t)))
+      (if queued
+          (eca-chat--queue-prompt text)
+        (eca-chat--send-prompt (eca-session) text))
+      queued)))
+
 ;;;; Entry points (called through emacsclient)
 
 ;;;###autoload
@@ -272,16 +289,12 @@ ends.  OUT-FILE receives the JSON result."
     (gm/bagatelle-eca-herdr--require-eca)
     (let ((text (gm/bagatelle-eca-herdr--read-file send-file))
           (buffer (gm/bagatelle-eca-herdr--live-buffer name)))
-      (with-current-buffer buffer
-        (let ((queued (and eca-chat--chat-loading t)))
-          (if queued
-              (eca-chat--queue-prompt text)
-            (eca-chat--send-prompt (eca-session) text))
-          (gm/bagatelle-eca-herdr--update-entry
-           name (lambda (entry)
-                  (plist-put entry :turns-expected
-                             (1+ (plist-get entry :turns-expected)))))
-          (list :ok t :queued queued))))))
+      (let ((queued (gm/bagatelle-eca-herdr--submit-text buffer text)))
+        (gm/bagatelle-eca-herdr--update-entry
+         name (lambda (entry)
+                (plist-put entry :turns-expected
+                           (1+ (plist-get entry :turns-expected)))))
+        (list :ok t :queued queued)))))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-read (name lines out-file)
@@ -393,6 +406,10 @@ Return its buffer."
         (setq-local eca-chat--custom-title title))
       buffer)))
 
+(defun gm/bagatelle-eca-herdr--count-turn (&rest _)
+  "Count one finished turn of this chat, for its goatbetween."
+  (cl-incf gm/bagatelle-eca-herdr--turns))
+
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
 With no such chat, create one titled CHAT in the session whose
@@ -421,6 +438,8 @@ CHAT as its title.  Return base64 JSON: {\"chat_id\", \"title\"}, or
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (let ((buffer (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)))
+      (with-current-buffer buffer
+        (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
       (list :chat_id (buffer-local-value 'eca-chat--id buffer)
             :title (gm/bagatelle-eca-herdr--chat-title buffer)))))
 
@@ -428,16 +447,33 @@ CHAT as its title.  Return base64 JSON: {\"chat_id\", \"title\"}, or
 (defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)
   "Return the state of the chat whose id is CHAT-ID, as base64 JSON.
 The object is {\"live\": false} once the chat buffer is gone, else
-{\"live\": true, \"title\", \"status\"}, status being the name of
-what `eca-chat-status' returns (idle, running, stopping,
-waiting-approval or waiting-answer)."
+{\"live\": true, \"title\", \"status\", \"turns\"}, status being the
+name of what `eca-chat-status' returns (idle, running, stopping,
+waiting-approval or waiting-answer) and turns how many turns the chat
+finished since the goatbetween attached."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (if-let* ((buffer (gm/bagatelle-eca-herdr--chat-by-id chat-id)))
         (list :live t
               :title (gm/bagatelle-eca-herdr--chat-title buffer)
-              :status (symbol-name (eca-chat-status buffer)))
+              :status (symbol-name (eca-chat-status buffer))
+              :turns (buffer-local-value 'gm/bagatelle-eca-herdr--turns buffer))
       (list :live json-false))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-submit (chat-id text)
+  "Send TEXT as the next prompt of the chat whose id is CHAT-ID.
+TEXT is UTF-8 then base64, so any text survives emacsclient's
+command line; it goes to the chat unchanged.  While the chat is busy
+ECA queues it.  Return base64 JSON: {\"queued\"}, or {\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((buffer (or (gm/bagatelle-eca-herdr--chat-by-id chat-id)
+                      (error "No live chat %s" chat-id)))
+          (text (decode-coding-string (base64-decode-string text) 'utf-8)))
+      (list :queued (if (gm/bagatelle-eca-herdr--submit-text buffer text)
+                        t
+                      json-false)))))
 
 ;;;; Hooks
 

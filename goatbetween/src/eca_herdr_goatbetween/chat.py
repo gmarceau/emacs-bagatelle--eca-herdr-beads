@@ -32,12 +32,14 @@ class ChatState:
     """What the goatbetween polls: whether the chat lives, its title and status.
 
     `status` is the name of what `eca-chat-status` returns: idle, running,
-    stopping, waiting-approval or waiting-answer.
+    stopping, waiting-approval or waiting-answer.  `turns` counts the
+    turns the chat finished since the goatbetween attached.
     """
 
     live: bool
     title: str = ""
     status: str = ""
+    turns: int = 0
 
 
 def elisp_string(text: str) -> str:
@@ -80,4 +82,13 @@ class Chats:
         obj = self.call("status", chat_id)
         if not obj.get("live"):
             return ChatState(live=False)
-        return ChatState(live=True, title=str(obj["title"]), status=str(obj["status"]))
+        return ChatState(live=True, title=str(obj["title"]), status=str(obj["status"]),
+                         turns=int(obj.get("turns", 0)))
+
+    def submit(self, chat_id: str, text: str) -> bool:
+        """Send `text`, unchanged, as the next prompt of chat `chat_id`.
+
+        Return True when the chat was busy and ECA queued the text.
+        """
+        encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        return bool(self.call("submit", chat_id, encoded)["queued"])

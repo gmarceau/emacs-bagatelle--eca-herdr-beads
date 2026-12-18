@@ -1,12 +1,13 @@
-"""Layer 1: status mapping, the status line, and the polling loop."""
+"""Layer 1: status mapping, the status line, polling and submitting."""
 
-import io
+import base64
 
 import pytest
 
-from eca_herdr_goatbetween.chat import ChatState, Chats
+from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import HINT, Goatbetween, View
+from eca_herdr_goatbetween.goatbetween import Goatbetween, View
+from eca_herdr_goatbetween.osc import Kind, State
 from tests.support import FakeEmacsclient
 
 
@@ -34,37 +35,44 @@ def test_blocked_line_says_what_it_waits_for() -> None:
     assert "blocked: waiting for a tool approval" in View("T", "blocked", "permission").line()
 
 
-def test_screen_clears_writes_the_line_then_reports() -> None:
-    assert View("Fix the tests", "blocked", "question").screen() == (
-        "\x1b[H\x1b[2J" + View("Fix the tests", "blocked", "question").line()
-        + "\x1b]7501;state=blocked:app=eca:kind=question:msg=Rml4IHRoZSB0ZXN0cw==\x07"
+def test_osc_reports_state_kind_and_title() -> None:
+    assert View("Fix the tests", "blocked", "question").osc() == (
+        "\x1b]7501;state=blocked:app=eca:kind=question:msg=Rml4IHRoZSB0ZXN0cw==\x07"
     )
 
 
-def make(fake: FakeEmacsclient) -> tuple[Goatbetween, io.StringIO]:
-    out = io.StringIO()
-    goat = Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", out,
-                       sleep=lambda _: None)
-    return goat, out
+def make(fake: FakeEmacsclient) -> tuple[Goatbetween, list[str]]:
+    """Return a goatbetween on `fake` and the list its reports go to."""
+    reports: list[str] = []
+    return Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", reports.append), reports
 
 
-def status(fake: FakeEmacsclient, live: bool, status: str = "idle", title: str = "Fix") -> None:
+def status(fake: FakeEmacsclient, live: bool, status: str = "idle", title: str = "Fix",
+           turns: int = 0) -> None:
     fake.reset()
     fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix"})
-    fake.answer_json("goatbetween-status", {"live": live, "title": title, "status": status})
+    fake.answer_json("goatbetween-submit", {"queued": False})
+    fake.answer_json("goatbetween-status",
+                     {"live": live, "title": title, "status": status, "turns": turns})
 
 
-def test_redraws_only_on_change_and_stops_when_the_chat_dies(
+def osc(title: str, state: State, kind: Kind | None = None) -> str:
+    return View(title, state, kind).osc()
+
+
+def test_reports_only_on_change_and_stops_when_the_chat_dies(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    goat, out = make(fake_emacsclient)
+    goat, reports = make(fake_emacsclient)
+    assert "looking for it" in goat.line()
     status(fake_emacsclient, True, "idle")
     assert goat.step()
     assert goat.step()
-    assert out.getvalue() == View("Fix", "idle").screen()
+    assert reports == [osc("Fix", "idle")]
+    assert goat.line() == View("Fix", "idle").line()
     status(fake_emacsclient, True, "running", title="Fix the tests")
     assert goat.step()
-    assert out.getvalue().endswith(View("Fix the tests", "working").screen())
+    assert reports[-1] == osc("Fix the tests", "working")
     status(fake_emacsclient, False)
     assert not goat.step()
     attaches = [c for c in fake_emacsclient.calls() if "goatbetween-attach" in c[-1]]
@@ -75,27 +83,69 @@ def test_redraws_only_on_change_and_stops_when_the_chat_dies(
 def test_unreachable_emacs_reports_error_and_keeps_trying(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    goat, out = make(fake_emacsclient)
+    goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
     assert goat.step()
-    assert out.getvalue() == View("Fix", "error").screen()
-    assert "Emacs unreachable" in View("Fix", "error").line()
+    assert reports == [osc("Fix", "error")]
+    assert "Emacs unreachable" in goat.line()
     status(fake_emacsclient, True, "idle")
     assert goat.step()
-    assert out.getvalue().endswith(View("Fix", "idle").screen())
+    assert reports[-1] == osc("Fix", "idle")
 
 
-def test_run_returns_0_when_the_chat_dies(fake_emacsclient: FakeEmacsclient) -> None:
+def test_attach_refused_raises(fake_emacsclient: FakeEmacsclient) -> None:
     goat, _ = make(fake_emacsclient)
-    status(fake_emacsclient, False)
-    assert goat.run() == 0
+    fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
+    with pytest.raises(ChatError, match="2 chats"):
+        goat.step()
 
 
-def test_run_returns_1_and_shows_why_when_emacs_refuses(
+def test_submit_reports_working_at_once(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    status(fake_emacsclient, True, "idle")
+    goat.step()
+    assert goat.submit('<hc from="t3 lead">go</hc>')
+    assert reports == [osc("Fix", "idle"), osc("Fix", "working")]
+    submits = [c[-1] for c in fake_emacsclient.calls() if "goatbetween-submit" in c[-1]]
+    assert submits == ['(gm/bagatelle-eca-herdr-goatbetween-submit "c1" "'
+                       + base64.b64encode(b'<hc from="t3 lead">go</hc>').decode() + '")']
+    # The chat finished before the next poll: the turn ends.
+    goat.step()
+    assert reports[-1] == osc("Fix", "idle")
+
+
+def test_submit_to_a_blocked_chat_keeps_it_blocked(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    status(fake_emacsclient, True, "waiting-answer")
+    goat.step()
+    assert goat.submit("yes")
+    assert reports == [osc("Fix", "blocked", "question")]
+
+
+def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    assert not goat.submit("early")
+    status(fake_emacsclient, True, "idle")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert not goat.submit("lost")
+    assert reports[-1] == osc("Fix", "error")
+
+
+def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    goat, out = make(fake_emacsclient)
-    fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
-    assert goat.run() == 1
-    assert "2 chats are titled" in out.getvalue()
-    assert HINT not in out.getvalue()
+    goat, reports = make(fake_emacsclient)
+    status(fake_emacsclient, True, "running", turns=0)
+    goat.step()
+    status(fake_emacsclient, True, "running", turns=0)
+    goat.step()
+    assert reports == [osc("Fix", "working")]
+    # ECA finished a turn and sent the queued prompt between two polls.
+    status(fake_emacsclient, True, "running", turns=1)
+    goat.step()
+    assert reports == [osc("Fix", "working"), osc("Fix", "idle"), osc("Fix", "working")]
+    status(fake_emacsclient, True, "idle", turns=2)
+    goat.step()
+    assert reports[-1] == osc("Fix", "idle")
