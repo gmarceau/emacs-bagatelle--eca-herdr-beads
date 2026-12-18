@@ -11,6 +11,7 @@ import asyncio
 from typing import TextIO
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.application import get_app_session
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.goatbetween import Goatbetween
@@ -35,7 +36,12 @@ class Tab:
         self.out = out
         self.interval = interval
         self.goat = Goatbetween(chats, chat, cwd, self.emit)
-        self.session: PromptSession[str] = PromptSession(erase_when_done=True)
+        # Naming the output keeps prompt_toolkit off its path for a dumb
+        # terminal (TERM=dumb), which runs an app other than
+        # `session.app`, so the tab could never close its editor.  The
+        # tab draws its line with cursor moves either way.
+        self.session: PromptSession[str] = PromptSession(
+            erase_when_done=True, output=get_app_session().output)
         self.done: asyncio.Future[int] = self.loop.create_future()
         self.failure: str | None = None
 

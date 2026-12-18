@@ -5,6 +5,7 @@ import io
 import threading
 from collections.abc import Callable
 
+import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.input.base import PipeInput
@@ -66,6 +67,17 @@ def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclien
     code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "   \r", "hellp\x7fo\r"))
     assert code == 0
     assert fake_emacsclient.submitted() == ["hello"]
+
+
+def test_a_dumb_terminal_still_closes_the_tab(
+    fake_emacsclient: FakeEmacsclient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # prompt_toolkit has another path for TERM=dumb; the tab must not take it.
+    monkeypatch.setenv("TERM", "dumb")
+    fake_emacsclient.answer_chat("Fix", "idle")
+    code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "hi\r"))
+    assert code == 0
+    assert fake_emacsclient.submitted() == ["hi"]
 
 
 def test_a_refused_attach_exits_1_and_says_why(fake_emacsclient: FakeEmacsclient) -> None:
