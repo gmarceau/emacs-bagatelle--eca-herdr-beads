@@ -1,0 +1,395 @@
+;;; bagatelle--eca-herdr-beads-eca-herdr.el --- ECA chats as herdr-core terminals  -*- lexical-binding: t -*-
+
+;; Copyright (C) 2026 Guillaume Marceau
+
+;; Author: Guillaume Marceau
+;; URL: https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads
+
+;; This program is free software; you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; Makes ECA chats addressable as herdr-core terminals, so agents in
+;; ECA can run, talk to, wait on and read each other with herdr's `hc'.
+;;
+;; This is the bridge of the first design, moved here from an untracked
+;; eca-herdr.el: an `hc' shim (skills/eca-herdr/hc in the skills repo)
+;; looks a terminal name up in this file's registry and serves the verb
+;; through `emacsclient -e'.  The shim still calls the old `eca-herdr-'
+;; names, so it no longer works with this file; the goatbetween design
+;; (an ECA chat gets a tab in herdr-core, run by the goatbetween
+;; program, see goatbetween/) replaces both.
+;;
+;; Ownership: this file owns the registry file
+;; (~/.cache/eca-herdr/registry.json); the shim only reads it.  Every
+;; entry point writes its JSON result to a file named by its last
+;; argument, because emacsclient prints eval results readably and would
+;; double-encode a string.
+;;
+;; Chat lifecycle: `gm/bagatelle-eca-herdr-spawn' creates the chat,
+;; registers it and sends the first prompt before returning.  Every
+;; submit bumps `turns-expected' and `eca-chat-finished-hook' bumps
+;; `turns-done'.  Killing the buffer marks the terminal finished.
+;;
+;; ECA is not required at load time: the entry points load it.
+
+;;; Code:
+
+(require 'json)
+(require 'seq)
+(require 'subr-x)
+
+(defgroup gm/bagatelle-eca-herdr nil
+  "ECA chats as herdr-core terminals."
+  :group 'tools
+  :prefix "gm/bagatelle-eca-herdr-")
+
+(defcustom gm/bagatelle-eca-herdr-registry-dir
+  (expand-file-name "~/.cache/eca-herdr/")
+  "Where the bridge keeps its registry; the hc shim reads the same place."
+  :type 'directory)
+
+(defcustom gm/bagatelle-eca-herdr-display-chats nil
+  "Whether spawning a chat for a herdr terminal shows a window.
+When nil, spawned chats open without one."
+  :type 'boolean)
+
+(defvar-local gm/bagatelle-eca-herdr--name nil
+  "The herdr terminal name of this chat buffer, when it is bridged.")
+
+;; These are ECA's; the ones whose names have a double hyphen are
+;; internal to ECA.
+(defvar eca--sessions)
+(defvar eca-chat--id)
+(defvar eca-chat--chat-loading)
+(defvar eca-chat-finished-hook)
+(declare-function eca-session "eca-util" ())
+(declare-function eca-vals "eca-util" (map))
+(declare-function eca--session-workspace-folders "eca-util" (session))
+(declare-function eca-chat-title "eca-chat" ())
+(declare-function eca-chat--new-chat "eca-chat" (session))
+(declare-function eca-chat--get-last-buffer "eca-chat" (session))
+(declare-function eca-chat--send-prompt "eca-chat" (session prompt))
+(declare-function eca-chat--queue-prompt "eca-chat" (prompt))
+(declare-function eca-chat--older-content-start "eca-chat" ())
+(declare-function eca-chat--read-only-end-point "eca-chat" ())
+(declare-function eca-chat--needs-attention-p "eca-chat" (buffer))
+
+(defun gm/bagatelle-eca-herdr--require-eca ()
+  "Load ECA's chat, or signal an error saying it is missing."
+  (unless (require 'eca-chat nil t)
+    (error "ECA is not installed")))
+
+;;;; Registry
+
+(defun gm/bagatelle-eca-herdr--registry-file ()
+  "Return the registry file's name."
+  (expand-file-name "registry.json" gm/bagatelle-eca-herdr-registry-dir))
+
+(defun gm/bagatelle-eca-herdr--now-ms ()
+  "Return the time now in milliseconds since the epoch."
+  (round (* 1000 (float-time))))
+
+(defun gm/bagatelle-eca-herdr--read-file (path)
+  "Return the contents of the file PATH."
+  (with-temp-buffer
+    (insert-file-contents path)
+    (buffer-substring-no-properties (point-min) (point-max))))
+
+(defun gm/bagatelle-eca-herdr--write-json (path obj)
+  "Write OBJ as JSON to PATH, replacing it in one step."
+  (make-directory (file-name-directory (expand-file-name path)) t)
+  (let ((temp (make-temp-file "eca-herdr-" nil ".json" (json-encode obj))))
+    (rename-file temp (expand-file-name path) t)))
+
+(defun gm/bagatelle-eca-herdr--normalize-entry (alist)
+  "Return the registry entry ALIST, read from JSON, as a plist.
+ALIST has string keys; the plist has keyword keys."
+  (mapcan (lambda (pair) (list (intern (concat ":" (car pair))) (cdr pair)))
+          alist))
+
+(defun gm/bagatelle-eca-herdr--registry-read ()
+  "Return the registry as an alist of (NAME . ENTRY-PLIST); nil when absent."
+  (let ((json-key-type 'string)
+        (json-object-type 'alist)
+        (json-array-type 'list))
+    (condition-case nil
+        (mapcar (lambda (pair)
+                  (cons (car pair)
+                        (gm/bagatelle-eca-herdr--normalize-entry (cdr pair))))
+                (cdr (assoc "terminals"
+                            (json-read-file
+                             (gm/bagatelle-eca-herdr--registry-file)))))
+      (file-error nil))))
+
+(defun gm/bagatelle-eca-herdr--registry-write (terminals)
+  "Write TERMINALS, an alist of (NAME . ENTRY-PLIST), as the registry."
+  (gm/bagatelle-eca-herdr--write-json
+   (gm/bagatelle-eca-herdr--registry-file)
+   `((version . 1) (terminals . ,terminals))))
+
+(defun gm/bagatelle-eca-herdr--entry (name)
+  "Return the registry entry of terminal NAME, or nil."
+  (cdr (assoc name (gm/bagatelle-eca-herdr--registry-read))))
+
+(defun gm/bagatelle-eca-herdr--update-entry (name update)
+  "Replace NAME's registry entry with what UPDATE returns for it.
+A nil result drops the entry.  Return the new entry."
+  (let* ((terminals (gm/bagatelle-eca-herdr--registry-read))
+         (entry (cdr (assoc name terminals)))
+         (new (and entry (funcall update (copy-tree entry)))))
+    (gm/bagatelle-eca-herdr--registry-write
+     (delq nil
+           (mapcar (lambda (pair)
+                     (cond ((not (string= (car pair) name)) pair)
+                           (new (cons name new))))
+                   terminals)))
+    new))
+
+(defun gm/bagatelle-eca-herdr--check-name (name)
+  "Return NAME when it is a valid terminal name, else signal an error."
+  (unless (and (stringp name)
+               (string-match-p "\\`[a-z0-9_-]\\{1,32\\}\\'" name))
+    (error "Invalid terminal name %S: 1-32 of a-z 0-9 - _" name))
+  name)
+
+(defun gm/bagatelle-eca-herdr--dir-holds-p (folder cwd)
+  "Return non-nil when FOLDER is CWD or one of its parents."
+  (string-prefix-p (directory-file-name (expand-file-name folder))
+                   (directory-file-name (expand-file-name cwd))))
+
+(defun gm/bagatelle-eca-herdr--session-for (cwd)
+  "Return the ECA session whose workspace holds CWD, else any one session."
+  (let ((sessions (eca-vals eca--sessions)))
+    (or (seq-find (lambda (session)
+                    (seq-some (lambda (folder)
+                                (gm/bagatelle-eca-herdr--dir-holds-p folder cwd))
+                              (eca--session-workspace-folders session)))
+                  sessions)
+        (car sessions))))
+
+;;;; Result plumbing
+
+(defmacro gm/bagatelle-eca-herdr--with-result (out-file &rest body)
+  "Run BODY and write what it returns, or its error, as JSON to OUT-FILE.
+Return nil.  Every entry point wraps itself in this: emacsclient -e
+prints eval results readably, which would double-encode a string."
+  (declare (indent 1) (debug t))
+  `(let ((result
+          (condition-case err
+              (progn ,@body)
+            (error (list :error (list :kind "error"
+                                      :message (error-message-string err)))))))
+     (gm/bagatelle-eca-herdr--write-json ,out-file result)
+     nil))
+
+(defun gm/bagatelle-eca-herdr--attach-buffer (name buffer template cwd)
+  "Register BUFFER as herdr terminal NAME and install the bridge hooks.
+TEMPLATE and CWD go into the registry entry.  Return NAME."
+  (with-current-buffer buffer
+    (setq-local gm/bagatelle-eca-herdr--name name)
+    (add-hook 'kill-buffer-hook #'gm/bagatelle-eca-herdr--on-buffer-killed nil t)
+    (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--on-chat-finished nil t)
+    (gm/bagatelle-eca-herdr--registry-write
+     (cons (cons name
+                 (list :chat-id eca-chat--id
+                       :buffer (buffer-name)
+                       :template template
+                       :title (eca-chat-title)
+                       :cwd cwd
+                       :state "live"
+                       :turns-expected (if eca-chat--chat-loading 1 0)
+                       :turns-done 0
+                       :created-ms (gm/bagatelle-eca-herdr--now-ms)
+                       :finished-ms nil))
+           (gm/bagatelle-eca-herdr--registry-read)))
+    name))
+
+(defun gm/bagatelle-eca-herdr--live-buffer (name)
+  "Return the live chat buffer of terminal NAME, or signal why there is none."
+  (let* ((entry (or (gm/bagatelle-eca-herdr--entry name)
+                    (error "No terminal %s" name)))
+         (buffer (get-buffer (plist-get entry :buffer))))
+    (unless (buffer-live-p buffer)
+      (error "Terminal %s has no live chat buffer" name))
+    buffer))
+
+;;;; Entry points (called through emacsclient)
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-spawn (name task-file cwd template out-file)
+  "Create a chat for herdr terminal NAME and send it TASK-FILE's text.
+The chat goes in the ECA session whose workspace holds CWD; TEMPLATE
+is recorded.  Registration completes before this returns.  OUT-FILE
+receives the JSON result."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (gm/bagatelle-eca-herdr--require-eca)
+    (gm/bagatelle-eca-herdr--check-name name)
+    (when (gm/bagatelle-eca-herdr--entry name)
+      (error "Terminal %s exists already" name))
+    (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
+                       (error "No running ECA session covering %s" cwd)))
+          (text (gm/bagatelle-eca-herdr--read-file task-file)))
+      (let ((display-buffer-overriding-action
+             (unless gm/bagatelle-eca-herdr-display-chats
+               '(display-buffer-no-window (allow-no-window . t)))))
+        (eca-chat--new-chat session))
+      (let ((buffer (eca-chat--get-last-buffer session)))
+        (unless (buffer-live-p buffer)
+          (error "Chat buffer did not open for %s" name))
+        (with-current-buffer buffer
+          (eca-chat--send-prompt session text))
+        (let ((chat-id (with-current-buffer buffer eca-chat--id)))
+          (gm/bagatelle-eca-herdr--attach-buffer name buffer template cwd)
+          (list :ok t :chat-id chat-id
+                :buffer (buffer-name buffer)
+                :title (with-current-buffer buffer (eca-chat-title))))))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-submit (name send-file out-file)
+  "Submit SEND-FILE's text as terminal NAME's next prompt.
+While the chat is busy the text is queued; it goes out when the turn
+ends.  OUT-FILE receives the JSON result."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((text (gm/bagatelle-eca-herdr--read-file send-file))
+          (buffer (gm/bagatelle-eca-herdr--live-buffer name)))
+      (with-current-buffer buffer
+        (let ((queued (and eca-chat--chat-loading t)))
+          (if queued
+              (eca-chat--queue-prompt text)
+            (eca-chat--send-prompt (eca-session) text))
+          (gm/bagatelle-eca-herdr--update-entry
+           name (lambda (entry)
+                  (plist-put entry :turns-expected
+                             (1+ (plist-get entry :turns-expected)))))
+          (list :ok t :queued queued))))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-read (name lines out-file)
+  "Write the last LINES lines of terminal NAME's chat history to OUT-FILE.
+LINES is a string, as emacsclient passes it."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((buffer (gm/bagatelle-eca-herdr--live-buffer name))
+          (count (string-to-number lines)))
+      (with-current-buffer buffer
+        (let* ((text (buffer-substring-no-properties
+                      (eca-chat--older-content-start)
+                      (eca-chat--read-only-end-point)))
+               (all-lines (split-string text "\n"))
+               (all-lines
+                (if (and all-lines (string-empty-p (car (last all-lines))))
+                    (nbutlast all-lines)
+                  all-lines)))
+          (list :ok t :text (string-join (last all-lines (max 1 count))
+                                         "\n")))))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-status (name out-file)
+  "Write terminal NAME's live status to OUT-FILE."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (let* ((entry (gm/bagatelle-eca-herdr--entry name))
+           (buffer (and entry (get-buffer (plist-get entry :buffer)))))
+      (if (buffer-live-p buffer)
+          (progn
+            (gm/bagatelle-eca-herdr--require-eca)
+            (with-current-buffer buffer
+              (list :live t
+                    :loading (and eca-chat--chat-loading t)
+                    :attention (and (eca-chat--needs-attention-p buffer) t)
+                    :title (eca-chat-title))))
+        (list :live nil)))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-close (name out-file)
+  "Kill terminal NAME's chat buffer; the terminal becomes finished.
+OUT-FILE receives the JSON result."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (let ((buffer (gm/bagatelle-eca-herdr--live-buffer name)))
+      ;; Count as a user kill so eca-chat drops the chat like C-c C-k would.
+      (let ((this-command #'gm/bagatelle-eca-herdr-close))
+        (kill-buffer buffer))
+      (list :ok t :closed t))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-rm (name out-file)
+  "Forget terminal NAME: drop its registry entry.
+The chat on the ECA server is untouched.  OUT-FILE receives the JSON
+result."
+  (gm/bagatelle-eca-herdr--with-result out-file
+    (unless (gm/bagatelle-eca-herdr--entry name)
+      (error "No terminal %s" name))
+    (gm/bagatelle-eca-herdr--update-entry name #'ignore)
+    (list :ok t :removed name)))
+
+;;;; Hooks
+
+(defun gm/bagatelle-eca-herdr--on-buffer-killed ()
+  "Mark this buffer's terminal finished in the registry."
+  (when gm/bagatelle-eca-herdr--name
+    (ignore-errors
+      (gm/bagatelle-eca-herdr--update-entry
+       gm/bagatelle-eca-herdr--name
+       (lambda (entry)
+         (plist-put (plist-put entry :state "finished")
+                    :finished-ms (gm/bagatelle-eca-herdr--now-ms)))))))
+
+(defun gm/bagatelle-eca-herdr--on-chat-finished (&rest _)
+  "Count one finished turn for this buffer's terminal."
+  (when gm/bagatelle-eca-herdr--name
+    (ignore-errors
+      (gm/bagatelle-eca-herdr--update-entry
+       gm/bagatelle-eca-herdr--name
+       (lambda (entry)
+         (plist-put entry :turns-done
+                    (1+ (plist-get entry :turns-done))))))))
+
+;;;; Commands
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-attach-current-chat (&optional name)
+  "Bridge the current ECA chat buffer as herdr terminal NAME.
+The hc verbs (read, send, wait, get) can then address a chat you
+opened yourself."
+  (interactive)
+  (unless (derived-mode-p 'eca-chat-mode)
+    (user-error "Not in an ECA chat buffer"))
+  (when gm/bagatelle-eca-herdr--name
+    (user-error "This chat is already terminal %s" gm/bagatelle-eca-herdr--name))
+  (let* ((default (format "eca-%s" eca-chat--id))
+         (name (or name (read-string
+                         (format "herdr terminal name (default %s): " default)
+                         nil nil default))))
+    (gm/bagatelle-eca-herdr--check-name name)
+    (when (gm/bagatelle-eca-herdr--entry name)
+      (user-error "Terminal %s exists already" name))
+    (gm/bagatelle-eca-herdr--attach-buffer
+     name (current-buffer) nil (directory-file-name default-directory))
+    (message "ECA chat bridged as terminal %s" name)))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-detach-current-chat ()
+  "Unbridge the current chat buffer from its herdr terminal."
+  (interactive)
+  (unless gm/bagatelle-eca-herdr--name
+    (user-error "This chat is not bridged"))
+  (remove-hook 'kill-buffer-hook #'gm/bagatelle-eca-herdr--on-buffer-killed t)
+  (remove-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--on-chat-finished t)
+  (gm/bagatelle-eca-herdr--update-entry gm/bagatelle-eca-herdr--name #'ignore)
+  (message "ECA chat detached from terminal %s" gm/bagatelle-eca-herdr--name)
+  (kill-local-variable 'gm/bagatelle-eca-herdr--name))
+
+(provide 'bagatelle--eca-herdr-beads-eca-herdr)
+;;; bagatelle--eca-herdr-beads-eca-herdr.el ends here

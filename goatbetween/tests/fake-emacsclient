@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""A stand-in for emacsclient, for the goatbetween's unit and contract tests.
+
+Each call appends its arguments, as one JSON list, to the file named by
+$FAKE_EMACSCLIENT_LOG.  The answer comes from the JSON file named by
+$FAKE_EMACSCLIENT_ANSWERS: a list of {"match": TEXT, "stdout": TEXT,
+"exit": N}; the first whose "match" is in the -e expression wins (an
+empty match matches all).  With no match it prints "nil" and exits 0,
+as emacsclient does for an expression that returns nil.
+"""
+
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+log = os.environ.get("FAKE_EMACSCLIENT_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps(args) + "\n")
+
+expr = args[args.index("-e") + 1] if "-e" in args[:-1] else ""
+answers_file = os.environ.get("FAKE_EMACSCLIENT_ANSWERS")
+answers = json.load(open(answers_file)) if answers_file else []
+for answer in answers:
+    if answer.get("match", "") in expr:
+        sys.stdout.write(answer.get("stdout", "nil") + "\n")
+        sys.exit(answer.get("exit", 0))
+print("nil")

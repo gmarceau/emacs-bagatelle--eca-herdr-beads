@@ -42,6 +42,9 @@
 ;; - herdr (gm/bagatelle-herdr-): list, pick and send text to the
 ;;   Claude Code agents running in herdr, through herdr.el, in
 ;;   bagatelle--eca-herdr-beads-herdr.el, which this file loads.
+;; - eca-herdr (gm/bagatelle-eca-herdr-): ECA chats as herdr-core
+;;   terminals, in bagatelle--eca-herdr-beads-eca-herdr.el, which this
+;;   file loads.  Needs ECA.
 ;;
 ;; Loading this file sets everything up, keys included (see "Keys" at
 ;; the end); there is no mode to turn on.
@@ -55,6 +58,7 @@
 (require 'thingatpt)
 (require 'bagatelle--eca-herdr-beads-notify)
 (require 'bagatelle--eca-herdr-beads-herdr)
+(require 'bagatelle--eca-herdr-beads-eca-herdr)
 
 ;;;; eca-pseudocode: an ECA chat replaces lines with pseudocode
 

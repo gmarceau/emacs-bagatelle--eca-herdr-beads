@@ -1,0 +1,29 @@
+[project]
+name = "eca-herdr-goatbetween"
+version = "0.1.0"
+description = "The goatbetween: a herdr-core tab that stands in for an ECA chat"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["plumbum>=1.9"]
+
+[dependency-groups]
+dev = ["pytest>=8", "mypy>=1.13"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "eca_herdr_goatbetween"
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["plumbum", "plumbum.*"]
+ignore_missing_imports = true

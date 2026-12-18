@@ -7,8 +7,10 @@ does not re-implement them. The part after `--` names the tools it touches.
 
 The Emacs package is `bagatelle--eca-herdr-beads`: one main file;
 `bagatelle--eca-herdr-beads-notify.el` (see "An ECA chat that waits on
-you"); and `bagatelle--eca-herdr-beads-herdr.el` (see "Send text to a
-Claude agent in herdr"). The main file loads both.
+you"); `bagatelle--eca-herdr-beads-herdr.el` (see "Send text to a
+Claude agent in herdr"); and `bagatelle--eca-herdr-beads-eca-herdr.el`,
+the bridge that makes ECA chats herdr terminals (work in progress, see
+"The goatbetween"). The main file loads all three.
 
 ## The tools
 
@@ -233,8 +235,10 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 
 | Task | What it does |
 | --- | --- |
-| `task test` | Unit and contract tests in batch Emacs. No hc core needed |
-| `task test:live` | Live tests (ERT tag `live`) against a throwaway hc core (see below) |
+| `task test` | ERT unit and contract tests in batch Emacs, the goatbetween's unit tests and mypy. No hc core needed |
+| `task test:contract` | The goatbetween's contract tests against a throwaway hc core |
+| `task test:live` | Live tests (ERT tag `live`) against a throwaway hc core, and the goatbetween's live tests against a throwaway Emacs daemon (see below) |
+| `task typecheck` | mypy --strict on the goatbetween and its tests |
 | `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
 | `task checkdoc` | Check the docstrings of the sources and test helpers |
 | `task fixtures:record` | Record new contract fixtures (see below) |
@@ -308,6 +312,40 @@ A wait for text on a screen gives up after 5 seconds, and the whole run
 is stopped after 60 seconds (its cores are still stopped). When `hc
 --version` differs from `test/fixtures/hc-version`, the version the
 fixtures were recorded with, the run prints a warning and goes on.
+
+### The goatbetween
+
+Each ECA chat is to get a tab in herdr-core, its *goatbetween* (a
+go-between, and herdr's logo is a goat). The tab shows one status
+line, reports the chat's state to the core (OSC 7501) and carries
+what `hc send` types into it over to the chat in Emacs, through
+emacsclient. It does not render the chat. The program is Python, in
+`goatbetween/` (a [uv](https://docs.astral.sh/uv/) project: `uv run`
+sets it up on first use). For now it holds only the OSC 7501 report
+and the emacsclient call. Its tests come in three layers, in
+`goatbetween/tests/`:
+
+| Layer | Directory | Task | What is real |
+| --- | --- | --- | --- |
+| Unit | `unit/` | `task test` | Nothing: emacsclient is `tests/fake-emacsclient` |
+| Contract | `contract/` | `task test:contract` | A throwaway hc core; emacsclient is still the fake |
+| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway `emacs --daemon` with this repo's eca-herdr file loaded |
+
+- The fake emacsclient (fixture `fake_emacsclient`) writes each call's
+  arguments to a log and answers from a list of scripted answers,
+  chosen by text in the `-e` expression.
+- The `hc_core` fixture starts a core with its own HOME and XDG
+  directories and a socket under `/tmp`, and stops it and deletes its
+  files at the end. The core you use every day is never touched. It
+  needs `hc` on `PATH` (or `$HC`), and warns when `hc --version`
+  differs from `test/fixtures/hc-version`. Re-run `task
+  test:contract` after an hc update. Note that `hc run` gives the new
+  terminal the core's environment, not the caller's: pass settings to
+  a program under test as arguments.
+- The `emacs_daemon` fixture starts `emacs -Q` as a daemon with its own
+  HOME, `user-emacs-directory` and a server socket in a private
+  directory under `/private/tmp`, and kills it at the end. A fake ECA
+  chat for this layer comes with the first goatbetween slice.
 
 ### Recording fixtures
 

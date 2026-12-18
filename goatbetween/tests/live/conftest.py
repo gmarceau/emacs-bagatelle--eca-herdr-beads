@@ -1,0 +1,56 @@
+"""Layer 3: a real Emacs daemon, opt-in with ECA_HERDR_LIVE=1.
+
+The daemon runs with -Q, its own HOME and user-emacs-directory, and a
+server socket under /private/tmp, so the Emacs you use every day is never
+touched.  It loads bagatelle--eca-herdr-beads-eca-herdr.el from this
+repo.  It is killed and its files deleted at the end.
+"""
+
+import shutil
+import subprocess
+import tempfile
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from eca_herdr_goatbetween.emacs import Emacs
+from tests.conftest import REPO, env_flag
+
+
+@pytest.fixture(autouse=True)
+def skip_unless_live() -> None:
+    """Skip unless ECA_HERDR_LIVE=1 (task test:live)."""
+    if not env_flag("ECA_HERDR_LIVE"):
+        pytest.skip("live tests run only with ECA_HERDR_LIVE=1 (task test:live)")
+
+
+@pytest.fixture
+def emacs_daemon() -> Iterator[Emacs]:
+    """Start a throwaway Emacs daemon with the eca-herdr file loaded."""
+    # Emacs wants its socket in a directory that only we can open, and
+    # not under a symlink (/tmp is one on macOS); the path must also stay
+    # under 104 bytes.
+    root = Path(tempfile.mkdtemp(prefix="emgb.", dir="/private/tmp"))
+    socket = str(root / "server")
+    (root / "home").mkdir()
+    daemon = subprocess.Popen(
+        ["emacs", "-Q", f"--fg-daemon={socket}",
+         "--eval", f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
+         "-L", str(REPO), "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
+        env={"HOME": str(root / "home"), "PATH": "/usr/bin:/bin:/opt/homebrew/bin"},
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    emacs = Emacs(socket=socket)
+    try:
+        deadline = time.monotonic() + 10
+        while not Path(socket).exists():
+            if daemon.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("the Emacs daemon did not start")
+            time.sleep(0.1)
+        yield emacs
+    finally:
+        daemon.terminate()
+        daemon.wait(timeout=10)
+        shutil.rmtree(root, ignore_errors=True)
