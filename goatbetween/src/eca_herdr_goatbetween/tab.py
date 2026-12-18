@@ -22,64 +22,105 @@ class Closed(Exception):
     """Raised into the editor to end it once the chat is gone."""
 
 
+class Tab:
+    """The tab of one chat: the poll and the editor, on one event loop.
+
+    `out` gets the OSC 7501 reports and the last words; prompt_toolkit
+    draws the rest on the output of its app session.
+    """
+
+    def __init__(self, chats: Chats, chat: str, cwd: str, out: TextIO,
+                 interval: float = 1.0) -> None:
+        self.loop = asyncio.get_running_loop()
+        self.out = out
+        self.interval = interval
+        self.goat = Goatbetween(chats, chat, cwd, self.emit)
+        self.session: PromptSession[str] = PromptSession(erase_when_done=True)
+        self.done: asyncio.Future[int] = self.loop.create_future()
+        self.failure: str | None = None
+
+    def write(self, text: str) -> None:
+        """Write `text` to the tab now."""
+        self.out.write(text)
+        self.out.flush()
+
+    def emit(self, text: str) -> None:
+        """Write `text` to the tab from any thread, on the event loop."""
+        self.loop.call_soon_threadsafe(self.write, text)
+
+    def message(self) -> str:
+        """Return what the editor shows above and before the draft."""
+        return self.goat.line() + "\n" + PROMPT
+
+    def close_editor(self) -> None:
+        """End the editor if it is running."""
+        app = self.session.app
+        if app.is_running and app.future is not None and not app.future.done():
+            app.exit(exception=Closed())
+
+    def close_editor_if_done(self) -> None:
+        """End the editor as it starts if the chat is gone already."""
+        if self.done.done():
+            self.close_editor()
+
+    async def poll(self) -> None:
+        """Poll the chat until it is gone or Emacs refuses it; then end the editor."""
+        code = 0
+        try:
+            while await asyncio.to_thread(self.goat.step):
+                self.session.app.invalidate()
+                await asyncio.sleep(self.interval)
+        except ChatError as err:
+            self.failure = str(err)
+            code = 1
+        self.done.set_result(code)
+        self.close_editor()
+
+    async def read_line(self, draft: str) -> str | None:
+        """Return the next line entered, starting from `draft`; None once the tab closes.
+
+        Ctrl-C and Ctrl-D only clear the line for now: they return "".
+        """
+        try:
+            return await self.session.prompt_async(
+                self.message, default=draft, pre_run=self.close_editor_if_done)
+        except Closed:
+            return None
+        except (KeyboardInterrupt, EOFError):
+            return ""
+
+    async def submit(self, text: str) -> bool:
+        """Send `text` to the chat; return False when it could not go.
+
+        A blank line is not sent, and counts as gone.
+        """
+        return not text.strip() or await asyncio.to_thread(self.goat.submit, text)
+
+    async def edit(self) -> None:
+        """Read lines and submit them until the tab closes.
+
+        A line that could not go stays in the editor.
+        """
+        draft = ""
+        while not self.done.done():
+            text = await self.read_line(draft)
+            if text is None:
+                return
+            draft = "" if await self.submit(text) else text
+
+    async def run(self) -> int:
+        """Run the poll and the editor until the chat is gone; return the exit code."""
+        poller = asyncio.create_task(self.poll())
+        await self.edit()
+        await poller
+        if self.failure is not None:
+            self.write(f"eca-herdr-goatbetween: {self.failure}\n")
+        return self.done.result()
+
+
 async def run(chats: Chats, chat: str, cwd: str, out: TextIO, interval: float = 1.0) -> int:
     """Run the tab of `chat` until the chat is gone; return the exit code.
 
     0 when the chat buffer was killed, 1 when Emacs refused to attach.
-    `out` gets the OSC 7501 reports; prompt_toolkit draws the rest on
-    the output of its app session.
     """
-    loop = asyncio.get_running_loop()
-
-    def write(text: str) -> None:
-        out.write(text)
-        out.flush()
-
-    def emit(text: str) -> None:
-        loop.call_soon_threadsafe(write, text)
-
-    goat = Goatbetween(chats, chat, cwd, emit)
-    session: PromptSession[str] = PromptSession(erase_when_done=True)
-    done: asyncio.Future[int] = loop.create_future()
-    failure: list[str] = []
-
-    def close() -> None:
-        app = session.app
-        if app.is_running and app.future is not None and not app.future.done():
-            app.exit(exception=Closed())
-
-    async def poll() -> None:
-        code = 0
-        try:
-            while await asyncio.to_thread(goat.step):
-                session.app.invalidate()
-                await asyncio.sleep(interval)
-        except ChatError as err:
-            failure.append(str(err))
-            code = 1
-        done.set_result(code)
-        close()
-
-    def pre_run() -> None:
-        if done.done():
-            close()
-
-    poller = asyncio.create_task(poll())
-    draft = ""
-    while not done.done():
-        try:
-            text = await session.prompt_async(lambda: goat.line() + "\n" + PROMPT,
-                                              default=draft, pre_run=pre_run)
-        except Closed:
-            break
-        except (KeyboardInterrupt, EOFError):
-            # Ctrl-C and Ctrl-D only clear the line for now.
-            draft = ""
-            continue
-        draft = ""
-        if text.strip() and not await asyncio.to_thread(goat.submit, text):
-            draft = text
-    await poller
-    for message in failure:
-        write(f"eca-herdr-goatbetween: {message}\n")
-    return done.result()
+    return await Tab(chats, chat, cwd, out, interval).run()

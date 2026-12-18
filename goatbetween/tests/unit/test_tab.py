@@ -1,7 +1,6 @@
 """Layer 1: the tab's editor, fed keys through a pipe, on the fake emacsclient."""
 
 import asyncio
-import base64
 import io
 import threading
 from collections.abc import Callable
@@ -14,26 +13,18 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.support import FakeEmacsclient, wait_for
+from tests.support import FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
 
 def chat(fake: FakeEmacsclient, live: bool) -> None:
+    """Make the fake Emacs answer for an idle chat Fix, live or gone."""
     fake.reset()
     fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix"})
     fake.answer_json("goatbetween-submit", {"queued": False})
     fake.answer_json("goatbetween-status",
                      {"live": live, "title": "Fix", "status": "idle", "turns": 0})
-
-
-def submitted(fake: FakeEmacsclient) -> list[str]:
-    """Return the texts the tab submitted so far, decoded."""
-    texts = []
-    for call in fake.calls():
-        if "goatbetween-submit" in call[-1]:
-            texts.append(base64.b64decode(call[-1].split('"')[3]).decode())
-    return texts
 
 
 def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None]) -> tuple[int, str]:
@@ -56,38 +47,34 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None]) -> tuple[
     return code, out.getvalue()
 
 
+def typist(fake: FakeEmacsclient, *keys: str) -> Callable[[PipeInput], None]:
+    """Return a driver that types `keys` once the tab polls, then ends the chat
+    once something was submitted."""
+    def drive(pipe: PipeInput) -> None:
+        wait_until(fake.polled)
+        for key in keys:
+            pipe.send_text(key)
+        wait_until(lambda: bool(fake.submitted()))
+        chat(fake, False)
+    return drive
+
+
 def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacsclient) -> None:
     chat(fake_emacsclient, True)
     text = '<hc from="t3 lead">line one\nline «two»</hc>'
-
-    def drive(pipe: PipeInput) -> None:
-        wait_for(lambda: True if any("status" in c[-1] for c in fake_emacsclient.calls())
-                 else None)
-        pipe.send_text(PASTE_START + text + PASTE_END)
-        pipe.send_text("\r")
-        wait_for(lambda: submitted(fake_emacsclient) or None)
-        chat(fake_emacsclient, False)
-
-    code, out = run_tab(fake_emacsclient, drive)
+    code, out = run_tab(fake_emacsclient,
+                        typist(fake_emacsclient, PASTE_START + text + PASTE_END, "\r"))
     assert code == 0
-    assert submitted(fake_emacsclient) == [text]
+    assert fake_emacsclient.submitted() == [text]
     assert "state=working" in out
 
 
 def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclient) -> None:
     chat(fake_emacsclient, True)
-
-    def drive(pipe: PipeInput) -> None:
-        wait_for(lambda: True if any("status" in c[-1] for c in fake_emacsclient.calls())
-                 else None)
-        pipe.send_text("hellp\x7fo\r")
-        pipe.send_text("   \r")  # A blank line is not sent.
-        wait_for(lambda: submitted(fake_emacsclient) or None)
-        chat(fake_emacsclient, False)
-
-    code, _ = run_tab(fake_emacsclient, drive)
+    # A blank line is not sent.
+    code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "   \r", "hellp\x7fo\r"))
     assert code == 0
-    assert submitted(fake_emacsclient) == ["hello"]
+    assert fake_emacsclient.submitted() == ["hello"]
 
 
 def test_a_refused_attach_exits_1_and_says_why(fake_emacsclient: FakeEmacsclient) -> None:

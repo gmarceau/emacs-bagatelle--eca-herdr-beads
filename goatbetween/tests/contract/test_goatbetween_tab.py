@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from tests.support import FakeEmacsclient, HcCore, Terminal, wait_for
+from tests.support import FakeEmacsclient, HcCore, Terminal, wait_for, wait_until
 
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 
@@ -66,5 +66,4 @@ def test_the_tab_ends_when_the_chat_dies(
     start(hc_core, fake_emacsclient)
     wait_for(lambda: terminal(hc_core, "idle"), timeout=10)
     set_chat(fake_emacsclient, False)
-    wait_for(lambda: None if any(t.name == "goat" for t in hc_core.ls()) else True,
-             timeout=10)
+    wait_until(lambda: all(t.name != "goat" for t in hc_core.ls()), timeout=10)

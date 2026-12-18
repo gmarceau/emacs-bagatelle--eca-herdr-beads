@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.support import HcCore, Terminal, wait_for
+from tests.support import HcCore, Terminal, wait_for, wait_until
 
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 
@@ -44,8 +44,7 @@ def test_the_tab_follows_the_chat_until_its_buffer_dies(
     assert hc_core.get(address)["status"]["kind"] == "question"
 
     emacs_daemon.eval(f'(fake-eca-kill "{chat_id}")')
-    wait_for(lambda: None if any(t.name == "goat" for t in hc_core.ls()) else True,
-             timeout=10)
+    wait_until(lambda: all(t.name != "goat" for t in hc_core.ls()), timeout=10)
 
 
 def test_a_chat_named_by_id_or_created_when_missing(

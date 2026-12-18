@@ -7,6 +7,7 @@ which should not be imported by hand.
 import base64
 import json
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -64,6 +65,15 @@ class FakeEmacsclient:
     def reset(self) -> None:
         """Forget every answer given so far."""
         self.answers_file.write_text("[]")
+
+    def submitted(self) -> list[str]:
+        """Return the texts goatbetween-submit got so far, decoded."""
+        return [base64.b64decode(call[-1].split('"')[3]).decode("utf-8")
+                for call in self.calls() if "goatbetween-submit" in call[-1]]
+
+    def polled(self) -> bool:
+        """Return whether goatbetween-status was called yet."""
+        return any("goatbetween-status" in call[-1] for call in self.calls())
 
     def calls(self) -> list[list[str]]:
         """Return the arguments of each call so far."""
@@ -135,3 +145,35 @@ def wait_for[T](probe: Callable[[], T | None], timeout: float = 5.0) -> T:
         if time.monotonic() > deadline:
             raise TimeoutError(f"gave up after {timeout} s")
         time.sleep(0.1)
+
+
+def wait_until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
+    """Call CONDITION until it is true, for at most TIMEOUT seconds."""
+    wait_for(lambda: True if condition() else None, timeout)
+
+
+class Background[T]:
+    """A call running on its own thread, such as an `hc send --wait`."""
+
+    def __init__(self, call: Callable[[], T]) -> None:
+        self.value: T | None = None
+        self.began = time.monotonic()
+        self.took = 0.0
+        self.thread = threading.Thread(target=self.run, args=(call,))
+        self.thread.start()
+
+    def run(self, call: Callable[[], T]) -> None:
+        """Make the call; keep its value and how long it took."""
+        self.value = call()
+        self.took = time.monotonic() - self.began
+
+    def running(self) -> bool:
+        """Return whether the call has not returned yet."""
+        return self.thread.is_alive()
+
+    def result(self, timeout: float = 15) -> T:
+        """Wait for the call, at most TIMEOUT seconds, and return its value."""
+        self.thread.join(timeout)
+        if self.value is None:
+            raise TimeoutError(f"the call did not return within {timeout} s")
+        return self.value

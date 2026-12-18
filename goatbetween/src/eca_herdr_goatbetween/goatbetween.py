@@ -95,32 +95,45 @@ class Goatbetween:
             self.emit(view.osc())
             self.shown = view
 
-    def step(self) -> bool:
-        """Poll once and report; return False once the chat is gone.
+    def poll(self) -> ChatState:
+        """Return the chat's state, attaching to it on the first call.
+
+        Raise `EmacsError` when Emacs cannot be reached and `ChatError`
+        when it refuses to attach.
+        """
+        if self.attached is None:
+            self.attached = self.chats.attach(self.chat, self.cwd)
+            self.title = self.attached.title
+        return self.chats.state(self.attached.chat_id)
+
+    def report(self, chat: ChatState) -> None:
+        """Report the state of the live `chat`.
 
         A turn that ended while the chat kept working (ECA sent a queued
         prompt) is reported as a short idle, so the core sees a new turn.
+        """
+        self.title = chat.title
+        view = View.of(chat)
+        if self.turns is not None and chat.turns > self.turns and view.state != "idle":
+            self.show(View(chat.title, "idle"))
+        self.turns = chat.turns
+        self.show(view)
+
+    def step(self) -> bool:
+        """Poll once and report; return False once the chat is gone.
+
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for.
         """
         with self.lock:
             try:
-                if self.attached is None:
-                    self.attached = self.chats.attach(self.chat, self.cwd)
-                    self.title = self.attached.title
-                chat = self.chats.state(self.attached.chat_id)
+                chat = self.poll()
             except EmacsError:
                 self.show(View(self.title, "error"))
                 return True
-            if not chat.live:
-                return False
-            self.title = chat.title
-            view = View.of(chat)
-            if self.turns is not None and chat.turns > self.turns and view.state != "idle":
-                self.show(View(chat.title, "idle"))
-            self.turns = chat.turns
-            self.show(view)
-            return True
+            if chat.live:
+                self.report(chat)
+            return chat.live
 
     def submit(self, text: str) -> bool:
         """Send `text`, unchanged, to the chat; return whether it went.
