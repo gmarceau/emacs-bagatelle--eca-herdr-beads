@@ -19,48 +19,41 @@ from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
-# What eca-chat-status says -> the state herdr-core gets, and the kind of
-# wait for a blocked chat.  A chat that is stopping still works.
-STATES: dict[str, tuple[State, Kind | None]] = {
-    "idle": ("idle", None),
-    "running": ("working", None),
-    "stopping": ("working", None),
-    "waiting-approval": ("blocked", "permission"),
-    "waiting-answer": ("blocked", "question"),
-}
-
-# How the status line words a state.
-WORDS: dict[tuple[State, Kind | None], str] = {
-    ("idle", None): "idle",
-    ("working", None): "working",
-    ("blocked", "permission"): "blocked: waiting for a tool approval",
-    ("blocked", "question"): "blocked: waiting for an answer",
+# What eca-chat-status says -> the state herdr-core gets, the kind of
+# wait for a blocked chat, and how the status line words it.  A chat
+# that is stopping still works; an unknown status counts as idle.
+STATES: dict[str, tuple[State, Kind | None, str]] = {
+    "idle": ("idle", None, "idle"),
+    "running": ("working", None, "working"),
+    "stopping": ("working", None, "working"),
+    "waiting-approval": ("blocked", "permission", "blocked: waiting for a tool approval"),
+    "waiting-answer": ("blocked", "question", "blocked: waiting for an answer"),
 }
 
 
 @dataclass(frozen=True)
 class View:
     """What the tab shows: the chat's title, its state, the kind of wait,
-    and in the error state, what went wrong."""
+    and the words the status line gives the state."""
 
     title: str
     state: State
-    kind: Kind | None = None
-    reason: str = ""
+    kind: Kind | None
+    words: str
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
-        """Return the view of `chat`; an unknown status counts as idle."""
-        state, kind = STATES.get(chat.status, ("idle", None))
-        return cls(chat.title, state, kind)
+        """Return the view of `chat`."""
+        return cls(chat.title, *STATES.get(chat.status, STATES["idle"]))
+
+    @classmethod
+    def error(cls, title: str, reason: str) -> "View":
+        """Return the view of chat `title` when polling it failed for `reason`."""
+        return cls(title, "error", None, f"Emacs error, retrying: {reason}")
 
     def line(self) -> str:
         """Return the status line."""
-        if self.state == "error":
-            words = f"Emacs error, retrying: {self.reason}"
-        else:
-            words = WORDS.get((self.state, self.kind), self.state)
-        return f'ECA chat "{self.title}" · {words} · {HINT}'
+        return f'ECA chat "{self.title}" · {self.words} · {HINT}'
 
     def osc(self) -> str:
         """Return the OSC 7501 report of this view."""
@@ -115,7 +108,7 @@ class Goatbetween:
         except (EmacsError, ChatError) as err:
             if isinstance(err, ChatError) and self.chat_id is None:
                 raise
-            self.show(View(self.title, "error", reason=" ".join(str(err).split())))
+            self.show(View.error(self.title, " ".join(str(err).split())))
             return True
         if chat is None:
             return False
