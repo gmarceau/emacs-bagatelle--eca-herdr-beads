@@ -2,8 +2,10 @@
 
 The daemon is $EMACS (default emacs) with -Q, its own HOME and
 user-emacs-directory, and a server socket under /private/tmp, so the
-Emacs you use every day is never touched.  It loads bagatelle--eca-herdr-beads-eca-herdr.el from this
-repo.  It is killed and its files deleted at the end.
+Emacs you use every day is never touched.  It loads
+bagatelle--eca-herdr-beads-eca-herdr.el from this repo.  It is stopped
+(killed if it does not stop) and its files deleted at the end, also
+when it fails to start.
 """
 
 import os
@@ -35,23 +37,29 @@ def emacs_daemon() -> Iterator[Emacs]:
     # under 104 bytes.
     root = Path(tempfile.mkdtemp(prefix="emgb.", dir="/private/tmp"))
     socket = str(root / "server")
-    (root / "home").mkdir()
-    daemon = subprocess.Popen(
-        [os.environ.get("EMACS", "emacs"), "-Q", f"--fg-daemon={socket}",
-         "--eval", f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
-         "-L", str(REPO), "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
-        env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", "")},
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    emacs = Emacs(socket=socket)
+    daemon: subprocess.Popen[bytes] | None = None
     try:
+        (root / "home").mkdir()
+        daemon = subprocess.Popen(
+            [os.environ.get("EMACS", "emacs"), "-Q", f"--fg-daemon={socket}",
+             "--eval",
+             f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
+             "-L", str(REPO), "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
+            env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", "")},
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
         deadline = time.monotonic() + 10
         while not Path(socket).exists():
             if daemon.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("the Emacs daemon did not start")
             time.sleep(0.1)
-        yield emacs
+        yield Emacs(socket=socket)
     finally:
-        daemon.terminate()
-        daemon.wait(timeout=10)
+        if daemon is not None:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait()
         shutil.rmtree(root, ignore_errors=True)
