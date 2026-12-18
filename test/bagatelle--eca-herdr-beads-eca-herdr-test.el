@@ -121,9 +121,15 @@ buffer-local variables the fake buffers get.  The new chats that
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
-    (should (equal (gm/bagatelle-eca-herdr-test-decode
-                    (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
-                   '((chat_id . "new-id"))))
+    (let ((refreshed nil))
+      (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
+                 (lambda (&optional session) (push (list 'tab-line session) refreshed)))
+                ((symbol-function 'eca-chat--notify-status-changed)
+                 (lambda (session) (push (list 'status session) refreshed))))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
+                       '((chat_id . "new-id")))))
+      (should (equal (reverse refreshed) '((tab-line session) (status session)))))
     (should (= (length created) 1))
     (should (equal (alist-get 'title (gm/bagatelle-eca-herdr-test-decode
                                       (gm/bagatelle-eca-herdr-goatbetween-status "new-id")))

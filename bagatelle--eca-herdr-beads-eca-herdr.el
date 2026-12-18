@@ -91,6 +91,8 @@ When nil, spawned chats open without one."
 (declare-function eca-chat--needs-attention-p "eca-chat" (buffer))
 (declare-function eca-chat-buffers "eca-chat" (session))
 (declare-function eca-chat-status "eca-chat" (buffer))
+(declare-function eca-chat--invalidate-tab-line-cache "eca-chat" (&optional session))
+(declare-function eca-chat--notify-status-changed "eca-chat" (session))
 (defvar eca-chat--custom-title)
 
 (defun gm/bagatelle-eca-herdr--require-eca ()
@@ -389,10 +391,16 @@ An error becomes the object {\"error\": MESSAGE}."
   "Create a chat titled TITLE and return its buffer.
 It goes in the ECA session whose workspace holds CWD, else in any
 running session."
-  (with-current-buffer (gm/bagatelle-eca-herdr--open-chat
-                        (gm/bagatelle-eca-herdr--session-for cwd))
-    (setq-local eca-chat--custom-title title)
-    (current-buffer)))
+  (let ((session (gm/bagatelle-eca-herdr--session-for cwd)))
+    (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
+      (setq-local eca-chat--custom-title title)
+      ;; As `eca-chat-rename' does, so that ECA's tab line and
+      ;; eca-workspaces show the title.  Both are private to ECA.
+      (when (fboundp 'eca-chat--invalidate-tab-line-cache)
+        (eca-chat--invalidate-tab-line-cache session))
+      (when (fboundp 'eca-chat--notify-status-changed)
+        (eca-chat--notify-status-changed session))
+      (current-buffer))))
 
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
