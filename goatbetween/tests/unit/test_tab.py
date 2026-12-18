@@ -18,15 +18,6 @@ from tests.support import FakeEmacsclient, wait_until
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
 
-def chat(fake: FakeEmacsclient, live: bool) -> None:
-    """Make the fake Emacs answer for an idle chat Fix, live or gone."""
-    fake.reset()
-    fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix"})
-    fake.answer_json("goatbetween-submit", {"queued": False})
-    fake.answer_json("goatbetween-status",
-                     {"live": live, "title": "Fix", "status": "idle", "turns": 0})
-
-
 def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None]) -> tuple[int, str]:
     """Run the tab on piped keys; `drive` types on another thread.
 
@@ -55,12 +46,12 @@ def typist(fake: FakeEmacsclient, *keys: str) -> Callable[[PipeInput], None]:
         for key in keys:
             pipe.send_text(key)
         wait_until(lambda: bool(fake.submitted()))
-        chat(fake, False)
+        fake.answer_chat(None)
     return drive
 
 
 def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacsclient) -> None:
-    chat(fake_emacsclient, True)
+    fake_emacsclient.answer_chat("Fix", "idle")
     text = '<hc from="t3 lead">line one\nline «two»</hc>'
     code, out = run_tab(fake_emacsclient,
                         typist(fake_emacsclient, PASTE_START + text + PASTE_END, "\r"))
@@ -70,7 +61,7 @@ def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacscl
 
 
 def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclient) -> None:
-    chat(fake_emacsclient, True)
+    fake_emacsclient.answer_chat("Fix", "idle")
     # A blank line is not sent.
     code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "   \r", "hellp\x7fo\r"))
     assert code == 0

@@ -93,7 +93,7 @@ buffer-local variables the fake buffers get.  The new chats that
                    ((symbol-function 'gm/bagatelle-eca-herdr--chat-buffers)
                     (lambda () (seq-filter #'buffer-live-p (append buffers created))))
                    ((symbol-function 'gm/bagatelle-eca-herdr--session-for)
-                    (lambda (cwd) (and (equal cwd "/w") 'session)))
+                    (lambda (_cwd) 'session))
                    ((symbol-function 'eca-chat-title) (lambda () eca-chat--custom-title))
                    ((symbol-function 'eca-chat-status)
                     (lambda (buffer)
@@ -114,28 +114,46 @@ buffer-local variables the fake buffers get.  The new chats that
                                             ("c2" "Other" running))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-attach "Fix the tests" "/w"))
-                   '((chat_id . "c1") (title . "Fix the tests"))))
+                   '((chat_id . "c1"))))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-attach "c2" "/w"))
-                   '((chat_id . "c2") (title . "Other"))))
+                   '((chat_id . "c2"))))
     (should-not created)))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
-    (should (equal (gm/bagatelle-eca-herdr-test-decode
-                    (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
-                   '((chat_id . "new-id") (title . "Brand «new»"))))
-    (should (= (length created) 1))))
+    (let ((refreshed nil))
+      (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
+                 (lambda (&optional session) (push (list 'tab-line session) refreshed)))
+                ((symbol-function 'eca-chat--notify-status-changed)
+                 (lambda (session) (push (list 'status session) refreshed))))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
+                       '((chat_id . "new-id")))))
+      (should (equal (reverse refreshed) '((tab-line session) (status session)))))
+    (should (= (length created) 1))
+    (should (equal (alist-get 'title (gm/bagatelle-eca-herdr-test-decode
+                                      (gm/bagatelle-eca-herdr-goatbetween-status "new-id")))
+                   "Brand «new»"))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
                                       (gm/bagatelle-eca-herdr-goatbetween-attach "Same" "/w")))
-                   "2 chats are titled \"Same\": c1, c2; name one by its id"))
-    (should (string-prefix-p
-             "No running ECA session covering"
-             (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
-                                (gm/bagatelle-eca-herdr-goatbetween-attach "New" "/elsewhere")))))))
+                   "2 chats are titled \"Same\": c1, c2; name one by its id"))))
+
+(defvar eca--sessions)
+
+(ert-deftest gm/bagatelle-eca-herdr--session-for/holder-else-any-else-error ()
+  ;; A fake session is the list of its workspace folders.
+  (cl-letf (((symbol-function 'eca-vals) #'identity)
+            ((symbol-function 'eca--session-workspace-folders) #'identity))
+    (let ((eca--sessions '(("/a") ("/w"))))
+      (should (equal (gm/bagatelle-eca-herdr--session-for "/w/sub") '("/w")))
+      (should (equal (gm/bagatelle-eca-herdr--session-for "/elsewhere") '("/a"))))
+    (let ((eca--sessions nil))
+      (should (equal (cadr (should-error (gm/bagatelle-eca-herdr--session-for "/w")))
+                     "No running ECA session")))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/live-and-gone ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))

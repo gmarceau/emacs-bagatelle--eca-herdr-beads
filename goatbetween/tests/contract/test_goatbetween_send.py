@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 from eca_herdr_goatbetween.osc import report
-from tests.contract.test_goatbetween_tab import start, terminal
+from tests.contract.test_goatbetween_tab import start
 from tests.support import Background, FakeEmacsclient, HcCore, b64_json, wait_for, wait_until
 
 # A program that reports its status, so the core tags its sends.
@@ -33,7 +33,7 @@ def chat_answers(status: str, turns: int) -> list[dict[str, Any]]:
     if status == "idle":
         submit["then"] = chat_answers("running", turns)
     return [
-        answer("goatbetween-attach", {"chat_id": "c1", "title": "Fix the tests"}),
+        answer("goatbetween-attach", {"chat_id": "c1"}),
         submit,
         answer("goatbetween-status",
                {"live": True, "title": "Fix the tests", "status": status, "turns": turns}),
@@ -49,7 +49,8 @@ def open_tab(hc_core: HcCore, fake: FakeEmacsclient, status: str) -> str:
     """Start the goatbetween on a chat with `status`; return its address once it reports."""
     set_chat(fake, status)
     address = start(hc_core, fake)
-    wait_for(lambda: terminal(hc_core, "idle" if status == "idle" else "working"), timeout=10)
+    wait_for(lambda: hc_core.find("goat", "idle" if status == "idle" else "working"),
+             timeout=10)
     return address
 
 
@@ -119,7 +120,7 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     # and the tab works on.
     set_chat(fake_emacsclient, "running", turns=1)
     wait_until(lambda: turns_ended(hc_core, address) == ended + 1, timeout=10)
-    assert terminal(hc_core, "working")
+    assert hc_core.find("goat", "working")
     # hc tied the send to the turn that was running, so its wait returned
     # when that turn ended, not the queued prompt's.  (Pinned: if hc starts
     # tying a send to the next turn, this fails and the README should change.)

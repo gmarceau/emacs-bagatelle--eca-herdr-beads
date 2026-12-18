@@ -5,7 +5,7 @@ import json
 import time
 
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.live.test_goatbetween_tab import start, tab
+from tests.live.test_goatbetween_tab import start
 from tests.support import Background, HcCore, wait_for, wait_until
 
 
@@ -14,7 +14,7 @@ def open_chat(hc_core: HcCore, emacs: Emacs, title: str) -> tuple[str, str]:
     emacs.eval('(fake-eca-add-session "/w")')
     chat_id = str(json.loads(emacs.eval(f'(fake-eca-add-chat "{title}")')))
     address = start(hc_core, emacs, title)
-    wait_for(lambda: tab(hc_core, "idle"), timeout=15)
+    wait_for(lambda: hc_core.find("goat", "idle"), timeout=15)
     return chat_id, address
 
 
@@ -49,7 +49,7 @@ def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
     send = Background(lambda: hc_core.send("--wait", address, text))
     wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
     assert prompts(emacs_daemon, chat_id) == [text]
-    assert tab(hc_core, "working")
+    assert hc_core.find("goat", "working")
     time.sleep(1)
     assert send.running()
 
@@ -63,7 +63,7 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
 ) -> None:
     chat_id, address = open_chat(hc_core, emacs_daemon, "Busy")
     hc_core.send(address, "first")
-    wait_for(lambda: tab(hc_core, "working"), timeout=10)
+    wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     ended = turns_ended(hc_core, address)
 
     # hc types the second send even though the tab works; ECA queues it.
@@ -75,8 +75,8 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
     finish_turn(emacs_daemon, chat_id)
     wait_until(lambda: turns_ended(hc_core, address) == ended + 1, timeout=10)
     assert prompts(emacs_daemon, chat_id) == ["first", "second"]
-    assert tab(hc_core, "working")
+    assert hc_core.find("goat", "working")
 
     finish_turn(emacs_daemon, chat_id)
-    wait_for(lambda: tab(hc_core, "idle"), timeout=10)
+    wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)
     assert turns_ended(hc_core, address) == ended + 2

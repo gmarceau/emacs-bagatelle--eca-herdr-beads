@@ -7,18 +7,21 @@ which should not be imported by hand.
 import base64
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from plumbum import ProcessExecutionError, local
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
+# The console script, installed next to the Python that runs the tests.
+GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 
 
 def env_flag(name: str) -> bool:
@@ -61,6 +64,21 @@ class FakeEmacsclient:
     def set_answers(self, answers: list[dict[str, Any]]) -> None:
         """Replace all answers with `answers`, in the answers file's format."""
         self.answers_file.write_text(json.dumps(answers))
+
+    def answer_chat(self, title: str | None, status: str = "idle", turns: int = 0) -> None:
+        """Answer, from now on, as Emacs with the one chat c1.
+
+        Its title is `title`, its ECA status `status`, and it finished
+        `turns` turns; a `title` of None means its buffer is gone.  A
+        submit is queued unless the chat is idle.
+        """
+        self.reset()
+        self.answer_json("goatbetween-attach", {"chat_id": "c1"})
+        self.answer_json("goatbetween-submit", {"queued": status != "idle"})
+        self.answer_json("goatbetween-status",
+                         {"live": False} if title is None
+                         else {"live": True, "title": title, "status": status,
+                               "turns": turns})
 
     def reset(self) -> None:
         """Forget every answer given so far."""
@@ -128,6 +146,15 @@ class HcCore:
                 if "still starting" not in str(err.stderr) or time.monotonic() > deadline:
                     raise
                 time.sleep(0.2)
+
+    def find(self, name: str, status: str, agent: str = "eca") -> Terminal | None:
+        """Return the terminal `name` if hc ls lists it as `agent` with `status`."""
+        return next((t for t in self.ls()
+                     if t.name == name and t.agent == agent and t.status == status), None)
+
+    def gone(self, name: str) -> Literal[True] | None:
+        """Return True once hc ls no longer lists the terminal `name`, else None."""
+        return None if any(t.name == name for t in self.ls()) else True
 
     def get(self, terminal: str) -> dict[str, Any]:
         """Return `hc get --json` of `terminal`."""

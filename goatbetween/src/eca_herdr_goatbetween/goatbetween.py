@@ -13,50 +13,47 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from eca_herdr_goatbetween.chat import Attached, ChatError, Chats, ChatState
+from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError
 from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
-# What eca-chat-status says -> the state herdr-core gets, and the kind of
-# wait for a blocked chat.  A chat that is stopping still works.
-STATES: dict[str, tuple[State, Kind | None]] = {
-    "idle": ("idle", None),
-    "running": ("working", None),
-    "stopping": ("working", None),
-    "waiting-approval": ("blocked", "permission"),
-    "waiting-answer": ("blocked", "question"),
-}
-
-# How the status line words a state.
-WORDS: dict[tuple[State, Kind | None], str] = {
-    ("idle", None): "idle",
-    ("working", None): "working",
-    ("blocked", "permission"): "blocked: waiting for a tool approval",
-    ("blocked", "question"): "blocked: waiting for an answer",
-    ("error", None): "Emacs unreachable, retrying",
+# What eca-chat-status says -> the state herdr-core gets, the kind of
+# wait for a blocked chat, and how the status line words it.  A chat
+# that is stopping still works; an unknown status counts as idle.
+STATES: dict[str, tuple[State, Kind | None, str]] = {
+    "idle": ("idle", None, "idle"),
+    "running": ("working", None, "working"),
+    "stopping": ("working", None, "working"),
+    "waiting-approval": ("blocked", "permission", "blocked: waiting for a tool approval"),
+    "waiting-answer": ("blocked", "question", "blocked: waiting for an answer"),
 }
 
 
 @dataclass(frozen=True)
 class View:
-    """What the tab shows: the chat's title, its state, and the kind of wait."""
+    """What the tab shows: the chat's title, its state, the kind of wait,
+    and the words the status line gives the state."""
 
     title: str
     state: State
-    kind: Kind | None = None
+    kind: Kind | None
+    words: str
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
-        """Return the view of a live `chat`; an unknown status counts as idle."""
-        state, kind = STATES.get(chat.status, ("idle", None))
-        return cls(chat.title, state, kind)
+        """Return the view of `chat`."""
+        return cls(chat.title, *STATES.get(chat.status, STATES["idle"]))
+
+    @classmethod
+    def error(cls, title: str, reason: str) -> "View":
+        """Return the view of chat `title` when polling it failed for `reason`."""
+        return cls(title, "error", None, f"Emacs error, retrying: {reason}")
 
     def line(self) -> str:
         """Return the status line."""
-        words = WORDS.get((self.state, self.kind), self.state)
-        return f'ECA chat "{self.title}" · {words} · {HINT}'
+        return f'ECA chat "{self.title}" · {self.words} · {HINT}'
 
     def osc(self) -> str:
         """Return the OSC 7501 report of this view."""
@@ -77,7 +74,7 @@ class Goatbetween:
         self.chat = chat
         self.cwd = cwd
         self.emit = emit
-        self.attached: Attached | None = None
+        self.chat_id: str | None = None
         self.shown: View | None = None
         self.title = chat
         self.turns: int | None = None
@@ -95,16 +92,23 @@ class Goatbetween:
             self.emit(view.osc())
             self.shown = view
 
-    def poll(self) -> ChatState:
-        """Return the chat's state, attaching to it on the first call.
+    def show_status(self, status: str) -> None:
+        """Report the chat as having the ECA `status`, such as idle."""
+        self.show(View.of(ChatState(self.title, status)))
+
+    def show_error(self, err: Exception) -> None:
+        """Report that talking to Emacs failed with `err`."""
+        self.show(View.error(self.title, " ".join(str(err).split())))
+
+    def poll(self) -> ChatState | None:
+        """Return the chat's state, attaching to it on the first call; None once it is gone.
 
         Raise `EmacsError` when Emacs cannot be reached and `ChatError`
-        when it refuses to attach.
+        when it answers with an error.
         """
-        if self.attached is None:
-            self.attached = self.chats.attach(self.chat, self.cwd)
-            self.title = self.attached.title
-        return self.chats.state(self.attached.chat_id)
+        if self.chat_id is None:
+            self.chat_id = self.chats.attach(self.chat, self.cwd)
+        return self.chats.state(self.chat_id)
 
     def report(self, chat: ChatState) -> None:
         """Report the state of the live `chat`.
@@ -115,42 +119,45 @@ class Goatbetween:
         self.title = chat.title
         view = View.of(chat)
         if self.turns is not None and chat.turns > self.turns and view.state != "idle":
-            self.show(View(chat.title, "idle"))
+            self.show_status("idle")
         self.turns = chat.turns
         self.show(view)
 
     def step(self) -> bool:
         """Poll once and report; return False once the chat is gone.
 
+        When Emacs cannot be reached, or answers a poll with an error,
+        show the error state and return True: the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for.
         """
         with self.lock:
             try:
                 chat = self.poll()
-            except EmacsError:
-                self.show(View(self.title, "error"))
+            except (EmacsError, ChatError) as err:
+                if isinstance(err, ChatError) and self.chat_id is None:
+                    raise
+                self.show_error(err)
                 return True
-            if chat.live:
+            if chat is not None:
                 self.report(chat)
-            return chat.live
+            return chat is not None
 
     def submit(self, text: str) -> bool:
         """Send `text`, unchanged, to the chat; return whether it went.
 
         An idle chat is reported working at once, so the core ties the
-        turn to the send even before the next poll.
+        turn to the send even before the next poll.  When Emacs fails,
+        the error shows until the next poll.
         """
         with self.lock:
-            if self.attached is None:
+            if self.chat_id is None:
                 return False
             try:
-                self.chats.submit(self.attached.chat_id, text)
-            except EmacsError:
-                self.show(View(self.title, "error"))
-                return False
-            except ChatError:
+                self.chats.submit(self.chat_id, text)
+            except (EmacsError, ChatError) as err:
+                self.show_error(err)
                 return False
             if self.shown is None or self.shown.state in ("idle", "error"):
-                self.show(View(self.title, "working"))
+                self.show_status("running")
             return True
