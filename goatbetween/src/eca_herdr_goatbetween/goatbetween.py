@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TextIO
 
-from eca_herdr_goatbetween.chat import Attached, ChatError, Chats, ChatState
+from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError
 from eca_herdr_goatbetween.osc import Kind, State, report
 
@@ -85,7 +85,7 @@ class Goatbetween:
         self.out = out
         self.interval = interval
         self.sleep = sleep
-        self.attached: Attached | None = None
+        self.chat_id: str | None = None
         self.shown: View | None = None
         self.title = chat
 
@@ -103,10 +103,9 @@ class Goatbetween:
         chats have the title asked for.
         """
         try:
-            if self.attached is None:
-                self.attached = self.chats.attach(self.chat, self.cwd)
-                self.title = self.attached.title
-            chat = self.chats.state(self.attached.chat_id)
+            if self.chat_id is None:
+                self.chat_id = self.chats.attach(self.chat, self.cwd)
+            chat = self.chats.state(self.chat_id)
         except EmacsError:
             self.show(View(self.title, "error"))
             return True

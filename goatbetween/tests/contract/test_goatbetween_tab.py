@@ -12,7 +12,7 @@ GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 def set_chat(fake: FakeEmacsclient, live: bool, status: str = "idle") -> None:
     """Make the fake Emacs answer that the chat Fix the tests has `status`."""
     fake.reset()
-    fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix the tests"})
+    fake.answer_json("goatbetween-attach", {"chat_id": "c1"})
     fake.answer_json("goatbetween-status",
                      {"live": live, "title": "Fix the tests", "status": status})
 

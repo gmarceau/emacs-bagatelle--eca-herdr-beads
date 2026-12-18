@@ -416,13 +416,13 @@ title CHAT."
 (defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
   "Find the chat whose id or title is CHAT, or create it; return its id.
 A new chat goes in the ECA session whose workspace holds CWD and gets
-CHAT as its title.  Return base64 JSON: {\"chat_id\", \"title\"}, or
+CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
 {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
-    (let ((buffer (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)))
-      (list :chat_id (buffer-local-value 'eca-chat--id buffer)
-            :title (gm/bagatelle-eca-herdr--chat-title buffer)))))
+    (list :chat_id (buffer-local-value
+                    'eca-chat--id
+                    (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)))))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)

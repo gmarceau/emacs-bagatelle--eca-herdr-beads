@@ -20,14 +20,6 @@ class ChatError(Exception):
 
 
 @dataclass(frozen=True)
-class Attached:
-    """The chat a goatbetween found or created: its ECA id and its title."""
-
-    chat_id: str
-    title: str
-
-
-@dataclass(frozen=True)
 class ChatState:
     """What the goatbetween polls of a live chat: its title and status.
 
@@ -69,10 +61,9 @@ class Chats:
         expr = f"({PREFIX}{name} {' '.join(elisp_string(a) for a in args)})"
         return decode(self.emacs.eval(expr))
 
-    def attach(self, chat: str, cwd: str) -> Attached:
-        """Find the chat whose id or title is `chat`, or create it in `cwd`'s session."""
-        obj = self.call("attach", chat, cwd)
-        return Attached(chat_id=str(obj["chat_id"]), title=str(obj["title"]))
+    def attach(self, chat: str, cwd: str) -> str:
+        """Find the chat whose id or title is `chat`, or create it; return its id."""
+        return str(self.call("attach", chat, cwd)["chat_id"])
 
     def state(self, chat_id: str) -> ChatState | None:
         """Return the state of the chat whose id is `chat_id`, or None once it is gone."""

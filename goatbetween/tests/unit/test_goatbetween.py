@@ -50,7 +50,7 @@ def make(fake: FakeEmacsclient) -> tuple[Goatbetween, io.StringIO]:
 
 def status(fake: FakeEmacsclient, live: bool, status: str = "idle", title: str = "Fix") -> None:
     fake.reset()
-    fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix"})
+    fake.answer_json("goatbetween-attach", {"chat_id": "c1"})
     fake.answer_json("goatbetween-status", {"live": live, "title": title, "status": status})
 
 
