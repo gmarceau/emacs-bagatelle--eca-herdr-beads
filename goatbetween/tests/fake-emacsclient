@@ -4,7 +4,7 @@
 Each call appends its arguments, as one JSON list, to the file named by
 $FAKE_EMACSCLIENT_LOG.  The answer comes from the JSON file named by
 $FAKE_EMACSCLIENT_ANSWERS: a list of {"match": TEXT, "stdout": TEXT,
-"exit": N}; the first whose "match" is in the -e expression wins (an
+"stderr": TEXT, "exit": N}; the first whose "match" is in the -e expression wins (an
 empty match matches all).  With no match it prints "nil" and exits 0,
 as emacsclient does for an expression that returns nil.
 """
@@ -21,9 +21,13 @@ if log:
 
 expr = args[args.index("-e") + 1] if "-e" in args[:-1] else ""
 answers_file = os.environ.get("FAKE_EMACSCLIENT_ANSWERS")
-answers = json.load(open(answers_file)) if answers_file else []
+answers = []
+if answers_file:
+    with open(answers_file) as f:
+        answers = json.load(f)
 for answer in answers:
     if answer.get("match", "") in expr:
         sys.stdout.write(answer.get("stdout", "nil") + "\n")
+        sys.stderr.write(answer.get("stderr", ""))
         sys.exit(answer.get("exit", 0))
 print("nil")
