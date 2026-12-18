@@ -11,3 +11,9 @@ def test_report_encodes_msg_as_base64() -> None:
 
 def test_report_without_msg() -> None:
     assert report("working") == "\x1b]7501;state=working:app=eca\x07"
+
+
+def test_report_with_kind() -> None:
+    assert report("blocked", kind="permission") == (
+        "\x1b]7501;state=blocked:app=eca:kind=permission\x07"
+    )

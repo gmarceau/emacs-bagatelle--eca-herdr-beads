@@ -1,10 +1,9 @@
 """Layer 2: what the goatbetween assumes of hc, pinned on a real core."""
 
 import sys
-from typing import Any
 
 from eca_herdr_goatbetween.osc import report
-from tests.support import HcCore, wait_for
+from tests.support import HcCore, Terminal, wait_for
 
 # A program that reports as ECA, then waits.  hc run does not pass the
 # caller's environment to the new terminal, so it takes its text as argv.
@@ -15,9 +14,8 @@ def test_a_terminal_that_reports_app_eca_is_agent_eca(hc_core: HcCore) -> None:
     hc_core.hc("run", "--bg", "--name", "chat", sys.executable, "-c", REPORTER,
                report("idle", msg="Fix the tests"))
 
-    def chat() -> dict[str, Any] | None:
-        return next((t for t in hc_core.ls()
-                     if t.get("name") == "chat" and t.get("agent") == "eca"), None)
+    def chat() -> Terminal | None:
+        return next((t for t in hc_core.ls() if t.name == "chat" and t.agent == "eca"), None)
 
     terminal = wait_for(chat)
-    assert terminal["status"] == "idle"
+    assert terminal.status == "idle"

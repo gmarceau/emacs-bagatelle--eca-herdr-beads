@@ -1,9 +1,10 @@
-"""Layer 3: a real Emacs daemon, opt-in with ECA_HERDR_LIVE=1.
+"""Layer 3: a real Emacs daemon and a real hc core, opt-in with ECA_HERDR_LIVE=1.
 
 The daemon is $EMACS (default emacs) with -Q, its own HOME and
 user-emacs-directory, and a server socket under /private/tmp, so the
 Emacs you use every day is never touched.  It loads
-bagatelle--eca-herdr-beads-eca-herdr.el from this repo.  It is stopped
+bagatelle--eca-herdr-beads-eca-herdr.el from this repo and, as ECA,
+the fake chat in fake-eca/ (no ECA server, no model).  It is stopped
 (killed if it does not stop) and its files deleted at the end, also
 when it fails to start.
 """
@@ -19,14 +20,18 @@ from pathlib import Path
 import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.support import REPO, env_flag
+from tests.support import HC, REPO, env_flag
+
+FAKE_ECA = Path(__file__).resolve().parent / "fake-eca"
 
 
 @pytest.fixture(autouse=True)
 def skip_unless_live() -> None:
-    """Skip unless ECA_HERDR_LIVE=1 (task test:live)."""
+    """Skip unless ECA_HERDR_LIVE=1 (task test:live) and hc is on PATH."""
     if not env_flag("ECA_HERDR_LIVE"):
         pytest.skip("live tests run only with ECA_HERDR_LIVE=1 (task test:live)")
+    if shutil.which(HC) is None:
+        pytest.skip(f"{HC} is not on PATH")
 
 
 @pytest.fixture
@@ -44,7 +49,8 @@ def emacs_daemon() -> Iterator[Emacs]:
             [os.environ.get("EMACS", "emacs"), "-Q", f"--fg-daemon={socket}",
              "--eval",
              f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
-             "-L", str(REPO), "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
+             "-L", str(REPO), "-L", str(FAKE_ECA), "-l", "eca-chat",
+             "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
             env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", "")},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )

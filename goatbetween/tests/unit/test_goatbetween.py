@@ -1,0 +1,101 @@
+"""Layer 1: status mapping, the status line, and the polling loop."""
+
+import io
+
+import pytest
+
+from eca_herdr_goatbetween.chat import ChatState, Chats
+from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.goatbetween import HINT, Goatbetween, View
+from tests.support import FakeEmacsclient
+
+
+@pytest.mark.parametrize(("status", "state", "kind"), [
+    ("idle", "idle", None),
+    ("running", "working", None),
+    ("stopping", "working", None),
+    ("waiting-approval", "blocked", "permission"),
+    ("waiting-answer", "blocked", "question"),
+    ("something-new", "idle", None),
+])
+def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
+    view = View.of(ChatState(True, "T", status))
+    assert (view.state, view.kind) == (state, kind)
+
+
+def test_status_line() -> None:
+    assert View("Fix the tests", "working").line() == (
+        'ECA chat "Fix the tests" · working · no transcript here: '
+        "instead of hc read, ask it to hc send you its result"
+    )
+
+
+def test_blocked_line_says_what_it_waits_for() -> None:
+    assert "blocked: waiting for a tool approval" in View("T", "blocked", "permission").line()
+
+
+def test_screen_clears_writes_the_line_then_reports() -> None:
+    assert View("Fix the tests", "blocked", "question").screen() == (
+        "\x1b[H\x1b[2J" + View("Fix the tests", "blocked", "question").line()
+        + "\x1b]7501;state=blocked:app=eca:kind=question:msg=Rml4IHRoZSB0ZXN0cw==\x07"
+    )
+
+
+def make(fake: FakeEmacsclient) -> tuple[Goatbetween, io.StringIO]:
+    out = io.StringIO()
+    goat = Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", out,
+                       sleep=lambda _: None)
+    return goat, out
+
+
+def status(fake: FakeEmacsclient, live: bool, status: str = "idle", title: str = "Fix") -> None:
+    fake.reset()
+    fake.answer_json("goatbetween-attach", {"chat_id": "c1", "title": "Fix"})
+    fake.answer_json("goatbetween-status", {"live": live, "title": title, "status": status})
+
+
+def test_redraws_only_on_change_and_stops_when_the_chat_dies(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, out = make(fake_emacsclient)
+    status(fake_emacsclient, True, "idle")
+    assert goat.step()
+    assert goat.step()
+    assert out.getvalue() == View("Fix", "idle").screen()
+    status(fake_emacsclient, True, "running", title="Fix the tests")
+    assert goat.step()
+    assert out.getvalue().endswith(View("Fix the tests", "working").screen())
+    status(fake_emacsclient, False)
+    assert not goat.step()
+    attaches = [c for c in fake_emacsclient.calls() if "goatbetween-attach" in c[-1]]
+    assert len(attaches) == 1
+    assert '"c1"' in fake_emacsclient.calls()[-1][-1]
+
+
+def test_unreachable_emacs_reports_error_and_keeps_trying(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, out = make(fake_emacsclient)
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert goat.step()
+    assert out.getvalue() == View("Fix", "error").screen()
+    assert "Emacs unreachable" in View("Fix", "error").line()
+    status(fake_emacsclient, True, "idle")
+    assert goat.step()
+    assert out.getvalue().endswith(View("Fix", "idle").screen())
+
+
+def test_run_returns_0_when_the_chat_dies(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, _ = make(fake_emacsclient)
+    status(fake_emacsclient, False)
+    assert goat.run() == 0
+
+
+def test_run_returns_1_and_shows_why_when_emacs_refuses(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, out = make(fake_emacsclient)
+    fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
+    assert goat.run() == 1
+    assert "2 chats are titled" in out.getvalue()
+    assert HINT not in out.getvalue()

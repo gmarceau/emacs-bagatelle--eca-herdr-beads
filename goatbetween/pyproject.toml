@@ -6,6 +6,9 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = ["plumbum>=1.9"]
 
+[project.scripts]
+eca-herdr-goatbetween = "eca_herdr_goatbetween.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8", "mypy>=1.13"]
 

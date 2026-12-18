@@ -13,6 +13,7 @@
 
 (require 'ert)
 (require 'json)
+(require 'cl-lib)
 (add-to-list 'load-path
              (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name))))
 (require 'bagatelle--eca-herdr-beads-eca-herdr)
@@ -60,6 +61,90 @@
       (gm/bagatelle-eca-herdr-rm "nobody" out)
       (should (equal (alist-get 'message (alist-get 'error (gm/bagatelle-eca-herdr-test-read-json out)))
                      "No terminal nobody")))))
+
+;;;; Goatbetween entry points
+
+(defun gm/bagatelle-eca-herdr-test-decode (b64)
+  "Return the base64 JSON B64 as an alist with symbol keys."
+  (let ((json-object-type 'alist) (json-array-type 'list))
+    (json-read-from-string
+     (decode-coding-string (base64-decode-string b64) 'utf-8))))
+
+(defvar-local gm/bagatelle-eca-herdr-test--status nil
+  "The status a fake chat buffer has, in the goatbetween tests.")
+
+(defmacro gm/bagatelle-eca-herdr-test-with-chats (specs &rest body)
+  "Run BODY with fake chat buffers, one per (ID TITLE STATUS) in SPECS.
+ECA is stubbed: `eca-chat-title' and `eca-chat-status' read the
+buffer-local variables the fake buffers get.  The new chats that
+`eca-chat--new-chat' would make are pushed to `created' (bound in BODY)."
+  (declare (indent 1) (debug t))
+  `(let* ((buffers (mapcar (lambda (spec)
+                             (with-current-buffer (generate-new-buffer "fake-chat")
+                               (setq-local eca-chat--id (nth 0 spec))
+                               (setq-local eca-chat--custom-title (nth 1 spec))
+                               (setq-local gm/bagatelle-eca-herdr-test--status (nth 2 spec))
+                               (current-buffer)))
+                           ,specs))
+          (created nil))
+     (unwind-protect
+         (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--require-eca) #'ignore)
+                   ((symbol-function 'gm/bagatelle-eca-herdr--chat-buffers)
+                    (lambda () (seq-filter #'buffer-live-p (append buffers created))))
+                   ((symbol-function 'gm/bagatelle-eca-herdr--session-for)
+                    (lambda (cwd) (and (equal cwd "/w") 'session)))
+                   ((symbol-function 'eca-chat-title) (lambda () eca-chat--custom-title))
+                   ((symbol-function 'eca-chat-status)
+                    (lambda (buffer)
+                      (buffer-local-value 'gm/bagatelle-eca-herdr-test--status buffer)))
+                   ((symbol-function 'eca-chat--new-chat)
+                    (lambda (_session)
+                      (with-current-buffer (generate-new-buffer "new-chat")
+                        (setq-local eca-chat--id "new-id")
+                        (setq-local gm/bagatelle-eca-herdr-test--status 'idle)
+                        (push (current-buffer) created))))
+                   ((symbol-function 'eca-chat--get-last-buffer)
+                    (lambda (_session) (car created))))
+           ,@body)
+       (mapc #'kill-buffer (append buffers created)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/by-title-or-id ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle)
+                                            ("c2" "Other" running))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "Fix the tests" "/w"))
+                   '((chat_id . "c1") (title . "Fix the tests"))))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "c2" "/w"))
+                   '((chat_id . "c2") (title . "Other"))))
+    (should-not created)))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
+                   '((chat_id . "new-id") (title . "Brand «new»"))))
+    (should (= (length created) 1))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
+    (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                      (gm/bagatelle-eca-herdr-goatbetween-attach "Same" "/w")))
+                   "2 chats are titled \"Same\": c1, c2; name one by its id"))
+    (should (string-prefix-p
+             "No running ECA session covering"
+             (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                (gm/bagatelle-eca-herdr-goatbetween-attach "New" "/elsewhere")))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/live-and-gone ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-status "c1"))
+                   '((live . t) (title . "Fix the tests") (status . "waiting-approval"))))
+    (kill-buffer (car buffers))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-status "c1"))
+                   '((live . :json-false))))))
 
 (provide 'bagatelle--eca-herdr-beads-eca-herdr-test)
 ;;; bagatelle--eca-herdr-beads-eca-herdr-test.el ends here

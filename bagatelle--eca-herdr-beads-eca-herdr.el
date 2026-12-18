@@ -30,6 +30,11 @@
 ;; (an ECA chat gets a tab in herdr-core, run by the goatbetween
 ;; program, see goatbetween/) replaces both.
 ;;
+;; The goatbetween calls `gm/bagatelle-eca-herdr-goatbetween-attach'
+;; once, to find or create its chat, then
+;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second.
+;; These two return base64 JSON instead of writing a result file.
+;;
 ;; Ownership: this file owns the registry file
 ;; (~/.cache/eca-herdr/registry.json); the shim only reads it.  Every
 ;; entry point writes its JSON result to a file named by its last
@@ -84,6 +89,9 @@ When nil, spawned chats open without one."
 (declare-function eca-chat--older-content-start "eca-chat" ())
 (declare-function eca-chat--read-only-end-point "eca-chat" ())
 (declare-function eca-chat--needs-attention-p "eca-chat" (buffer))
+(declare-function eca-chat-buffers "eca-chat" (session))
+(declare-function eca-chat-status "eca-chat" (buffer))
+(defvar eca-chat--custom-title)
 
 (defun gm/bagatelle-eca-herdr--require-eca ()
   "Load ECA's chat, or signal an error saying it is missing."
@@ -332,6 +340,104 @@ result."
       (error "No terminal %s" name))
     (gm/bagatelle-eca-herdr--update-entry name #'ignore)
     (list :ok t :removed name)))
+
+;;;; Goatbetween entry points (called by the goatbetween program)
+
+;; The goatbetween (goatbetween/ in this repo) is the herdr-core tab of
+;; an ECA chat.  It calls these through emacsclient about once a second.
+;; Each returns its JSON result base64-encoded: emacsclient prints the
+;; string readably, and base64 survives that untouched.
+
+(defun gm/bagatelle-eca-herdr--b64-json (obj)
+  "Return OBJ as JSON, UTF-8 encoded then base64-encoded on one line."
+  (base64-encode-string (encode-coding-string (json-encode obj) 'utf-8) t))
+
+(defmacro gm/bagatelle-eca-herdr--b64-result (&rest body)
+  "Run BODY and return what it returns, or its error, as base64 JSON.
+An error becomes the object {\"error\": MESSAGE}."
+  (declare (indent 0) (debug t))
+  `(gm/bagatelle-eca-herdr--b64-json
+    (condition-case err
+        (progn ,@body)
+      (error (list :error (error-message-string err))))))
+
+(defun gm/bagatelle-eca-herdr--chat-buffers ()
+  "Return the live chat buffers of every ECA session."
+  (mapcan (lambda (session) (copy-sequence (eca-chat-buffers session)))
+          (eca-vals eca--sessions)))
+
+(defun gm/bagatelle-eca-herdr--chat-title (buffer)
+  "Return the title of chat BUFFER, without text properties."
+  (with-current-buffer buffer
+    (substring-no-properties (eca-chat-title))))
+
+(defun gm/bagatelle-eca-herdr--chat-by-id (chat-id)
+  "Return the live chat buffer whose id is CHAT-ID, or nil."
+  (seq-find (lambda (buffer)
+              (equal (buffer-local-value 'eca-chat--id buffer) chat-id))
+            (gm/bagatelle-eca-herdr--chat-buffers)))
+
+(defun gm/bagatelle-eca-herdr--new-chat (title cwd)
+  "Create a chat titled TITLE in the session whose workspace holds CWD.
+Return its buffer."
+  (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
+                     (error "No running ECA session covering %s" cwd))))
+    (let ((display-buffer-overriding-action
+           (unless gm/bagatelle-eca-herdr-display-chats
+             '(display-buffer-no-window (allow-no-window . t)))))
+      (eca-chat--new-chat session))
+    (let ((buffer (eca-chat--get-last-buffer session)))
+      (unless (buffer-live-p buffer)
+        (error "Chat buffer did not open for %s" title))
+      (with-current-buffer buffer
+        (setq-local eca-chat--custom-title title))
+      buffer)))
+
+(defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
+  "Return the buffer of the chat whose id or title is CHAT.
+With no such chat, create one titled CHAT in the session whose
+workspace holds CWD.  Signal an error when several chats have the
+title CHAT."
+  (or (gm/bagatelle-eca-herdr--chat-by-id chat)
+      (let ((matches (seq-filter
+                      (lambda (buffer)
+                        (equal (gm/bagatelle-eca-herdr--chat-title buffer) chat))
+                      (gm/bagatelle-eca-herdr--chat-buffers))))
+        (when (cdr matches)
+          (error "%d chats are titled %S: %s; name one by its id"
+                 (length matches) chat
+                 (mapconcat (lambda (buffer)
+                              (buffer-local-value 'eca-chat--id buffer))
+                            matches ", ")))
+        (car matches))
+      (gm/bagatelle-eca-herdr--new-chat chat cwd)))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
+  "Find the chat whose id or title is CHAT, or create it; return its id.
+A new chat goes in the ECA session whose workspace holds CWD and gets
+CHAT as its title.  Return base64 JSON: {\"chat_id\", \"title\"}, or
+{\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((buffer (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)))
+      (list :chat_id (buffer-local-value 'eca-chat--id buffer)
+            :title (gm/bagatelle-eca-herdr--chat-title buffer)))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)
+  "Return the state of the chat whose id is CHAT-ID, as base64 JSON.
+The object is {\"live\": false} once the chat buffer is gone, else
+{\"live\": true, \"title\", \"status\"}, status being the name of
+what `eca-chat-status' returns (idle, running, stopping,
+waiting-approval or waiting-answer)."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (if-let* ((buffer (gm/bagatelle-eca-herdr--chat-by-id chat-id)))
+        (list :live t
+              :title (gm/bagatelle-eca-herdr--chat-title buffer)
+              :status (symbol-name (eca-chat-status buffer)))
+      (list :live json-false))))
 
 ;;;; Hooks
 

@@ -4,6 +4,7 @@ Kept out of the conftest.py files, which pytest loads as plugins and
 which should not be imported by hand.
 """
 
+import base64
 import json
 import os
 import time
@@ -38,11 +39,35 @@ class FakeEmacsclient:
         answers.append({"match": match, "stdout": stdout, "stderr": stderr, "exit": exit})
         self.answers_file.write_text(json.dumps(answers))
 
+    def answer_json(self, match: str, obj: object) -> None:
+        """Answer `obj` as a goatbetween entry point does: a base64 JSON string."""
+        encoded = base64.b64encode(json.dumps(obj).encode()).decode("ascii")
+        self.answer(match, f'"{encoded}"')
+
+    def reset(self) -> None:
+        """Forget every answer given so far."""
+        self.answers_file.write_text("[]")
+
     def calls(self) -> list[list[str]]:
         """Return the arguments of each call so far."""
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+
+@dataclass(frozen=True)
+class Terminal:
+    """A terminal as `hc ls --json` lists it: the fields the tests read."""
+
+    address: str
+    name: str | None
+    agent: str | None
+    status: str | None
+
+    @classmethod
+    def of(cls, obj: dict[str, Any]) -> "Terminal":
+        """Return the terminal `hc ls --json` describes as `obj`."""
+        return cls(obj["address"], obj.get("name"), obj.get("agent"), obj.get("status"))
 
 
 @dataclass
@@ -57,10 +82,14 @@ class HcCore:
         with local.env(**self.env):
             return str(local[HC][args]())
 
-    def ls(self) -> list[dict[str, Any]]:
-        """Return `hc ls --json' as a list of terminals."""
-        terminals: list[dict[str, Any]] = json.loads(self.hc("ls", "--json"))["terminals"]
-        return terminals
+    def ls(self) -> list[Terminal]:
+        """Return the live terminals, as `hc ls --json` lists them."""
+        return [Terminal.of(t) for t in json.loads(self.hc("ls", "--json"))["terminals"]]
+
+    def get(self, terminal: str) -> dict[str, Any]:
+        """Return `hc get --json` of `terminal`."""
+        obj: dict[str, Any] = json.loads(self.hc("get", "--json", terminal))
+        return obj
 
 
 def wait_for[T](probe: Callable[[], T | None], timeout: float = 5.0) -> T:

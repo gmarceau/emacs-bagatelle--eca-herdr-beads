@@ -9,11 +9,19 @@ import base64
 from typing import Literal
 
 State = Literal["idle", "working", "done", "blocked", "error"]
+Kind = Literal["permission", "question", "auth"]
 
 
-def report(state: State, app: str = "eca", msg: str | None = None) -> str:
-    """Return the OSC 7501 sequence that reports `state` for `app`, with `msg` if given."""
+def report(
+    state: State, app: str = "eca", msg: str | None = None, kind: Kind | None = None
+) -> str:
+    """Return the OSC 7501 sequence that reports `state` for `app`.
+
+    `kind` says what a blocked terminal waits for; `msg` is free text.
+    """
     fields = [f"state={state}", f"app={app}"]
+    if kind is not None:
+        fields.append(f"kind={kind}")
     if msg is not None:
         fields.append("msg=" + base64.b64encode(msg.encode()).decode("ascii"))
     return "\x1b]7501;" + ":".join(fields) + "\x07"

@@ -321,15 +321,45 @@ line, reports the chat's state to the core (OSC 7501) and carries
 what `hc send` types into it over to the chat in Emacs, through
 emacsclient. It does not render the chat. The program is Python, in
 `goatbetween/` (a [uv](https://docs.astral.sh/uv/) project: `uv run`
-sets it up on first use). For now it holds only the OSC 7501 report
-and the emacsclient call. Its tests come in three layers, in
-`goatbetween/tests/`:
+sets it up on first use). Its command is `eca-herdr-goatbetween`:
+
+```sh
+hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix the tests"
+```
+
+- The argument names the chat by its title, as `eca-workspaces` lists
+  it, or by its ECA chat id. When no chat has that id or title, the
+  goatbetween creates one in the ECA session whose workspace holds
+  `--cwd` (default: the directory it runs in) and gives it that title.
+  Two chats with the same title are an error: name one by its id.
+- Once it has found the chat, it follows it by id, so renaming the
+  chat does not lose it.
+- About once a second (`--interval`) it asks Emacs for the chat's state
+  and shows one line, such as `ECA chat "Fix the tests" · working · no
+  transcript here: instead of hc read, ask it to hc send you its
+  result`. Each change also goes to the core as an OSC 7501 report
+  with `app=eca`, so `hc ls` lists the tab as agent `eca`, with ECA's
+  status mapped: running or stopping is `working`, waiting for a tool
+  approval is `blocked` (kind `permission`), waiting for an answer is
+  `blocked` (kind `question`), anything else is `idle`.
+- When the chat buffer is killed, the goatbetween exits 0 and the tab
+  ends. When Emacs cannot be reached, the line says so, the state is
+  `error`, and it keeps trying.
+- `hc run` does not pass your environment to the tab, so the Emacs
+  server is chosen with `--socket` and the client with `--emacsclient`.
+
+On the Emacs side it calls two functions of the eca-herdr file through
+emacsclient, `gm/bagatelle-eca-herdr-goatbetween-attach` and
+`gm/bagatelle-eca-herdr-goatbetween-status`. They answer in JSON,
+base64-encoded so that emacsclient's printing leaves it intact.
+
+Its tests come in three layers, in `goatbetween/tests/`:
 
 | Layer | Directory | Task | What is real |
 | --- | --- | --- | --- |
 | Unit | `unit/` | `task test` | Nothing: emacsclient is `tests/fake-emacsclient` |
 | Contract | `contract/` | `task test:contract` | A throwaway hc core; emacsclient is still the fake |
-| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway `emacs --daemon` with this repo's eca-herdr file loaded |
+| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded |
 
 - The fake emacsclient (fixture `fake_emacsclient`) writes each call's
   arguments to a log and answers from a list of scripted answers,
@@ -344,8 +374,11 @@ and the emacsclient call. Its tests come in three layers, in
   a program under test as arguments.
 - The `emacs_daemon` fixture starts `emacs -Q` as a daemon with its own
   HOME, `user-emacs-directory` and a server socket in a private
-  directory under `/private/tmp`, and kills it at the end. A fake ECA
-  chat for this layer comes with the first goatbetween slice.
+  directory under `/private/tmp`, and kills it at the end. It loads
+  `tests/live/fake-eca/eca-chat.el` as ECA: no ECA server and no
+  model, only the few ECA functions the eca-herdr file calls, and
+  `fake-eca-` functions the tests call to add a chat, set its status
+  or kill it.
 
 ### Recording fixtures
 
