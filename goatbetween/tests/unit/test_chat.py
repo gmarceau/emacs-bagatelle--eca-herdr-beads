@@ -38,9 +38,9 @@ def test_attach_raises_the_error_emacs_gives(fake_emacsclient: FakeEmacsclient) 
 def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "T", "status": "running"})
-    assert chats(fake_emacsclient).state("c1") == ChatState(True, "T", "running")
+    assert chats(fake_emacsclient).state("c1") == ChatState("T", "running")
 
 
 def test_state_of_a_gone_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status", {"live": False})
-    assert chats(fake_emacsclient).state("c1") == ChatState(live=False)
+    assert chats(fake_emacsclient).state("c1") is None

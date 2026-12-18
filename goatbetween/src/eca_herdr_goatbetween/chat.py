@@ -29,15 +29,14 @@ class Attached:
 
 @dataclass(frozen=True)
 class ChatState:
-    """What the goatbetween polls: whether the chat lives, its title and status.
+    """What the goatbetween polls of a live chat: its title and status.
 
     `status` is the name of what `eca-chat-status` returns: idle, running,
     stopping, waiting-approval or waiting-answer.
     """
 
-    live: bool
-    title: str = ""
-    status: str = ""
+    title: str
+    status: str
 
 
 def elisp_string(text: str) -> str:
@@ -75,9 +74,9 @@ class Chats:
         obj = self.call("attach", chat, cwd)
         return Attached(chat_id=str(obj["chat_id"]), title=str(obj["title"]))
 
-    def state(self, chat_id: str) -> ChatState:
-        """Return the state of the chat whose id is `chat_id`."""
+    def state(self, chat_id: str) -> ChatState | None:
+        """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
         obj = self.call("status", chat_id)
         if not obj.get("live"):
-            return ChatState(live=False)
-        return ChatState(live=True, title=str(obj["title"]), status=str(obj["status"]))
+            return None
+        return ChatState(title=str(obj["title"]), status=str(obj["status"]))

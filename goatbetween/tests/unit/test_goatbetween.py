@@ -19,7 +19,7 @@ from tests.support import FakeEmacsclient
     ("something-new", "idle", None),
 ])
 def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
-    view = View.of(ChatState(True, "T", status))
+    view = View.of(ChatState("T", status))
     assert (view.state, view.kind) == (state, kind)
 
 

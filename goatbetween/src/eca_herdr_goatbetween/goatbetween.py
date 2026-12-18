@@ -49,7 +49,7 @@ class View:
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
-        """Return the view of a live `chat`; an unknown status counts as idle."""
+        """Return the view of `chat`; an unknown status counts as idle."""
         state, kind = STATES.get(chat.status, ("idle", None))
         return cls(chat.title, state, kind)
 
@@ -110,7 +110,7 @@ class Goatbetween:
         except EmacsError:
             self.show(View(self.title, "error"))
             return True
-        if not chat.live:
+        if chat is None:
             return False
         self.title = chat.title
         self.show(View.of(chat))
