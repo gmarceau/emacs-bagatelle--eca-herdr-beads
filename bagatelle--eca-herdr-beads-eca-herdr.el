@@ -186,6 +186,18 @@ A nil result drops the entry.  Return the new entry."
                   sessions)
         (car sessions))))
 
+(defun gm/bagatelle-eca-herdr--open-chat (session)
+  "Open a new chat in ECA SESSION and return its buffer.
+Show it only when `gm/bagatelle-eca-herdr-display-chats' is non-nil."
+  (let ((display-buffer-overriding-action
+         (unless gm/bagatelle-eca-herdr-display-chats
+           '(display-buffer-no-window (allow-no-window . t)))))
+    (eca-chat--new-chat session))
+  (let ((buffer (eca-chat--get-last-buffer session)))
+    (unless (buffer-live-p buffer)
+      (error "The new chat buffer did not open"))
+    buffer))
+
 ;;;; Result plumbing
 
 (defmacro gm/bagatelle-eca-herdr--with-result (out-file &rest body)
@@ -248,13 +260,7 @@ receives the JSON result."
     (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
                        (error "No running ECA session covering %s" cwd)))
           (text (gm/bagatelle-eca-herdr--read-file task-file)))
-      (let ((display-buffer-overriding-action
-             (unless gm/bagatelle-eca-herdr-display-chats
-               '(display-buffer-no-window (allow-no-window . t)))))
-        (eca-chat--new-chat session))
-      (let ((buffer (eca-chat--get-last-buffer session)))
-        (unless (buffer-live-p buffer)
-          (error "Chat buffer did not open for %s" name))
+      (let ((buffer (gm/bagatelle-eca-herdr--open-chat session)))
         (with-current-buffer buffer
           (eca-chat--send-prompt session text))
         (let ((chat-id (with-current-buffer buffer eca-chat--id)))
@@ -382,16 +388,9 @@ An error becomes the object {\"error\": MESSAGE}."
 Return its buffer."
   (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
                      (error "No running ECA session covering %s" cwd))))
-    (let ((display-buffer-overriding-action
-           (unless gm/bagatelle-eca-herdr-display-chats
-             '(display-buffer-no-window (allow-no-window . t)))))
-      (eca-chat--new-chat session))
-    (let ((buffer (eca-chat--get-last-buffer session)))
-      (unless (buffer-live-p buffer)
-        (error "Chat buffer did not open for %s" title))
-      (with-current-buffer buffer
-        (setq-local eca-chat--custom-title title))
-      buffer)))
+    (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
+      (setq-local eca-chat--custom-title title)
+      (current-buffer))))
 
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
