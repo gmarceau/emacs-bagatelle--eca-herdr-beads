@@ -343,8 +343,10 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   approval is `blocked` (kind `permission`), waiting for an answer is
   `blocked` (kind `question`), anything else is `idle`.
 - When the chat buffer is killed, the goatbetween exits 0 and the tab
-  ends. When Emacs cannot be reached, the line says so, the state is
-  `error`, and it keeps trying.
+  ends. When Emacs cannot be reached or answers a poll with an
+  error, the line says why, the state is `error`, and it keeps
+  trying. Only a refused attach (such as two chats with the title
+  asked for) makes it exit, with status 1.
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 

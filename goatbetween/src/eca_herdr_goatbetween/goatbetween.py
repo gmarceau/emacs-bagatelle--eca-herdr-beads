@@ -35,17 +35,18 @@ WORDS: dict[tuple[State, Kind | None], str] = {
     ("working", None): "working",
     ("blocked", "permission"): "blocked: waiting for a tool approval",
     ("blocked", "question"): "blocked: waiting for an answer",
-    ("error", None): "Emacs unreachable, retrying",
 }
 
 
 @dataclass(frozen=True)
 class View:
-    """What the tab shows: the chat's title, its state, and the kind of wait."""
+    """What the tab shows: the chat's title, its state, the kind of wait,
+    and in the error state, what went wrong."""
 
     title: str
     state: State
     kind: Kind | None = None
+    reason: str = ""
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
@@ -55,7 +56,10 @@ class View:
 
     def line(self) -> str:
         """Return the status line."""
-        words = WORDS.get((self.state, self.kind), self.state)
+        if self.state == "error":
+            words = f"Emacs error, retrying: {self.reason}"
+        else:
+            words = WORDS.get((self.state, self.kind), self.state)
         return f'ECA chat "{self.title}" · {words} · {HINT}'
 
     def osc(self) -> str:
@@ -111,7 +115,7 @@ class Goatbetween:
         except (EmacsError, ChatError) as err:
             if isinstance(err, ChatError) and self.chat_id is None:
                 raise
-            self.show(View(self.title, "error"))
+            self.show(View(self.title, "error", reason=" ".join(str(err).split())))
             return True
         if chat is None:
             return False
