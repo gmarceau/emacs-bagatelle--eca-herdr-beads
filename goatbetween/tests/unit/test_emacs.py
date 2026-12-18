@@ -14,6 +14,6 @@ def test_eval_passes_socket_and_expression(fake_emacsclient: FakeEmacsclient) ->
 
 
 def test_eval_raises_when_emacsclient_fails(fake_emacsclient: FakeEmacsclient) -> None:
-    fake_emacsclient.answer("", "", exit=1)
-    with pytest.raises(EmacsError):
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket\n")
+    with pytest.raises(EmacsError, match="emacsclient exited 1: can't find socket$"):
         Emacs(client=fake_emacsclient.path).eval("(boom)")

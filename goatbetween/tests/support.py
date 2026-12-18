@@ -32,10 +32,10 @@ class FakeEmacsclient:
     log: Path
     answers_file: Path
 
-    def answer(self, match: str, stdout: str, exit: int = 0) -> None:
-        """Answer STDOUT (and exit EXIT) to an -e expression containing MATCH."""
+    def answer(self, match: str, stdout: str, exit: int = 0, stderr: str = "") -> None:
+        """Answer STDOUT and STDERR, and exit EXIT, to an -e expression containing MATCH."""
         answers = json.loads(self.answers_file.read_text())
-        answers.append({"match": match, "stdout": stdout, "exit": exit})
+        answers.append({"match": match, "stdout": stdout, "stderr": stderr, "exit": exit})
         self.answers_file.write_text(json.dumps(answers))
 
     def calls(self) -> list[list[str]]:
