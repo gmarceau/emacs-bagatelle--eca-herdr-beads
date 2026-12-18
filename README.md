@@ -335,8 +335,8 @@ and the emacsclient call. Its tests come in three layers, in
   arguments to a log and answers from a list of scripted answers,
   chosen by text in the `-e` expression.
 - The `hc_core` fixture starts a core with its own HOME and XDG
-  directories and a socket under `/tmp`, and stops it and deletes its
-  files at the end. The core you use every day is never touched. It
+  directories and a socket in a private directory under
+  `/private/tmp`, and stops it and deletes its files at the end. The core you use every day is never touched. It
   needs `hc` on `PATH` (or `$HC`), and warns when `hc --version`
   differs from `test/fixtures/hc-version`. Re-run `task
   test:contract` after an hc update. Note that `hc run` gives the new
