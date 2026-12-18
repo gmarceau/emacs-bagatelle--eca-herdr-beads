@@ -1,11 +1,12 @@
 """Layer 3: a real Emacs daemon, opt-in with ECA_HERDR_LIVE=1.
 
-The daemon runs with -Q, its own HOME and user-emacs-directory, and a
-server socket under /private/tmp, so the Emacs you use every day is never
-touched.  It loads bagatelle--eca-herdr-beads-eca-herdr.el from this
+The daemon is $EMACS (default emacs) with -Q, its own HOME and
+user-emacs-directory, and a server socket under /private/tmp, so the
+Emacs you use every day is never touched.  It loads bagatelle--eca-herdr-beads-eca-herdr.el from this
 repo.  It is killed and its files deleted at the end.
 """
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -36,10 +37,10 @@ def emacs_daemon() -> Iterator[Emacs]:
     socket = str(root / "server")
     (root / "home").mkdir()
     daemon = subprocess.Popen(
-        ["emacs", "-Q", f"--fg-daemon={socket}",
+        [os.environ.get("EMACS", "emacs"), "-Q", f"--fg-daemon={socket}",
          "--eval", f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
          "-L", str(REPO), "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
-        env={"HOME": str(root / "home"), "PATH": "/usr/bin:/bin:/opt/homebrew/bin"},
+        env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", "")},
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     emacs = Emacs(socket=socket)
