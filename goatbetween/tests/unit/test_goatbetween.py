@@ -53,24 +53,18 @@ def make(fake: FakeEmacsclient) -> tuple[Goatbetween, io.StringIO]:
     return goat, out
 
 
-def status(fake: FakeEmacsclient, live: bool, status: str = "idle", title: str = "Fix") -> None:
-    fake.reset()
-    fake.answer_json("goatbetween-attach", {"chat_id": "c1"})
-    fake.answer_json("goatbetween-status", {"live": live, "title": title, "status": status})
-
-
 def test_redraws_only_on_change_and_stops_when_the_chat_dies(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     goat, out = make(fake_emacsclient)
-    status(fake_emacsclient, True, "idle")
+    fake_emacsclient.answer_chat("Fix", "idle")
     assert goat.step()
     assert goat.step()
     assert out.getvalue() == view("Fix", "idle").screen()
-    status(fake_emacsclient, True, "running", title="Fix the tests")
+    fake_emacsclient.answer_chat("Fix the tests", "running")
     assert goat.step()
     assert out.getvalue().endswith(view("Fix the tests", "running").screen())
-    status(fake_emacsclient, False)
+    fake_emacsclient.answer_chat(None)
     assert not goat.step()
     attaches = [c for c in fake_emacsclient.calls() if "goatbetween-attach" in c[-1]]
     assert len(attaches) == 1
@@ -86,7 +80,7 @@ def test_unreachable_emacs_reports_error_and_keeps_trying(
     error = View.error("Fix", "emacsclient exited 1: can't find socket")
     assert out.getvalue() == error.screen()
     assert "Emacs error, retrying: emacsclient exited 1: can't find socket" in error.line()
-    status(fake_emacsclient, True, "idle")
+    fake_emacsclient.answer_chat("Fix", "idle")
     assert goat.step()
     assert out.getvalue().endswith(view("Fix", "idle").screen())
 
@@ -95,20 +89,20 @@ def test_an_error_while_polling_shows_and_keeps_trying(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     goat, out = make(fake_emacsclient)
-    status(fake_emacsclient, True, "idle")
+    fake_emacsclient.answer_chat("Fix", "idle")
     assert goat.step()
     fake_emacsclient.reset()
     fake_emacsclient.answer_json("goatbetween-status", {"error": "ECA is not installed"})
     assert goat.step()
     assert out.getvalue().endswith(View.error("Fix", "ECA is not installed").screen())
-    status(fake_emacsclient, True, "running")
+    fake_emacsclient.answer_chat("Fix", "running")
     assert goat.step()
     assert out.getvalue().endswith(view("Fix", "running").screen())
 
 
 def test_run_returns_0_when_the_chat_dies(fake_emacsclient: FakeEmacsclient) -> None:
     goat, _ = make(fake_emacsclient)
-    status(fake_emacsclient, False)
+    fake_emacsclient.answer_chat(None)
     assert goat.run() == 0
 
 
