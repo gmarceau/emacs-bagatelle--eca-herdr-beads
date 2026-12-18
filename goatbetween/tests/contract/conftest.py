@@ -23,8 +23,8 @@ HC_VERSION_FILE = REPO / "test" / "fixtures" / "hc-version"
 
 
 @pytest.fixture(scope="session", autouse=True)
-def check_hc_version() -> None:
-    """Warn when hc is not the version the fixtures were recorded with."""
+def require_hc() -> None:
+    """Skip the layer when hc is missing; warn when it is not the recorded version."""
     if shutil.which(HC) is None:
         pytest.skip(f"{HC} is not on PATH")
     running = str(local[HC]("--version")).strip()
