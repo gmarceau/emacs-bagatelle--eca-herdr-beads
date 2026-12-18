@@ -97,6 +97,12 @@ the text in the minibuffer.
   an error, since typing would answer the dialog.
 - The agent becomes herdr.el's last used one, so it leads the next pick
   here and in herdr.el's own commands.
+- With ido-completing-read+, herdr.el's pickers would lead with an
+  empty `""` choice (they must match and give no default), and RET
+  would pick nothing. Once ido-completing-read+ loads, this package
+  advises `herdr-read-entry` to give the first choice as the default
+  while ido-completing-read+ is the `completing-read-function`, so every
+  herdr.el picker leads with a real choice.
 - For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
   Claude agents as herdr.el entries, and
   `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
@@ -234,7 +240,8 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 
 The contract tests load [herdr.el](https://github.com/srnnkls/herdr.el)
 from a checkout, and its dependencies (transient, magit-section, compat,
-cond-let, llama) from an ELPA directory. Nothing is downloaded. Set:
+cond-let, llama), plus ido-completing-read+ and memoize, from an ELPA
+directory. Nothing is downloaded. Set:
 
 | Variable | Default |
 | --- | --- |
@@ -285,7 +292,8 @@ draft aside on C-s as Claude Code does. The tests check that:
 - `gm/bagatelle-herdr-claude-terminals` lists the fake Claude and not a
   plain shell;
 - `gm/bagatelle-herdr-read-claude-terminal` offers both of two fakes, the one
-  sent to last first, and returns the pick;
+  sent to last first, and returns the pick, also under
+  ido-completing-read+ with no empty `""` choice;
 - text sent with `gm/bagatelle-herdr-send-claude` shows up on the
   agent's screen (`herdr-agent-read`);
 - `herdr-agent-prompt` keeps a half-typed draft: herdr.el sends C-s, the

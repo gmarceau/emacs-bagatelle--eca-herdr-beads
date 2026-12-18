@@ -199,6 +199,25 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
           (should (= (length offered) 2))
           (should (equal (alist-get 'name entry) "second")))))))
 
+(ert-deftest gm/bagatelle-live/picker-under-ido-has-no-empty-choice ()
+  "Under ido-completing-read+, the picker leads with the agent sent to last, not \"\"."
+  :tags '(live)
+  (require 'ido-completing-read+)
+  (gm/bagatelle-live-with-core
+    (gm/bagatelle-live-run bin "author")
+    (gm/bagatelle-live-run bin "second")
+    (gm/bagatelle-herdr-send-claude "warm up" (gm/bagatelle-live-entry "second"))
+    (let ((completing-read-function #'ido-completing-read+)
+          offered)
+      (cl-letf (((symbol-function 'ido-completing-read)
+                 (lambda (_prompt choices &rest _)
+                   (setq offered choices)
+                   (car choices))))
+        (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
+          (should-not (member "" offered))
+          (should (= (length offered) 2))
+          (should (equal (alist-get 'name entry) "second")))))))
+
 (ert-deftest gm/bagatelle-live/send-shows-up-on-the-screen ()
   "Text sent with the send command is submitted and shows on the agent's screen."
   :tags '(live)
