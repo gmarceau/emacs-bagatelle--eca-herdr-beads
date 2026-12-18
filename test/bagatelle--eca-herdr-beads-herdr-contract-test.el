@@ -205,7 +205,7 @@ kept names go to a temporary file, and the recent list starts empty."
 (require 'ido-completing-read+)
 
 (defmacro gm/bagatelle-herdr-with-ido (offered &rest body)
-  "Run BODY with ido-completing-read+ as `completing-read-function'.
+  "Run BODY with `ido-completing-read+' as `completing-read-function'.
 ido's own reader, `ido-completing-read', is replaced: it sets OFFERED
 to the choices in the order shown and answers the first one, as RET
 on empty input does."
@@ -217,21 +217,45 @@ on empty input does."
                   (car choices))))
        ,@body)))
 
-(ert-deftest gm/bagatelle-herdr-contract/ido-lists-read-entry ()
-  "Loading this package lists `herdr-read-entry' for ido-cr+'s nil-DEF handling."
-  (should (memq 'herdr-read-entry ido-cr+-nil-def-alternate-behavior-list)))
+(ert-deftest gm/bagatelle-herdr-contract/ido-advises-read-entry ()
+  "Loading ido-completing-read+ advises `herdr-read-entry'."
+  (should (advice-member-p #'gm/bagatelle-herdr--ido-first-default 'herdr-read-entry)))
 
-(ert-deftest gm/bagatelle-herdr-contract/ido-adds-empty-choice-without-setting ()
-  "Without the setting, ido-cr+ puts \"\" first in a herdr.el picker.
-This is the bug the setting fixes; it shows the other tests take the
+(ert-deftest gm/bagatelle-herdr-contract/ido-adds-empty-choice-without-advice ()
+  "Without the advice, ido-cr+ puts \"\" first in a herdr.el picker.
+This is the bug the advice fixes; it shows the other tests take the
 path where it happens."
   (gm/bagatelle-herdr-with-fixture "terminal-list"
-    (let ((ido-cr+-nil-def-alternate-behavior-list
-           (remq 'herdr-read-entry ido-cr+-nil-def-alternate-behavior-list))
-          offered)
-      (gm/bagatelle-herdr-with-ido offered
-        (should-not (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude"))
-        (should (equal (car offered) ""))))))
+    (let (offered)
+      (advice-remove 'herdr-read-entry #'gm/bagatelle-herdr--ido-first-default)
+      (unwind-protect
+          (gm/bagatelle-herdr-with-ido offered
+            (should-not (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude"))
+            (should (equal (car offered) "")))
+        (advice-add 'herdr-read-entry :around #'gm/bagatelle-herdr--ido-first-default)))))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-advice-without-call-stack ()
+  "The advice works when ido-cr+ cannot see who called it.
+Native-compiled herdr.el leaves `completing-read' and its caller off
+the call stack, and ido-cr+ then ignores its caller lists.  Here
+`ido-cr+--called-from-completing-read' answers nil to match."
+  (gm/bagatelle-herdr-with-fixture "terminal-list"
+    (let (offered)
+      (cl-letf (((symbol-function 'ido-cr+--called-from-completing-read) #'ignore))
+        (gm/bagatelle-herdr-with-ido offered
+          (should (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude"))
+          (should-not (member "" offered)))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/advice-leaves-other-readers-alone ()
+  "With another `completing-read-function', the advice passes no default."
+  (gm/bagatelle-herdr-with-fixture "terminal-list"
+    (let (def)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (_prompt collection &optional _pred _req _init _hist d &rest _)
+                   (setq def d)
+                   (car (all-completions "" collection)))))
+        (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude")
+        (should-not def)))))
 
 (ert-deftest gm/bagatelle-herdr-contract/ido-read-entry-no-empty-choice ()
   "Under ido-cr+, `herdr-read-entry' offers no \"\" and RET picks the first entry."

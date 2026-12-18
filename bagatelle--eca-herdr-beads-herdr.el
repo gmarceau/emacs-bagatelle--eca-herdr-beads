@@ -40,9 +40,13 @@
 ;; herdr.el's pickers all read through `herdr-read-entry', which must
 ;; match and gives no default.  ido-completing-read+ then offers an
 ;; empty "" choice first, and RET picks nothing.  Once
-;; ido-completing-read+ loads, this file lists `herdr-read-entry' in
-;; `ido-cr+-nil-def-alternate-behavior-list', so the first real
-;; choice leads and RET picks it.
+;; ido-completing-read+ loads, this file advises `herdr-read-entry' to
+;; give the first choice as the default while ido-completing-read+ is
+;; the `completing-read-function', so that choice leads and RET picks
+;; it.  (ido-completing-read+'s own list of callers to leave alone,
+;; `ido-cr+-nil-def-alternate-behavior-list', does not work here: it
+;; looks for the caller on the call stack, which native-compiled
+;; herdr.el leaves out.)
 
 ;;; Code:
 
@@ -85,10 +89,26 @@ reads it too.  The agent becomes the one used last."
     (herdr--record-session-target target)
     (message "Sent to %s" (or (alist-get 'name entry) (cdr target)))))
 
-(defvar ido-cr+-nil-def-alternate-behavior-list)
+(defun gm/bagatelle-herdr--ido-first-default (read-entry &rest args)
+  "Call READ-ENTRY with ARGS, the first choice as default under ido-cr+.
+Around advice for `herdr-read-entry'.  While `completing-read-function'
+is `ido-completing-read+', a read that must match and has no default
+gets the first choice as its default, so ido-completing-read+ does not
+put an empty \"\" choice first."
+  (if (not (eq completing-read-function 'ido-completing-read+))
+      (apply read-entry args)
+    (let* ((ido completing-read-function)
+           (completing-read-function
+            (lambda (prompt collection &optional predicate require-match
+                            initial-input hist def &rest rest)
+              (apply ido prompt collection predicate require-match initial-input hist
+                     (or def (and require-match
+                                  (car (all-completions "" collection predicate))))
+                     rest))))
+      (apply read-entry args))))
 
 (with-eval-after-load 'ido-completing-read+
-  (add-to-list 'ido-cr+-nil-def-alternate-behavior-list 'herdr-read-entry))
+  (advice-add 'herdr-read-entry :around #'gm/bagatelle-herdr--ido-first-default))
 
 (provide 'bagatelle--eca-herdr-beads-herdr)
 ;;; bagatelle--eca-herdr-beads-herdr.el ends here

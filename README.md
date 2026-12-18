@@ -96,8 +96,9 @@ the text in the minibuffer.
 - With ido-completing-read+, herdr.el's pickers would lead with an
   empty `""` choice (they must match and give no default), and RET
   would pick nothing. Once ido-completing-read+ loads, this package
-  adds `herdr-read-entry` to `ido-cr+-nil-def-alternate-behavior-list`,
-  so every herdr.el picker leads with a real choice.
+  advises `herdr-read-entry` to give the first choice as the default
+  while ido-completing-read+ is the `completing-read-function`, so every
+  herdr.el picker leads with a real choice.
 - For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
   Claude agents as herdr.el entries, and
   `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
