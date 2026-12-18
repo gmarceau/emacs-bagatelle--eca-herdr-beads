@@ -200,5 +200,69 @@ kept names go to a temporary file, and the recent list starts empty."
         (gm/bagatelle-herdr-send-claude "do it" entry))
       (should (equal sent `((,(herdr-server-key) "t1" "do it")))))))
 
+;;;; herdr.el's pickers under ido-completing-read+
+
+(require 'ido-completing-read+)
+
+(defmacro gm/bagatelle-herdr-with-ido (offered &rest body)
+  "Run BODY with ido-completing-read+ as `completing-read-function'.
+ido's own reader, `ido-completing-read', is replaced: it sets OFFERED
+to the choices in the order shown and answers the first one, as RET
+on empty input does."
+  (declare (indent 1) (debug t))
+  `(let ((completing-read-function #'ido-completing-read+))
+     (cl-letf (((symbol-function 'ido-completing-read)
+                (lambda (_prompt choices &rest _)
+                  (setq ,offered choices)
+                  (car choices))))
+       ,@body)))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-lists-read-entry ()
+  "Loading this package lists `herdr-read-entry' for ido-cr+'s nil-DEF handling."
+  (should (memq 'herdr-read-entry ido-cr+-nil-def-alternate-behavior-list)))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-adds-empty-choice-without-setting ()
+  "Without the setting, ido-cr+ puts \"\" first in a herdr.el picker.
+This is the bug the setting fixes; it shows the other tests take the
+path where it happens."
+  (gm/bagatelle-herdr-with-fixture "terminal-list"
+    (let ((ido-cr+-nil-def-alternate-behavior-list
+           (remq 'herdr-read-entry ido-cr+-nil-def-alternate-behavior-list))
+          offered)
+      (gm/bagatelle-herdr-with-ido offered
+        (should-not (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude"))
+        (should (equal (car offered) ""))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-read-entry-no-empty-choice ()
+  "Under ido-cr+, `herdr-read-entry' offers no \"\" and RET picks the first entry."
+  (gm/bagatelle-herdr-with-fixture "terminal-list"
+    (let (offered)
+      (gm/bagatelle-herdr-with-ido offered
+        (let ((entry (herdr-read-entry "Claude: " (herdr-agents) :require-agent "claude")))
+          (should-not (member "" offered))
+          (should (= (length offered) 2))
+          (should (equal (alist-get 'agent entry) "claude")))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-read-agent-no-empty-choice ()
+  "Under ido-cr+, herdr.el's `herdr-read-agent' offers no \"\" either."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let (offered)
+      (gm/bagatelle-herdr-with-ido offered
+        (let ((entry (herdr-read-agent "Agent: " (herdr-agent-sessions))))
+          (should-not (member "" offered))
+          (should entry))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/ido-read-claude-terminal-recent-first ()
+  "Under ido-cr+, the send command's picker leads with the agent sent to last."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let (offered)
+      (cl-letf (((symbol-function 'herdr-api-terminal-send) #'ignore))
+        (gm/bagatelle-herdr-send-claude
+         "hi" (car (last (gm/bagatelle-herdr-claude-terminals))))
+        (gm/bagatelle-herdr-with-ido offered
+          (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-claude-terminal))
+                         "box/t1"))
+          (should-not (member "" offered)))))))
+
 (provide 'bagatelle--eca-herdr-beads-herdr-contract-test)
 ;;; bagatelle--eca-herdr-beads-herdr-contract-test.el ends here

@@ -36,6 +36,13 @@
 ;; commands reach it; `herdr-agent-run' does not.  The send command
 ;; therefore calls herdr.el's private `herdr--record-session-target'
 ;; until herdr.el has a public way.
+;;
+;; herdr.el's pickers all read through `herdr-read-entry', which must
+;; match and gives no default.  ido-completing-read+ then offers an
+;; empty "" choice first, and RET picks nothing.  Once
+;; ido-completing-read+ loads, this file lists `herdr-read-entry' in
+;; `ido-cr+-nil-def-alternate-behavior-list', so the first real
+;; choice leads and RET picks it.
 
 ;;; Code:
 
@@ -77,6 +84,11 @@ reads it too.  The agent becomes the one used last."
     (herdr-agent-run target text)
     (herdr--record-session-target target)
     (message "Sent to %s" (or (alist-get 'name entry) (cdr target)))))
+
+(defvar ido-cr+-nil-def-alternate-behavior-list)
+
+(with-eval-after-load 'ido-completing-read+
+  (add-to-list 'ido-cr+-nil-def-alternate-behavior-list 'herdr-read-entry))
 
 (provide 'bagatelle--eca-herdr-beads-herdr)
 ;;; bagatelle--eca-herdr-beads-herdr.el ends here
