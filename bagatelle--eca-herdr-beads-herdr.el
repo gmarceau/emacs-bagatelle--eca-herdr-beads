@@ -28,7 +28,7 @@
 ;; - `gm/bagatelle-herdr-read-claude-terminal' picks one with
 ;;   herdr.el's `herdr-read-agent', the agent used last first.
 ;; - `gm/bagatelle-herdr-send-claude' sends the region, or text read in
-;;   the minibuffer, to the one picked with `herdr-agent-prompt', which
+;;   the minibuffer (RET there refuses blank text), to the one picked with `herdr-agent-prompt', which
 ;;   keeps a draft half typed in Claude's prompt.
 ;;
 ;; The main file loads this one and binds the send command to C-c e h.
@@ -67,11 +67,32 @@ PROMPT defaults to \"Claude agent: \".  The picker is
     (unless claude (user-error "No Claude agent is running in herdr"))
     (herdr-read-agent (or prompt "Claude agent: ") claude)))
 
+(defun gm/bagatelle-herdr--exit-unless-blank ()
+  "Exit the minibuffer, unless its text is blank.
+On blank text, show \" [Nothing to send]\" and keep the minibuffer
+open."
+  (interactive)
+  (if (string-blank-p (minibuffer-contents-no-properties))
+      (minibuffer-message " [Nothing to send]")
+    (exit-minibuffer)))
+
+(defvar-keymap gm/bagatelle-herdr--text-map
+  :doc "Minibuffer keymap for text to send: RET refuses blank text."
+  :parent minibuffer-local-map
+  "RET" #'gm/bagatelle-herdr--exit-unless-blank
+  "C-j" #'gm/bagatelle-herdr--exit-unless-blank)
+
+(defun gm/bagatelle-herdr--read-text (prompt)
+  "Read text to send in the minibuffer with PROMPT.
+RET on blank text keeps the minibuffer open and shows
+\" [Nothing to send]\", so typing can go on."
+  (read-from-minibuffer prompt nil gm/bagatelle-herdr--text-map))
+
 ;;;###autoload
 (defun gm/bagatelle-herdr-send-claude (text &optional entry)
   "Send TEXT to the Claude agent ENTRY in herdr and submit it.
 Interactively, TEXT is the active region, or else read in the
-minibuffer, and ENTRY is read with
+minibuffer, where RET refuses blank text, and ENTRY is read with
 `gm/bagatelle-herdr-read-claude-terminal'.  From Lisp, ENTRY nil
 reads it too.  TEXT goes through `herdr-agent-prompt': a draft
 standing in Claude's prompt is set aside with Claude's stash key and
@@ -80,7 +101,7 @@ drop it.  The agent becomes the one used last."
   (interactive
    (list (if (use-region-p)
              (buffer-substring-no-properties (region-beginning) (region-end))
-           (read-string "Send to Claude: "))))
+           (gm/bagatelle-herdr--read-text "Send to Claude: "))))
   (when (string-blank-p text) (user-error "Nothing to send"))
   (let* ((entry (or entry (gm/bagatelle-herdr-read-claude-terminal)))
          (target (cons (alist-get 'server_key entry) (alist-get 'terminal_id entry))))

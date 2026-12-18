@@ -81,7 +81,9 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 
 **Send text to a Claude agent in herdr.** Select some text and press
 `C-c e h` (`gm/bagatelle-herdr-send-claude`); with no region, it reads
-the text in the minibuffer.
+the text in the minibuffer. RET there on blank text shows
+`[Nothing to send]` and leaves the minibuffer open, so you can keep
+typing.
 
 - It asks which Claude Code agent should get it, with herdr.el's own
   picker (`herdr-read-agent`): state, name, branch and folder, the agent

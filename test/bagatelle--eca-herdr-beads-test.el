@@ -135,7 +135,7 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
       (insert "one two three")
       (transient-mark-mode 1)
       (set-mark 5) (goto-char 8)
-      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (error "Read"))))
+      (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) (error "Read"))))
         (call-interactively #'gm/bagatelle-herdr-send-claude)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
                    '(herdr-agent-prompt ("/s.sock" . "t1") "two")))))
@@ -144,10 +144,38 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (with-temp-buffer
       (deactivate-mark)
-      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "typed")))
+      (cl-letf (((symbol-function 'read-from-minibuffer)
+                 (lambda (_prompt _initial keymap &rest _)
+                   (should (eq keymap gm/bagatelle-herdr--text-map))
+                   "typed")))
         (call-interactively #'gm/bagatelle-herdr-send-claude)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
                    '(herdr-agent-prompt ("/s.sock" . "t1") "typed")))))
+
+(defun gm/bagatelle-herdr-test-ret (contents)
+  "Press RET in a minibuffer stand-in holding CONTENTS.
+Return (EXITED . MESSAGE): whether it exited, and the message shown."
+  (let ((exited nil) (shown nil))
+    (with-temp-buffer
+      (insert contents)
+      (use-local-map gm/bagatelle-herdr--text-map)
+      (cl-letf (((symbol-function 'exit-minibuffer) (lambda () (setq exited t)))
+                ((symbol-function 'minibuffer-message)
+                 (lambda (&rest args) (setq shown (apply #'format args)))))
+        (call-interactively (keymap-lookup nil "RET"))))
+    (cons exited shown)))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/minibuffer-refuses-blank-text ()
+  "RET on blank text keeps the minibuffer open and says so."
+  (should (equal (gm/bagatelle-herdr-test-ret "") '(nil . " [Nothing to send]")))
+  (should (equal (gm/bagatelle-herdr-test-ret " \n\t") '(nil . " [Nothing to send]"))))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/minibuffer-takes-text ()
+  "RET on text exits the minibuffer, and C-j does the same."
+  (should (equal (gm/bagatelle-herdr-test-ret "hi") '(t . nil)))
+  (should (eq (keymap-lookup gm/bagatelle-herdr--text-map "C-j")
+              #'gm/bagatelle-herdr--exit-unless-blank))
+  (should (eq (keymap-lookup gm/bagatelle-herdr--text-map "C-g") #'abort-minibuffers)))
 
 ;;;; eca-pseudocode: a fake ECA
 
