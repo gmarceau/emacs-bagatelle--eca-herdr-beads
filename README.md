@@ -87,12 +87,16 @@ the text in the minibuffer.
   picker (`herdr-read-agent`): state, name, branch and folder, the agent
   used last first. Only agents whose harness is exactly `claude` are
   offered.
-- The text is typed into the agent's prompt and submitted
-  (`herdr-agent-run`), and the echo area says `Sent to <name>`. The
-  agent's terminal is not shown.
+- The text is sent to the agent and submitted (`herdr-agent-prompt`),
+  and the echo area says `Sent to <name>`. The agent's terminal is not
+  shown.
+- A draft half typed in Claude's prompt, from Emacs or from a terminal
+  attached elsewhere, is kept: herdr.el sends Claude's stash key (C-s)
+  first, and Claude puts the draft back once the text is submitted.
+- A Claude waiting on a dialog (a permission question) is refused with
+  an error, since typing would answer the dialog.
 - The agent becomes herdr.el's last used one, so it leads the next pick
-  here and in herdr.el's own commands. herdr.el has no public function
-  for that, so this calls its private `herdr--record-session-target`.
+  here and in herdr.el's own commands.
 - For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
   Claude agents as herdr.el entries, and
   `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
@@ -241,7 +245,7 @@ cond-let, llama) from an ELPA directory. Nothing is downloaded. Set:
 
 `test/bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use
 a fake ECA (no ECA process), stubs of herdr.el's public functions
-(`herdr-agent-sessions`, `herdr-read-agent`, `herdr-agent-run`) and a
+(`herdr-agent-sessions`, `herdr-read-agent`, `herdr-agent-prompt`) and a
 fake notifier, and never run `bd`, reach a herdr core or show a
 notification.
 
@@ -249,8 +253,10 @@ notification.
 contract tests. They call the real herdr.el and this package's three
 functions on it, and replace only herdr.el's socket wrappers:
 `herdr-api-terminal-list`, which answers with a `terminal.list` result
-recorded from a real core, and `herdr-api-terminal-send`, which records
-what would be sent. They pin what this
+recorded from a real core, `herdr-api-terminal-get`, which answers a
+terminal from that same result, and `herdr-api-terminal-send`, which
+records what would be sent; `herdr-input-send`, which types the stash
+key as a viewer, is recorded too. They pin what this
 package assumes about herdr.el: the fields of an agent entry
 (`terminal_id`, `agent`, `name`), that a Claude terminal's agent is
 exactly `"claude"`, and that plain shells and exited agents are left out.
@@ -284,6 +290,9 @@ draft aside on C-s as Claude Code does. The tests check that:
   agent's screen (`herdr-agent-read`);
 - `herdr-agent-prompt` keeps a half-typed draft: herdr.el sends C-s, the
   message is submitted, and the draft comes back.
+- `gm/bagatelle-herdr-send-claude` does the same: with a draft typed,
+  its text is submitted and the draft comes back, rather than herdr-core
+  holding the text until the request times out and dropping it.
 
 A wait for text on a screen gives up after 5 seconds, and the whole run
 is stopped after 60 seconds (its cores are still stopped). When `hc

@@ -222,5 +222,21 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
                      target "you said: the message\\(?:.\\|\n\\)*❯ half a thought")))
         (should-not (string-match-p "you said: .*half a thought" screen))))))
 
+;; dotfiles-3r3.22.13: with a draft typed by a viewer, `herdr-agent-run'
+;; made herdr-core hold the text past `herdr-request-timeout' and drop it.
+(ert-deftest gm/bagatelle-live/send-keeps-a-draft ()
+  "The send command delivers its text past a draft, and the draft comes back."
+  :tags '(live)
+  (gm/bagatelle-live-with-core
+    (gm/bagatelle-live-run bin "author")
+    (let* ((entry (gm/bagatelle-live-entry "author"))
+           (target (gm/bagatelle-live-target entry)))
+      (herdr-agent-send-text target "half a thought")
+      (gm/bagatelle-live-wait-for target "❯ half a thought")
+      (gm/bagatelle-herdr-send-claude "the message" entry)
+      (let ((screen (gm/bagatelle-live-wait-for
+                     target "you said: the message\\(?:.\\|\n\\)*❯ half a thought")))
+        (should-not (string-match-p "you said: .*half a thought" screen))))))
+
 (provide 'bagatelle--eca-herdr-beads-herdr-live-test)
 ;;; bagatelle--eca-herdr-beads-herdr-live-test.el ends here
