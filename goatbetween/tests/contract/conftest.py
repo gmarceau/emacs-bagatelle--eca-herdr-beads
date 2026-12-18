@@ -49,8 +49,8 @@ def hc_core() -> Iterator[HcCore]:
     for name in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         Path(env[name]).mkdir()
     core = HcCore(socket=env["HC_SOCKET"], env=env)
-    core.hc("server", "start")
     try:
+        core.hc("server", "start")
         yield core
     finally:
         with local.env(**env):
