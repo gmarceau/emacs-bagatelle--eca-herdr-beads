@@ -23,8 +23,7 @@
 ;; Makes ECA chats addressable as herdr-core terminals, so agents in
 ;; ECA can run, talk to, wait on and read each other with herdr's `hc'.
 ;;
-;; This is the bridge of the first design, moved here from an untracked
-;; eca-herdr.el: an `hc' shim (skills/eca-herdr/hc in the skills repo)
+;; This is the bridge of the first design: an `hc' shim (skills/eca-herdr/hc in the skills repo)
 ;; looks a terminal name up in this file's registry and serves the verb
 ;; through `emacsclient -e'.  The shim still calls the old `eca-herdr-'
 ;; names, so it no longer works with this file; the goatbetween design
