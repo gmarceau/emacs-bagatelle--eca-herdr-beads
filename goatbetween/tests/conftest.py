@@ -2,18 +2,11 @@
 
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from plumbum import local
 
 from tests.support import TESTS, FakeEmacsclient
-
-
-@pytest.fixture
-def tmp(tmp_path: Path) -> Any:
-    """The test's temporary directory as a plumbum path."""
-    return local.path(str(tmp_path))
 
 
 @pytest.fixture
