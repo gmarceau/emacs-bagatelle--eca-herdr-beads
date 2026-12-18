@@ -26,6 +26,7 @@
 
 (require 'ert)
 (require 'cl-lib)
+(require 'seq)
 (require 'herdr)
 (require 'bagatelle--eca-herdr-beads-herdr)
 
@@ -143,17 +144,30 @@ default `terminal.list' leaving finished terminals out."
 
 ;;;; This package's functions, on the real herdr.el
 
+(defun gm/bagatelle-herdr-contract-terminal (name terminal)
+  "Return TERMINAL's object in the fixture NAME, as `terminal.get' answers it."
+  (seq-find (lambda (object) (equal (alist-get 'address object) terminal))
+            (alist-get 'terminals (gm/bagatelle-herdr-contract-fixture name))))
+
 (defmacro gm/bagatelle-herdr-contract-with-core (name &rest body)
   "Run BODY against the fixture NAME on a made-up server.
 `herdr-socket-path' names a socket that does not exist, the agents'
-kept names go to a temporary file, and the recent list starts empty."
+kept names go to a temporary file, and the recent list starts empty.
+`herdr-api-terminal-get' answers a terminal's object from the fixture
+and `herdr-input-send', which types as a viewer, does nothing; BODY
+may bind either again to record their calls."
   (declare (indent 1) (debug t))
   `(let* ((dir (make-temp-file "bagatelle-herdr-" t))
           (herdr-socket-path (expand-file-name "core.sock" dir))
           (herdr-agent-names-file (expand-file-name "names.eld" dir))
           (herdr--recent-session-targets nil))
      (unwind-protect
-         (gm/bagatelle-herdr-with-fixture ,name ,@body)
+         (gm/bagatelle-herdr-with-fixture ,name
+           (cl-letf (((symbol-function 'herdr-api-terminal-get)
+                      (lambda (terminal &rest _)
+                        (gm/bagatelle-herdr-contract-terminal ,name terminal)))
+                     ((symbol-function 'herdr-input-send) #'ignore))
+             ,@body))
        (delete-directory dir t))))
 
 (ert-deftest gm/bagatelle-herdr-contract/claude-terminals ()
@@ -191,14 +205,37 @@ kept names go to a temporary file, and the recent list starts empty."
                        "box/t1"))))))
 
 (ert-deftest gm/bagatelle-herdr-contract/send-claude ()
-  "The text is sent to the agent's terminal on its server, and submitted."
+  "Claude's draft is stashed, then the text is sent to the agent's terminal.
+The stash key and a prompt clear are typed in as a viewer would;
+the text goes through `terminal.send' on the agent's server, which
+submits it."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
     (let ((entry (car (gm/bagatelle-herdr-claude-terminals)))
-          sent)
-      (cl-letf (((symbol-function 'herdr-api-terminal-send)
-                 (lambda (&rest args) (push (cons herdr-socket-path args) sent))))
+          calls)
+      (cl-letf (((symbol-function 'herdr-input-send)
+                 (lambda (terminal text) (push (list 'typed terminal text) calls)))
+                ((symbol-function 'herdr-api-terminal-send)
+                 (lambda (&rest args) (push (cons herdr-socket-path args) calls))))
         (gm/bagatelle-herdr-send-claude "do it" entry))
-      (should (equal sent `((,(herdr-server-key) "t1" "do it")))))))
+      (should (equal (nreverse calls)
+                     `((typed "t1" "\C-s\C-u")
+                       (,(herdr-server-key) "t1" "do it")))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/send-claude-refuses-a-blocked-agent ()
+  "A Claude waiting on a dialog is refused: nothing is typed or sent."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let ((entry (car (gm/bagatelle-herdr-claude-terminals)))
+          calls)
+      (cl-letf* ((get (symbol-function 'herdr-api-terminal-get))
+                 ((symbol-function 'herdr-api-terminal-get)
+                  (lambda (&rest args)
+                    (cons '(status (state . "blocked")) (apply get args))))
+                 ((symbol-function 'herdr-input-send)
+                  (lambda (&rest args) (push args calls)))
+                 ((symbol-function 'herdr-api-terminal-send)
+                  (lambda (&rest args) (push args calls))))
+        (should-error (gm/bagatelle-herdr-send-claude "do it" entry) :type 'herdr-error))
+      (should-not calls))))
 
 (provide 'bagatelle--eca-herdr-beads-herdr-contract-test)
 ;;; bagatelle--eca-herdr-beads-herdr-contract-test.el ends here

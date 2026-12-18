@@ -27,15 +27,11 @@
 ;; - `gm/bagatelle-herdr-claude-terminals' lists them.
 ;; - `gm/bagatelle-herdr-read-claude-terminal' picks one with
 ;;   herdr.el's `herdr-read-agent', the agent used last first.
-;; - `gm/bagatelle-herdr-send-claude' types the region, or text read in
-;;   the minibuffer, into the one picked and submits it.
+;; - `gm/bagatelle-herdr-send-claude' sends the region, or text read in
+;;   the minibuffer, to the one picked with `herdr-agent-prompt', which
+;;   keeps a draft half typed in Claude's prompt.
 ;;
 ;; The main file loads this one and binds the send command to C-c e h.
-;;
-;; herdr.el only remembers an agent as the last one used when its own
-;; commands reach it; `herdr-agent-run' does not.  The send command
-;; therefore calls herdr.el's private `herdr--record-session-target'
-;; until herdr.el has a public way.
 
 ;;; Code:
 
@@ -62,11 +58,14 @@ PROMPT defaults to \"Claude agent: \".  The picker is
 
 ;;;###autoload
 (defun gm/bagatelle-herdr-send-claude (text &optional entry)
-  "Type TEXT into the Claude agent ENTRY in herdr and submit it.
+  "Send TEXT to the Claude agent ENTRY in herdr and submit it.
 Interactively, TEXT is the active region, or else read in the
 minibuffer, and ENTRY is read with
 `gm/bagatelle-herdr-read-claude-terminal'.  From Lisp, ENTRY nil
-reads it too.  The agent becomes the one used last."
+reads it too.  TEXT goes through `herdr-agent-prompt': a draft
+standing in Claude's prompt is set aside with Claude's stash key and
+comes back after TEXT, rather than making herdr-core hold TEXT and
+drop it.  The agent becomes the one used last."
   (interactive
    (list (if (use-region-p)
              (buffer-substring-no-properties (region-beginning) (region-end))
@@ -74,8 +73,7 @@ reads it too.  The agent becomes the one used last."
   (when (string-blank-p text) (user-error "Nothing to send"))
   (let* ((entry (or entry (gm/bagatelle-herdr-read-claude-terminal)))
          (target (cons (alist-get 'server_key entry) (alist-get 'terminal_id entry))))
-    (herdr-agent-run target text)
-    (herdr--record-session-target target)
+    (herdr-agent-prompt target text)
     (message "Sent to %s" (or (alist-get 'name entry) (cdr target)))))
 
 (provide 'bagatelle--eca-herdr-beads-herdr)

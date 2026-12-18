@@ -29,7 +29,7 @@
 ;;;; herdr (bagatelle--eca-herdr-beads-herdr.el)
 
 ;; Layer 1: herdr.el's public functions are stubbed
-;; (`herdr-agent-sessions', `herdr-read-agent', `herdr-agent-run'); no
+;; (`herdr-agent-sessions', `herdr-read-agent', `herdr-agent-prompt'); no
 ;; core is reached.  The contract tests call the real ones.
 
 (defconst gm/bagatelle-herdr-test-sessions
@@ -45,11 +45,10 @@
 (defmacro gm/bagatelle-herdr-test-with-stubs (sessions pick &rest body)
   "Run BODY with herdr.el's public functions stubbed.
 `herdr-agent-sessions' answers SESSIONS, `herdr-read-agent' returns
-the result of calling PICK with its entries, and `herdr-agent-run' is
-recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
+the result of calling PICK with its entries, and `herdr-agent-prompt'
+is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
   (declare (indent 2))
-  `(let ((gm/bagatelle-herdr-test-calls nil)
-         (herdr--recent-session-targets nil))
+  `(let ((gm/bagatelle-herdr-test-calls nil))
      (cl-letf (((symbol-function 'herdr-agent-sessions)
                 (lambda () (copy-tree ,sessions)))
                ((symbol-function 'herdr-read-agent)
@@ -58,11 +57,11 @@ recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
                         (append gm/bagatelle-herdr-test-calls
                                 (list (list 'herdr-read-agent prompt entries local))))
                   (funcall ,pick entries)))
-               ((symbol-function 'herdr-agent-run)
+               ((symbol-function 'herdr-agent-prompt)
                 (lambda (target text)
                   (setq gm/bagatelle-herdr-test-calls
                         (append gm/bagatelle-herdr-test-calls
-                                (list (list 'herdr-agent-run target text)))))))
+                                (list (list 'herdr-agent-prompt target text)))))))
        ,@body)))
 
 (defun gm/bagatelle-herdr-test-ids (entries)
@@ -98,19 +97,30 @@ recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
     (should-error (gm/bagatelle-herdr-read-claude-terminal) :type 'user-error)
     (should-not gm/bagatelle-herdr-test-calls)))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/runs-on-the-entry-and-records-it ()
+(ert-deftest gm/bagatelle-herdr-send-claude/prompts-the-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (let ((entry (nth 3 gm/bagatelle-herdr-test-sessions)))
       (should (equal (gm/bagatelle-herdr-send-claude "hello" entry) "Sent to far"))
       (should (equal gm/bagatelle-herdr-test-calls
-                     '((herdr-agent-run ("/s.sock" . "box/t1") "hello"))))
-      (should (equal herdr--recent-session-targets '(("/s.sock" . "box/t1")))))))
+                     '((herdr-agent-prompt ("/s.sock" . "box/t1") "hello")))))))
+
+(ert-deftest gm/bagatelle-herdr-send-claude/error-is-not-sent ()
+  "When `herdr-agent-prompt' fails, the error reaches the caller: no `Sent to'."
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (let ((sent nil))
+      (cl-letf (((symbol-function 'herdr-agent-prompt)
+                 (lambda (&rest _) (signal 'herdr-error '("t1 is blocked"))))
+                ((symbol-function 'message)
+                 (lambda (&rest args) (setq sent (apply #'format args)))))
+        (should-error (gm/bagatelle-herdr-send-claude "hi" (car gm/bagatelle-herdr-test-sessions))
+                      :type 'herdr-error))
+      (should-not sent))))
 
 (ert-deftest gm/bagatelle-herdr-send-claude/reads-the-agent-without-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (gm/bagatelle-herdr-send-claude "hi")
     (should (equal (mapcar #'car gm/bagatelle-herdr-test-calls)
-                   '(herdr-read-agent herdr-agent-run)))
+                   '(herdr-read-agent herdr-agent-prompt)))
     (should (equal (cdr (nth 1 gm/bagatelle-herdr-test-calls))
                    '(("/s.sock" . "t1") "hi")))))
 
@@ -128,7 +138,7 @@ recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
       (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (error "Read"))))
         (call-interactively #'gm/bagatelle-herdr-send-claude)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
-                   '(herdr-agent-run ("/s.sock" . "t1") "two")))))
+                   '(herdr-agent-prompt ("/s.sock" . "t1") "two")))))
 
 (ert-deftest gm/bagatelle-herdr-send-claude/interactive-reads-without-region ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
@@ -137,7 +147,7 @@ recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
       (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "typed")))
         (call-interactively #'gm/bagatelle-herdr-send-claude)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
-                   '(herdr-agent-run ("/s.sock" . "t1") "typed")))))
+                   '(herdr-agent-prompt ("/s.sock" . "t1") "typed")))))
 
 ;;;; eca-pseudocode: a fake ECA
 
