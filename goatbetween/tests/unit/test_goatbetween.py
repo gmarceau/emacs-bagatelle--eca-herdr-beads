@@ -85,6 +85,21 @@ def test_unreachable_emacs_reports_error_and_keeps_trying(
     assert out.getvalue().endswith(View("Fix", "idle").screen())
 
 
+def test_an_error_while_polling_shows_and_keeps_trying(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, out = make(fake_emacsclient)
+    status(fake_emacsclient, True, "idle")
+    assert goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer_json("goatbetween-status", {"error": "ECA is not installed"})
+    assert goat.step()
+    assert out.getvalue().endswith(View("Fix", "error").screen())
+    status(fake_emacsclient, True, "running")
+    assert goat.step()
+    assert out.getvalue().endswith(View("Fix", "working").screen())
+
+
 def test_run_returns_0_when_the_chat_dies(fake_emacsclient: FakeEmacsclient) -> None:
     goat, _ = make(fake_emacsclient)
     status(fake_emacsclient, False)

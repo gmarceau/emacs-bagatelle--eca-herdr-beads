@@ -39,12 +39,17 @@ def elisp_string(text: str) -> str:
 def decode(printed: str) -> dict[str, Any]:
     """Return the JSON object in `printed`, the base64 string emacsclient printed.
 
-    Raise `ChatError` when the object is an error.
+    Raise `ChatError` when the object is an error, or `printed` is not one.
     """
     text = printed.strip()
-    if len(text) < 2 or text[0] != '"' or text[-1] != '"':
-        raise ChatError(f"unexpected answer from Emacs: {printed!r}")
-    obj: dict[str, Any] = json.loads(base64.b64decode(text[1:-1]).decode("utf-8"))
+    try:
+        if len(text) < 2 or text[0] != '"' or text[-1] != '"':
+            raise ValueError("not a string")
+        obj = json.loads(base64.b64decode(text[1:-1], validate=True).decode("utf-8"))
+        if not isinstance(obj, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as err:
+        raise ChatError(f"unexpected answer from Emacs: {printed!r} ({err})") from err
     if "error" in obj:
         raise ChatError(str(obj["error"]))
     return obj

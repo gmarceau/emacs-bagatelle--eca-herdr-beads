@@ -99,6 +99,8 @@ class Goatbetween:
     def step(self) -> bool:
         """Poll once and redraw; return False once the chat is gone.
 
+        When Emacs cannot be reached, or answers a poll with an error,
+        show the error state and return True: the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for.
         """
@@ -106,7 +108,9 @@ class Goatbetween:
             if self.chat_id is None:
                 self.chat_id = self.chats.attach(self.chat, self.cwd)
             chat = self.chats.state(self.chat_id)
-        except EmacsError:
+        except (EmacsError, ChatError) as err:
+            if isinstance(err, ChatError) and self.chat_id is None:
+                raise
             self.show(View(self.title, "error"))
             return True
         if chat is None:
@@ -119,7 +123,7 @@ class Goatbetween:
         """Poll until the chat is gone and return the exit code.
 
         0 when the chat buffer was killed, 1 when Emacs refused to attach.
-        While Emacs cannot be reached, keep trying.
+        Any other error shows and the polling goes on.
         """
         try:
             while self.step():

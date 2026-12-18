@@ -20,6 +20,12 @@ def test_decode_rejects_what_is_not_a_string() -> None:
         decode("nil")
 
 
+@pytest.mark.parametrize("printed", ['"not base64!"', '"' + "W10=" + '"', '"/w=="'])
+def test_decode_turns_a_malformed_answer_into_chat_error(printed: str) -> None:
+    with pytest.raises(ChatError, match="unexpected answer"):
+        decode(printed)
+
+
 def test_attach_sends_chat_and_cwd(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
     assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
