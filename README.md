@@ -330,7 +330,8 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
 - The argument names the chat by its title, as `eca-workspaces` lists
   it, or by its ECA chat id. When no chat has that id or title, the
   goatbetween creates one in the ECA session whose workspace holds
-  `--cwd` (default: the directory it runs in) and gives it that title.
+  `--cwd` (default: the directory it runs in), else in any running
+  session, and gives it that title.
   Two chats with the same title are an error: name one by its id.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.

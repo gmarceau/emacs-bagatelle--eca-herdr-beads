@@ -177,8 +177,10 @@ A nil result drops the entry.  Return the new entry."
                    (directory-file-name (expand-file-name cwd))))
 
 (defun gm/bagatelle-eca-herdr--session-for (cwd)
-  "Return the ECA session whose workspace holds CWD, else any one session."
-  (let ((sessions (eca-vals eca--sessions)))
+  "Return the ECA session whose workspace holds CWD, else any running one.
+Signal an error when no ECA session runs."
+  (let ((sessions (or (eca-vals eca--sessions)
+                      (error "No running ECA session"))))
     (or (seq-find (lambda (session)
                     (seq-some (lambda (folder)
                                 (gm/bagatelle-eca-herdr--dir-holds-p folder cwd))
@@ -249,7 +251,8 @@ TEMPLATE and CWD go into the registry entry.  Return NAME."
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-spawn (name task-file cwd template out-file)
   "Create a chat for herdr terminal NAME and send it TASK-FILE's text.
-The chat goes in the ECA session whose workspace holds CWD; TEMPLATE
+The chat goes in the ECA session whose workspace holds CWD, else in
+any running session; TEMPLATE
 is recorded.  Registration completes before this returns.  OUT-FILE
 receives the JSON result."
   (gm/bagatelle-eca-herdr--with-result out-file
@@ -257,8 +260,7 @@ receives the JSON result."
     (gm/bagatelle-eca-herdr--check-name name)
     (when (gm/bagatelle-eca-herdr--entry name)
       (error "Terminal %s exists already" name))
-    (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
-                       (error "No running ECA session covering %s" cwd)))
+    (let ((session (gm/bagatelle-eca-herdr--session-for cwd))
           (text (gm/bagatelle-eca-herdr--read-file task-file)))
       (let ((buffer (gm/bagatelle-eca-herdr--open-chat session)))
         (with-current-buffer buffer
@@ -384,13 +386,13 @@ An error becomes the object {\"error\": MESSAGE}."
             (gm/bagatelle-eca-herdr--chat-buffers)))
 
 (defun gm/bagatelle-eca-herdr--new-chat (title cwd)
-  "Create a chat titled TITLE in the session whose workspace holds CWD.
-Return its buffer."
-  (let ((session (or (gm/bagatelle-eca-herdr--session-for cwd)
-                     (error "No running ECA session covering %s" cwd))))
-    (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
-      (setq-local eca-chat--custom-title title)
-      (current-buffer))))
+  "Create a chat titled TITLE and return its buffer.
+It goes in the ECA session whose workspace holds CWD, else in any
+running session."
+  (with-current-buffer (gm/bagatelle-eca-herdr--open-chat
+                        (gm/bagatelle-eca-herdr--session-for cwd))
+    (setq-local eca-chat--custom-title title)
+    (current-buffer)))
 
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
@@ -414,9 +416,9 @@ title CHAT."
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
   "Find the chat whose id or title is CHAT, or create it; return its id.
-A new chat goes in the ECA session whose workspace holds CWD and gets
-CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
-{\"error\"}."
+A new chat goes in the ECA session whose workspace holds CWD, else in
+any running session, and gets CHAT as its title.  Return base64
+JSON: {\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (list :chat_id (buffer-local-value

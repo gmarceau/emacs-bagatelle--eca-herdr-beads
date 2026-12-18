@@ -18,8 +18,8 @@ class GoatbetweenApp(cli.Application):
     """Stand in for the ECA chat CHAT (its id or its title) in this tab.
 
     With no chat of that id or title, create one titled CHAT in the ECA
-    session whose workspace holds --cwd.  Exits when the chat buffer is
-    killed.
+    session whose workspace holds --cwd, else in any running session.
+    Exits when the chat buffer is killed.
     """
 
     PROGNAME = "eca-herdr-goatbetween"
