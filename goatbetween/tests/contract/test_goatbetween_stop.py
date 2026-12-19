@@ -14,7 +14,7 @@ from typing import Any
 from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_send import chat_answers
 from tests.contract.test_goatbetween_tab import start
-from tests.support import FakeEmacsclient, HcCore, b64_json, wait_for, wait_until
+from tests.support import GONE, FakeEmacsclient, HcCore, answer, wait_for, wait_until
 
 # A parent that reports its status and logs what hc types into it.
 PARENT = """
@@ -25,20 +25,6 @@ with open(sys.argv[1], "ab", buffering=0) as log:
     while True:
         log.write(os.read(0, 4096))
 """
-
-
-def answer(match: str, obj: object, then: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Return one answer of the fake Emacs: `obj` as an entry point prints it."""
-    given: dict[str, Any] = {"match": match, "stdout": b64_json(obj)}
-    if then is not None:
-        given["then"] = then
-    return given
-
-
-# Emacs once the chat buffer is gone.
-GONE = [answer("goatbetween-attach", {"chat_id": "c1"}),
-        answer("goatbetween-close", {"closed": False}),
-        answer("goatbetween-status", {"live": False})]
 
 
 def running_chat() -> list[dict[str, Any]]:

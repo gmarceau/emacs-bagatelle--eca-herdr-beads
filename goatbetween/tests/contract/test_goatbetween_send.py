@@ -14,7 +14,7 @@ from typing import Any
 
 from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_tab import start
-from tests.support import Background, FakeEmacsclient, HcCore, b64_json, wait_for, wait_until
+from tests.support import Background, FakeEmacsclient, HcCore, answer, wait_for, wait_until
 
 # A program that reports its status, so the core tags its sends.
 REPORTER = "import sys, time; sys.stdout.write(sys.argv[1]); sys.stdout.flush(); time.sleep(600)"
@@ -26,9 +26,6 @@ def chat_answers(status: str, turns: int) -> list[dict[str, Any]]:
     As in ECA, a prompt sent to an idle chat starts its turn before submit
     returns: from then on the chat is running.  A busy chat queues it.
     """
-    def answer(match: str, obj: object) -> dict[str, Any]:
-        return {"match": match, "stdout": b64_json(obj)}
-
     submit = answer("goatbetween-submit", {"queued": status != "idle"})
     if status == "idle":
         submit["then"] = chat_answers("running", turns)

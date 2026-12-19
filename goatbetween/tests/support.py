@@ -34,6 +34,21 @@ def b64_json(obj: object) -> str:
     return '"' + base64.b64encode(json.dumps(obj).encode()).decode("ascii") + '"'
 
 
+def answer(match: str, obj: object, then: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Return one answer of the fake Emacs, in the answers file's format:
+    `obj` as an entry point prints it, then the answers `then` if given."""
+    given: dict[str, Any] = {"match": match, "stdout": b64_json(obj)}
+    if then is not None:
+        given["then"] = then
+    return given
+
+
+# The fake Emacs's answers once chat c1's buffer is gone.
+GONE = [answer("goatbetween-attach", {"chat_id": "c1"}),
+        answer("goatbetween-close", {"closed": False}),
+        answer("goatbetween-status", {"live": False})]
+
+
 @dataclass
 class FakeEmacsclient:
     """The fake emacsclient: its path, the calls it got, the answers it gives."""
@@ -77,10 +92,7 @@ class FakeEmacsclient:
         self.answer_json("goatbetween-attach", {"chat_id": "c1"})
         self.answer_json("goatbetween-submit", {"queued": status != "idle"})
         self.answer_json("goatbetween-stop", {"stopped": status != "idle"})
-        gone = [{"match": f"goatbetween-{name}", "stdout": b64_json(obj)} for name, obj in
-                (("attach", {"chat_id": "c1"}), ("close", {"closed": False}),
-                 ("status", {"live": False}))]
-        self.answer_json("goatbetween-close", {"closed": title is not None}, then=gone)
+        self.answer_json("goatbetween-close", {"closed": title is not None}, then=GONE)
         self.answer_json("goatbetween-status",
                          {"live": False} if title is None
                          else {"live": True, "title": title, "status": status,
