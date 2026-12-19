@@ -297,5 +297,16 @@ killed under."
                        '((closed . t))))
         (should-not (buffer-live-p (car buffers)))))))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-close/ignores-kill-queries ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-test-with-stops
+      (let ((kill-buffer-query-functions
+             (cons (lambda () (not (local-variable-p 'eca-chat--id)))
+                   kill-buffer-query-functions)))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
+                       '((closed . t))))
+        (should-not (buffer-live-p (car buffers)))))))
+
 (provide 'bagatelle--eca-herdr-beads-eca-herdr-test)
 ;;; bagatelle--eca-herdr-beads-eca-herdr-test.el ends here

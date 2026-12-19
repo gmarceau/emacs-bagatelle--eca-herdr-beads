@@ -526,8 +526,10 @@ JSON: {\"closed\"}, false when the chat was gone already, or
           (gm/bagatelle-eca-herdr--stop-turn buffer))
         ;; ECA's kill hook tidies the session (drops the chat, moves
         ;; windows to a sibling chat) only for a kill a person asked
-        ;; for, which it tells by `this-command'.
-        (let ((this-command #'kill-buffer))
+        ;; for, which it tells by `this-command'.  No query may stop
+        ;; it: one would wait in the daemon's minibuffer, unseen.
+        (let ((this-command #'kill-buffer)
+              (kill-buffer-query-functions nil))
           (kill-buffer buffer)))
       (list :closed (if buffer t json-false)))))
 
