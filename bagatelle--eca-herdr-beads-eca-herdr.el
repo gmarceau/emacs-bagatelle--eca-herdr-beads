@@ -409,16 +409,17 @@ An error becomes the object {\"error\": MESSAGE}."
 (defun gm/bagatelle-eca-herdr--new-chat (title cwd)
   "Create a chat titled TITLE and return its buffer.
 It goes in the ECA session whose workspace holds CWD, else in any
-running session."
+running session.  With TITLE nil, ECA titles the chat itself."
   (let ((session (gm/bagatelle-eca-herdr--session-for cwd)))
     (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
-      (setq-local eca-chat--custom-title title)
-      ;; As `eca-chat-rename' does, so that ECA's tab line and
-      ;; eca-workspaces show the title.  Both are private to ECA.
-      (when (fboundp 'eca-chat--invalidate-tab-line-cache)
-        (eca-chat--invalidate-tab-line-cache session))
-      (when (fboundp 'eca-chat--notify-status-changed)
-        (eca-chat--notify-status-changed session))
+      (when title
+        (setq-local eca-chat--custom-title title)
+        ;; As `eca-chat-rename' does, so that ECA's tab line and
+        ;; eca-workspaces show the title.  Both are private to ECA.
+        (when (fboundp 'eca-chat--invalidate-tab-line-cache)
+          (eca-chat--invalidate-tab-line-cache session))
+        (when (fboundp 'eca-chat--notify-status-changed)
+          (eca-chat--notify-status-changed session)))
       (current-buffer))))
 
 (defun gm/bagatelle-eca-herdr--count-turn (&rest _)
@@ -444,6 +445,12 @@ title CHAT."
         (car matches))
       (gm/bagatelle-eca-herdr--new-chat chat cwd)))
 
+(defun gm/bagatelle-eca-herdr--attached (buffer)
+  "Count the finished turns of chat BUFFER from now on; return its id, as a plist."
+  (with-current-buffer buffer
+    (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
+  (list :chat_id (buffer-local-value 'eca-chat--id buffer)))
+
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
   "Find the chat whose id or title is CHAT, or create it; return its id.
@@ -452,10 +459,20 @@ any running session, and gets CHAT as its title.  Return base64
 JSON: {\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
-    (let ((buffer (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)))
-      (with-current-buffer buffer
-        (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
-      (list :chat_id (buffer-local-value 'eca-chat--id buffer)))))
+    (gm/bagatelle-eca-herdr--attached
+     (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd)
+  "Create a new chat, untitled, and return its id.
+It goes in the ECA session whose workspace holds CWD, else in any
+running session; ECA titles it from its first prompt.  This is the
+chat of a goatbetween started with --new, as the subagent-eca
+template does.  Return base64 JSON: {\"chat_id\"}, or {\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (gm/bagatelle-eca-herdr--attached
+     (gm/bagatelle-eca-herdr--new-chat nil cwd))))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)

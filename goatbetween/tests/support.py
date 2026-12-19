@@ -7,6 +7,7 @@ which should not be imported by hand.
 import base64
 import json
 import os
+import shlex
 import sys
 import threading
 import time
@@ -16,6 +17,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from plumbum import ProcessExecutionError, local
+
+from eca_herdr_goatbetween.osc import report
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
@@ -182,6 +185,46 @@ class HcCore:
         """Return `hc get --json` of `terminal`."""
         obj: dict[str, Any] = json.loads(self.hc("get", "--json", terminal))
         return obj
+
+    def add_template(self, name: str, *command: str) -> None:
+        """Give this core the template `name`, with no body, that runs `command`.
+
+        The core runs a template's command with a shell, so each word is quoted.
+        """
+        templates = Path(self.env["XDG_CONFIG_HOME"]) / "herdr-core" / "templates"
+        templates.mkdir(parents=True, exist_ok=True)
+        (templates / f"{name}.md").write_text(
+            f"---\nname: {name}\ndescription: test template {name}\n"
+            f"command: {shlex.join(command)}\n---\n")
+
+    def as_terminal(self, address: str) -> "HcCore":
+        """Return hc as run from inside the terminal `address`."""
+        return HcCore(self.socket, {**self.env, "HC_TERMINAL_ID": address,
+                                    "HC_TERMINAL_SOCKET": self.socket})
+
+
+# A tab that reports `argv[1]` (an OSC 7501 report, so that the core tags
+# its sends) and appends what is typed into it to the file `argv[2]`.
+LOGGER = """
+import os, sys, tty
+sys.stdout.write(sys.argv[1]); sys.stdout.flush()
+tty.setraw(0)
+with open(sys.argv[2], "ab") as log:
+    while chunk := os.read(0, 4096):
+        log.write(chunk); log.flush()
+"""
+
+
+def lead_tab(hc_core: HcCore, log: Path) -> tuple[str, HcCore]:
+    """Start a tab named lead that logs what it gets to `log`, as an agent would.
+
+    Return its address and hc as run from inside it.
+    """
+    address = str(json.loads(hc_core.hc(
+        "run", "--bg", "--json", "--name", "lead", sys.executable, "-c", LOGGER,
+        report("working", app="claude"), str(log)))["address"])
+    wait_until(lambda: bool(hc_core.get(address).get("status")), timeout=10)
+    return address, hc_core.as_terminal(address)
 
 
 def wait_for[T](probe: Callable[[], T | None], timeout: float = 5.0) -> T:

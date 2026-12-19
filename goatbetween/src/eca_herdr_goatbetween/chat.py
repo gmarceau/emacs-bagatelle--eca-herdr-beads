@@ -72,6 +72,10 @@ class Chats:
         """Find the chat whose id or title is `chat`, or create it; return its id."""
         return str(self.call("attach", chat, cwd)["chat_id"])
 
+    def create(self, cwd: str) -> str:
+        """Create a new, untitled chat for `cwd`; return its id.  ECA titles it later."""
+        return str(self.call("create", cwd)["chat_id"])
+
     def state(self, chat_id: str) -> ChatState | None:
         """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
         obj = self.call("status", chat_id)

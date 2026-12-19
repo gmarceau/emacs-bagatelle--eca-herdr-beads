@@ -451,8 +451,34 @@ costs two `hc` calls (about 10 ms each) per shell command of the chat.
 The sender of a tagged send must have reported its status, which a
 goatbetween does from its first poll.
 
-On the Emacs side it calls five functions of the eca-herdr file
+#### ECA subagents: the subagent-eca template
+
+`eca-herdr-goatbetween --new` (instead of a CHAT) always creates a new
+chat, untitled (ECA titles it from its first prompt), in the session
+whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
+runs it, through a thin entry point in `~/skills/skills/eca-herdr/`
+(`goatbetween`, which runs this repo's main checkout with `uv run
+--project`). The template has no body, because hc types a template's
+first message as a plain paste, without the `<hc from>` envelope that
+tells the chat who asked. So a subagent starts in two steps, from the
+caller's own tab:
+
+    hc run --bg --name w1 --cwd <repo> subagent-eca
+    hc send w1 '<protocol>
+
+    <bead id>: <title>'
+
+The chat gets the task as `<hc from="t3 lead">…</hc>`, and so knows
+whom to report to: it ends with `hc send t3 'REPORT: done — …'`, which
+reaches the caller as `<hc from="t5 w1">REPORT: done — …</hc>`
+(the chat sends as its tab, above). `hc wait w1` follows the chat's
+turns as for any goatbetween tab. The protocol text (`subagent-eca-
+protocol.md` next to the template) says the same as hc-subagents'
+`subagent.md`, plus the report by `hc send`.
+
+On the Emacs side it calls six functions of the eca-herdr file
 through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-attach`,
+`gm/bagatelle-eca-herdr-goatbetween-create` (a new chat, for `--new`),
 `gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
 turns), `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the
 text, or queues it while the chat is busy; the text goes base64 on the

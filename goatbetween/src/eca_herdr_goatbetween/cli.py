@@ -21,6 +21,9 @@ class GoatbetweenApp(cli.Application):
 
     With no chat of that id or title, create one titled CHAT in the ECA
     session whose workspace holds --cwd, else in any running session.
+    With --new instead of CHAT, always create a new chat there, untitled:
+    ECA titles it from its first prompt.  The subagent-eca template runs
+    this, and its caller then sends the task with `hc send`.
     Exits when the chat buffer is killed.  Text pasted (as `hc send`
     does) or typed into the tab goes to the chat as its next prompt when
     Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
@@ -43,11 +46,15 @@ class GoatbetweenApp(cli.Application):
     interval = cli.SwitchAttr("--interval", float, default=1.0,
                               help="seconds between two polls")
     hc = cli.SwitchAttr("--hc", str, default="hc", help="the hc to run")
+    new = cli.Flag("--new", help="stand in for a new chat, instead of CHAT")
 
-    def main(self, chat: str) -> int:
-        """Stand in for CHAT until its buffer is killed."""
+    def main(self, chat: str = "") -> int:
+        """Stand in for CHAT, or a new chat, until its buffer is killed."""
+        if (chat == "") != self.new:
+            print("eca-herdr-goatbetween: give either CHAT or --new", file=sys.stderr)
+            return 2
         emacs = Emacs(client=self.emacsclient, socket=self.socket)
-        return asyncio.run(tab.run(Chats(emacs), chat, self.cwd or os.getcwd(),
+        return asyncio.run(tab.run(Chats(emacs), chat or None, self.cwd or os.getcwd(),
                                    sys.stdout, interval=self.interval,
                                    own=OwnTab.of(os.environ, self.hc)))
 

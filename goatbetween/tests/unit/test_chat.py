@@ -43,6 +43,14 @@ def test_attach_raises_the_error_emacs_gives(fake_emacsclient: FakeEmacsclient) 
         chats(fake_emacsclient).attach("x", "/w")
 
 
+def test_create_sends_only_the_cwd(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c7"})
+    assert chats(fake_emacsclient).create("/w") == "c7"
+    assert fake_emacsclient.calls() == [[
+        "-s", "/tmp/s", "-e", '(gm/bagatelle-eca-herdr-goatbetween-create "/w")',
+    ]]
+
+
 def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "T", "status": "running"})

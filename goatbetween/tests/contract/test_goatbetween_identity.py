@@ -16,18 +16,7 @@ from pathlib import Path
 
 from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_send import open_tab
-from tests.support import FakeEmacsclient, HcCore, wait_for, wait_until
-
-
-# A tab that reports `argv[1]` and appends what is typed into it to the file `argv[2]`.
-LOGGER = """
-import os, sys, tty
-sys.stdout.write(sys.argv[1]); sys.stdout.flush()
-tty.setraw(0)
-with open(sys.argv[2], "ab") as log:
-    while chunk := os.read(0, 4096):
-        log.write(chunk); log.flush()
-"""
+from tests.support import LOGGER, FakeEmacsclient, HcCore, wait_for, wait_until
 
 
 def as_the_chat(hc_core: HcCore, chat_id: str) -> HcCore:
@@ -74,6 +63,8 @@ def test_a_send_from_the_chat_is_tagged_with_the_tab(
     receiver = str(json.loads(hc_core.hc(
         "run", "--bg", "--json", "--name", "receiver", sys.executable, "-c", LOGGER,
         report("idle", app="claude"), str(log)))["address"])
+    # hc tags a send only to a tab that has reported its status.
+    wait_until(lambda: bool(hc_core.get(receiver).get("status")), timeout=10)
 
     chat.send(receiver, "hello")
     # (hc does not tag a send a tab makes to itself.)

@@ -74,9 +74,10 @@ class Goatbetween:
     run on different threads: a lock keeps a poll that began before a
     submit from reporting after it.  Once the chat is found, `label`
     gets its id, to label the tab with it (nothing to do outside a tab).
+    A `chat` of None stands for a new chat, created on the first poll.
     """
 
-    def __init__(self, chats: Chats, chat: str, cwd: str, emit: Callable[[str], None],
+    def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
                  label: Callable[[str], None] | None = None) -> None:
         self.chats = chats
         self.chat = chat
@@ -86,13 +87,15 @@ class Goatbetween:
         self.labelled = label is None
         self.chat_id: str | None = None
         self.shown: View | None = None
-        self.title = chat
+        self.title = "a new chat" if chat is None else chat
         self.turns: int | None = None
         self.lock = threading.Lock()
 
     def line(self) -> str:
         """Return the status line, or what the tab says before it found the chat."""
         if self.shown is None:
+            if self.chat is None:
+                return "ECA chat · creating a new chat in Emacs"
             return f'ECA chat "{self.title}" · looking for it in Emacs'
         return self.shown.line()
 
@@ -120,7 +123,8 @@ class Goatbetween:
         answers with an error and `HcError` when labelling fails.
         """
         if self.chat_id is None:
-            self.chat_id = self.chats.attach(self.chat, self.cwd)
+            self.chat_id = (self.chats.create(self.cwd) if self.chat is None
+                            else self.chats.attach(self.chat, self.cwd))
         if not self.labelled and self.label is not None:
             self.label(self.chat_id)
             self.labelled = True

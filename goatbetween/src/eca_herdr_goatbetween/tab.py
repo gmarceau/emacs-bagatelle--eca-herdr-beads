@@ -38,7 +38,7 @@ class Tab:
     draws the rest on the output of its app session.
     """
 
-    def __init__(self, chats: Chats, chat: str, cwd: str, out: TextIO,
+    def __init__(self, chats: Chats, chat: str | None, cwd: str, out: TextIO,
                  interval: float = 1.0, own: OwnTab | None = None) -> None:
         self.loop = asyncio.get_running_loop()
         self.out = out
@@ -179,9 +179,11 @@ class Tab:
         return self.done.result()
 
 
-async def run(chats: Chats, chat: str, cwd: str, out: TextIO, interval: float = 1.0,
+async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: float = 1.0,
               own: OwnTab | None = None) -> int:
     """Run the tab of `chat` until the chat is gone; return the exit code.
+
+    A `chat` of None is a new chat, created when the tab starts.
 
     `own` is the herdr-core tab this runs in, if any: it gets labelled
     with the chat's id.  0 when the chat buffer was killed or the tab

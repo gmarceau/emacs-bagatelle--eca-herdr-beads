@@ -136,6 +136,21 @@ buffer-local variables the fake buffers get.  The new chats that
                                       (gm/bagatelle-eca-herdr-goatbetween-status "new-id")))
                    "Brand «new»"))))
 
+;; (The fake `eca-chat-title' returns the custom title, nil when unset.)
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/always-a-new-untitled-chat ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (let ((refreshed nil))
+      (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
+                 (lambda (&optional _session) (push 'tab-line refreshed))))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-create "/w"))
+                       '((chat_id . "new-id")))))
+      (should-not refreshed))
+    (should (= (length created) 1))
+    (with-current-buffer (car created)
+      (should-not eca-chat--custom-title)
+      (should (memq #'gm/bagatelle-eca-herdr--count-turn eca-chat-finished-hook)))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode

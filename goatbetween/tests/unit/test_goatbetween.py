@@ -237,3 +237,16 @@ def test_a_failed_label_shows_and_is_tried_again(fake_emacsclient: FakeEmacsclie
     assert goat.step()
     assert tries == ["c1", "c1"]
     assert reports[-1] == osc("Fix", "idle")
+
+
+def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    reports: list[str] = []
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), None, "/w", reports.append)
+    assert goat.line() == "ECA chat · creating a new chat in Emacs"
+    assert goat.step() and goat.step()
+    assert (fake_emacsclient.called("create"), fake_emacsclient.called("attach")) == (1, 0)
+    assert goat.chat_id == "c1"
+    assert reports == [osc("Empty chat", "idle")]
