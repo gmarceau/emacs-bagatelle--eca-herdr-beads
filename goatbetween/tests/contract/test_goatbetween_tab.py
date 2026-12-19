@@ -2,7 +2,7 @@
 
 import json
 
-from tests.support import GOATBETWEEN, FakeEmacsclient, HcCore, wait_for
+from tests.support import GOATBETWEEN, FakeEmacsclient, HcCore, wait_for, wait_until
 
 
 def start(hc_core: HcCore, fake: FakeEmacsclient) -> str:
@@ -25,10 +25,9 @@ def test_the_tab_shows_the_chat_and_follows_its_state(
 ) -> None:
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     address = start(hc_core, fake_emacsclient)
-    wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)
-
-    screen = hc_core.hc("read", address)
-    assert 'ECA chat "Fix the tests" · idle · no transcript here' in screen
+    # The tab reports idle as it starts, then the chat's own state.
+    wait_until(lambda: 'ECA chat "Fix the tests" · idle · no transcript here'
+               in hc_core.hc("read", address), timeout=10)
     assert hc_core.get(address)["status"] == {
         "app": "eca", "msg": "Fix the tests", "state": "idle"}
 

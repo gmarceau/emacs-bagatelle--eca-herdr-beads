@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads-herdr.el --- List, pick and send to Claude agents in herdr  -*- lexical-binding: t -*-
+;;; bagatelle--eca-herdr-beads-herdr.el --- List, pick and send to the agents in herdr, ECA chats included  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
@@ -20,18 +20,31 @@
 
 ;;; Commentary:
 
-;; The Claude Code agents running in herdr, through herdr.el
-;; (https://github.com/srnnkls/herdr.el), which talks to herdr-core
-;; over its socket:
+;; The agents running in herdr (Claude Code, Codex, ECA chats ...),
+;; through herdr.el (https://github.com/srnnkls/herdr.el), which talks
+;; to herdr-core over its socket:
 ;;
-;; - `gm/bagatelle-herdr-claude-terminals' lists them.
-;; - `gm/bagatelle-herdr-read-claude-terminal' picks one with
-;;   herdr.el's `herdr-read-agent', the agent used last first.
-;; - `gm/bagatelle-herdr-send-claude' sends the region, or text read in
-;;   the minibuffer (RET there refuses blank text), to the one picked with `herdr-agent-prompt', which
-;;   keeps a draft half typed in Claude's prompt.
+;; - `gm/bagatelle-herdr-agents' lists them.
+;; - `gm/bagatelle-herdr-read-agent' picks one with herdr.el's
+;;   `herdr-read-agent', the agent used last first.
+;; - `gm/bagatelle-herdr-send' sends the region, or text read in the
+;;   minibuffer (RET there refuses blank text), to the one picked with
+;;   `herdr-agent-prompt', which keeps a draft half typed in Claude's
+;;   prompt.
 ;;
 ;; The main file loads this one and binds the send command to C-c e h.
+;;
+;; ECA chats: an ECA chat stands in herdr-core as its goatbetween tab
+;; (goatbetween/ in this repo), which reports the app "eca".  This file
+;; registers the goatbetween as a herdr.el harness, named after its
+;; program `eca-herdr-goatbetween' (herdr.el runs a harness's name as
+;; its program), and maps the app "eca" to it in
+;; `herdr-agent-app-kinds'.  herdr.el then lists, picks, sends to and
+;; attaches ECA chats like any agent; starting the harness runs
+;; `eca-herdr-goatbetween --new' (a new chat), and resuming it runs
+;; `eca-herdr-goatbetween CHAT', offering the live ECA chats of the
+;; directory (`gm/bagatelle-eca-herdr-chats-in').  The program must be
+;; on herdr-core's PATH: `task install:goatbetween' puts it there.
 ;;
 ;; herdr.el's pickers all read through `herdr-read-entry', which must
 ;; match and gives no default.  ido-completing-read+ then offers an
@@ -50,22 +63,39 @@
 (require 'subr-x)
 (require 'herdr)
 (require 'herdr-agent)
+(require 'bagatelle--eca-herdr-beads-eca-herdr)
 
-(defun gm/bagatelle-herdr-claude-terminals ()
-  "Return the entries of the Claude Code agents running in herdr.
-They are the entries of `herdr-agent-sessions' whose `agent' is
-exactly \"claude\"."
-  (seq-filter (lambda (entry) (equal (alist-get 'agent entry) "claude"))
-              (herdr-agent-sessions)))
+;;;; The goatbetween harness (ECA chats)
 
-(defun gm/bagatelle-herdr-read-claude-terminal (&optional prompt)
-  "Ask for a Claude agent in herdr with PROMPT and return its entry.
-PROMPT defaults to \"Claude agent: \".  The picker is
-`herdr-read-agent', which puts the agent used last first.  Signal
-`user-error' when no Claude agent runs."
-  (let ((claude (gm/bagatelle-herdr-claude-terminals)))
-    (unless claude (user-error "No Claude agent is running in herdr"))
-    (herdr-read-agent (or prompt "Claude agent: ") claude)))
+(defconst gm/bagatelle-herdr-goatbetween-harness "eca-herdr-goatbetween"
+  "The harness kind of a goatbetween tab, which stands in for an ECA chat.
+herdr.el starts a harness by running its kind as the program, so this
+is the goatbetween's program name.")
+
+(herdr-agent-register-harness
+ gm/bagatelle-herdr-goatbetween-harness
+ :label "ECA"
+ :arguments '((start "--new") (resume :reference))
+ :sessions #'gm/bagatelle-eca-herdr-chats-in)
+
+(add-to-list 'herdr-agent-app-kinds
+             (cons "eca" gm/bagatelle-herdr-goatbetween-harness))
+
+;;;; Listing, picking and sending
+
+(defun gm/bagatelle-herdr-agents ()
+  "Return the entries of the agents running in herdr, ECA chats included.
+They are the entries of `herdr-agent-sessions'."
+  (herdr-agent-sessions))
+
+(defun gm/bagatelle-herdr-read-agent (&optional prompt)
+  "Ask for an agent in herdr with PROMPT and return its entry.
+PROMPT defaults to \"Agent: \".  The picker is `herdr-read-agent',
+which puts the agent used last first.  Signal `user-error' when no
+agent runs."
+  (let ((agents (gm/bagatelle-herdr-agents)))
+    (unless agents (user-error "No agent is running in herdr"))
+    (herdr-read-agent (or prompt "Agent: ") agents)))
 
 (defun gm/bagatelle-herdr--exit-unless-blank ()
   "Exit the minibuffer, unless its text is blank.
@@ -89,24 +119,28 @@ RET on blank text keeps the minibuffer open and shows
   (read-from-minibuffer prompt nil gm/bagatelle-herdr--text-map))
 
 ;;;###autoload
-(defun gm/bagatelle-herdr-send-claude (text &optional entry)
-  "Send TEXT to the Claude agent ENTRY in herdr and submit it.
+(defun gm/bagatelle-herdr-send (text &optional entry)
+  "Send TEXT to the agent ENTRY in herdr and submit it.
 Interactively, TEXT is the active region, or else read in the
 minibuffer, where RET refuses blank text, and ENTRY is read with
-`gm/bagatelle-herdr-read-claude-terminal'.  From Lisp, ENTRY nil
-reads it too.  TEXT goes through `herdr-agent-prompt': a draft
-standing in Claude's prompt is set aside with Claude's stash key and
-comes back after TEXT, rather than making herdr-core hold TEXT and
-drop it.  The agent becomes the one used last."
+`gm/bagatelle-herdr-read-agent'.  From Lisp, ENTRY nil reads it too.
+ENTRY may be any agent, an ECA chat's goatbetween tab included.  TEXT
+goes through `herdr-agent-prompt': a draft standing in Claude's prompt
+is set aside with Claude's stash key and comes back after TEXT, rather
+than making herdr-core hold TEXT and drop it.  The agent becomes the
+one used last."
   (interactive
    (list (if (use-region-p)
              (buffer-substring-no-properties (region-beginning) (region-end))
-           (gm/bagatelle-herdr--read-text "Send to Claude: "))))
+           (gm/bagatelle-herdr--read-text "Send to agent: "))))
   (when (string-blank-p text) (user-error "Nothing to send"))
-  (let* ((entry (or entry (gm/bagatelle-herdr-read-claude-terminal)))
+  (let* ((entry (or entry (gm/bagatelle-herdr-read-agent)))
          (target (cons (alist-get 'server_key entry) (alist-get 'terminal_id entry))))
     (herdr-agent-prompt target text)
     (message "Sent to %s" (or (alist-get 'name entry) (cdr target)))))
+
+(define-obsolete-function-alias 'gm/bagatelle-herdr-send-claude
+  #'gm/bagatelle-herdr-send "2026-12-19")
 
 (defun gm/bagatelle-herdr--ido-first-default (read-entry &rest args)
   "Call READ-ENTRY with ARGS, the first choice as default under ido-cr+.

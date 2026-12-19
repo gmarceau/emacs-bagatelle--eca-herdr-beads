@@ -1,14 +1,15 @@
 """Layer 1: status mapping, the status line, polling and submitting."""
 
 import base64
+import threading
 
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import Goatbetween, View
+from eca_herdr_goatbetween.goatbetween import STARTING, Goatbetween, View
 from eca_herdr_goatbetween.hc import HcError
-from tests.support import FakeEmacsclient
+from tests.support import FakeEmacsclient, wait_until
 
 
 def view(title: str, status: str) -> View:
@@ -54,7 +55,8 @@ def test_osc_reports_state_kind_and_title() -> None:
 def make(fake: FakeEmacsclient) -> tuple[Goatbetween, list[str]]:
     """Return a goatbetween on `fake` and the list its reports go to."""
     reports: list[str] = []
-    return Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", reports.append), reports
+    return Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", reports.append,
+                       attach_timeout=0.2), reports
 
 
 def test_reports_only_on_change_and_stops_when_the_chat_dies(
@@ -128,6 +130,84 @@ def test_submit_reports_working_at_once(fake_emacsclient: FakeEmacsclient) -> No
     assert reports[-1] == osc("Fix", "idle")
 
 
+class SlowChats(Chats):
+    """Chats whose submit records the reports made so far, and whose poll can wait.
+
+    `hold` makes the next `state` wait until `release` is set; the poll
+    answers idle, as a poll that read the chat before the submit would.
+    """
+
+    def __init__(self, reports: list[str]) -> None:
+        super().__init__(Emacs(client="/nonexistent"))
+        self.reports = reports
+        self.seen_at_submit: list[str] | None = None
+        self.polling = threading.Event()
+        self.release = threading.Event()
+        self.hold = False
+
+    def attach(self, chat: str, cwd: str) -> str:
+        return "c1"
+
+    def state(self, chat_id: str) -> ChatState | None:
+        if self.hold:
+            self.polling.set()
+            self.release.wait(5)
+        return ChatState("Fix", "idle")
+
+    def submit(self, chat_id: str, text: str) -> bool:
+        self.seen_at_submit = list(self.reports)
+        return True
+
+
+def test_submit_reports_working_before_it_asks_emacs() -> None:
+    """herdr.el blocks the chat's Emacs on the core's answer to a send, which
+    waits for the turn to start: the report must not wait for Emacs."""
+    reports: list[str] = []
+    chats = SlowChats(reports)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append)
+    goat.step()
+    assert goat.submit("go")
+    assert chats.seen_at_submit == [osc("Fix", "idle"), osc("Fix", "running")]
+
+
+def test_a_poll_that_began_before_a_submit_does_not_end_its_turn() -> None:
+    reports: list[str] = []
+    chats = SlowChats(reports)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append)
+    goat.step()
+    chats.hold = True
+    poll = threading.Thread(target=goat.step)
+    poll.start()
+    assert chats.polling.wait(5)
+    submit = threading.Thread(target=goat.submit, args=("go",))
+    submit.start()
+    wait_until(lambda: reports[-1] == osc("Fix", "running"))
+    chats.release.set()       # the old poll answers idle, then the submit goes
+    poll.join(5)
+    submit.join(5)
+    assert reports == [osc("Fix", "idle"), osc("Fix", "running")]
+
+
+def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
+    """A send right after the tab started reports working, then goes once
+    the chat is found and the tab labelled."""
+    reports: list[str] = []
+    labels: list[str] = []
+    chats = SlowChats(reports)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append, label=labels.append)
+    goat.announce()
+    submit = threading.Thread(target=goat.submit, args=("go",))
+    submit.start()
+    wait_until(lambda: reports[-1] == osc("Fix", "running"))
+    assert chats.seen_at_submit is None
+    goat.step()
+    submit.join(5)
+    assert labels == ["c1"]
+    assert chats.seen_at_submit == [View("Fix", "idle", None, STARTING).osc(),
+                                    osc("Fix", "running")]
+    assert "looking for it in Emacs" not in goat.line()
+
+
 def test_submit_to_a_blocked_chat_keeps_it_blocked(fake_emacsclient: FakeEmacsclient) -> None:
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "waiting-answer")
@@ -139,6 +219,8 @@ def test_submit_to_a_blocked_chat_keeps_it_blocked(fake_emacsclient: FakeEmacscl
 def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEmacsclient) -> None:
     goat, reports = make(fake_emacsclient)
     assert not goat.submit("early")
+    assert reports == [osc("Fix", "running"),
+                       View.error("Fix", "no chat to send to yet").osc()]
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
     fake_emacsclient.reset()

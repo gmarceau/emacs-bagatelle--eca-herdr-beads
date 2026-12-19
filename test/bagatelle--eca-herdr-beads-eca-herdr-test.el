@@ -170,6 +170,25 @@ buffer-local variables the fake buffers get.  The new chats that
       (should (equal (cadr (should-error (gm/bagatelle-eca-herdr--session-for "/w")))
                      "No running ECA session")))))
 
+;; A fake session here is (FOLDER . CHAT-BUFFERS).
+(ert-deftest gm/bagatelle-eca-herdr-chats-in/the-holding-sessions-chats-newest-first ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("old" "Old one" idle)
+                                            ("new" "New one" idle)
+                                            ("far" "Elsewhere" idle))
+    (pcase-let ((`(,old ,new ,far) buffers))
+      (with-current-buffer old (setq buffer-display-time '(0 100)))
+      (with-current-buffer new (setq buffer-display-time '(0 200)))
+      (cl-letf (((symbol-function 'eca-vals) #'identity)
+                ((symbol-function 'eca--session-workspace-folders)
+                 (lambda (session) (list (car session))))
+                ((symbol-function 'eca-chat-buffers) #'cdr))
+        (let ((eca--sessions (list (list "/w" old new) (list "/x" far))))
+          (should (equal (gm/bagatelle-eca-herdr-chats-in "/w/sub")
+                         '(("new" "New one" (0 200)) ("old" "Old one" (0 100)))))
+          (should-not (gm/bagatelle-eca-herdr-chats-in "/elsewhere")))
+        (let ((eca--sessions nil))
+          (should-not (gm/bagatelle-eca-herdr-chats-in "/w")))))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/live-and-gone ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))
     (should (equal (gm/bagatelle-eca-herdr-test-decode

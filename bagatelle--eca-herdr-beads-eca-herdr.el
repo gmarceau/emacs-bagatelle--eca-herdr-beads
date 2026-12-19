@@ -422,6 +422,29 @@ running session.  With TITLE nil, ECA titles the chat itself."
           (eca-chat--notify-status-changed session)))
       (current-buffer))))
 
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-chats-in (directory)
+  "Return the live ECA chats of the sessions whose workspace holds DIRECTORY.
+Each is a list of its id, its title and the time its buffer was last
+shown (else now), newest first: the shape herdr.el's harness
+`:sessions' function answers, so that resuming the goatbetween harness
+offers them.  Answer nil when ECA is not loaded or runs no session."
+  (when (bound-and-true-p eca--sessions)
+    (let ((chats
+           (mapcan
+            (lambda (session)
+              (when (seq-some (lambda (folder)
+                                (gm/bagatelle-eca-herdr--dir-holds-p folder directory))
+                              (eca--session-workspace-folders session))
+                (mapcar (lambda (buffer)
+                          (list (buffer-local-value 'eca-chat--id buffer)
+                                (gm/bagatelle-eca-herdr--chat-title buffer)
+                                (or (buffer-local-value 'buffer-display-time buffer)
+                                    (current-time))))
+                        (seq-filter #'buffer-live-p (eca-chat-buffers session)))))
+            (eca-vals eca--sessions))))
+      (sort chats (lambda (a b) (time-less-p (nth 2 b) (nth 2 a)))))))
+
 (defun gm/bagatelle-eca-herdr--count-turn (&rest _)
   "Count one finished turn of this chat, for its goatbetween."
   (cl-incf gm/bagatelle-eca-herdr--turns))

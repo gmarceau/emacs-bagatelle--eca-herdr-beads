@@ -150,10 +150,10 @@ Wait until it is ready for input, and return its address."
     (alist-get 'address answer)))
 
 (defun gm/bagatelle-live-entry (name)
-  "Return the entry of the Claude agent NAME."
+  "Return the entry of the agent NAME."
   (or (seq-find (lambda (entry) (equal (alist-get 'name entry) name))
-                (gm/bagatelle-herdr-claude-terminals))
-      (error "No Claude agent named %s" name)))
+                (gm/bagatelle-herdr-agents))
+      (error "No agent named %s" name)))
 
 (defun gm/bagatelle-live-target (entry)
   "Return the (SERVER-KEY . TERMINAL) target of ENTRY."
@@ -177,7 +177,7 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
   (gm/bagatelle-live-with-core
     (gm/bagatelle-live-run bin "author")
     (gm/bagatelle-live-run bin "shell" "/bin/sh")
-    (let ((claude (gm/bagatelle-herdr-claude-terminals)))
+    (let ((claude (gm/bagatelle-herdr-agents)))
       (should (equal (mapcar (lambda (entry) (alist-get 'name entry)) claude)
                      '("author")))
       (should (equal (alist-get 'agent (car claude)) "claude"))
@@ -189,13 +189,13 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
   (gm/bagatelle-live-with-core
     (gm/bagatelle-live-run bin "author")
     (gm/bagatelle-live-run bin "second")
-    (gm/bagatelle-herdr-send-claude "warm up" (gm/bagatelle-live-entry "second"))
+    (gm/bagatelle-herdr-send "warm up" (gm/bagatelle-live-entry "second"))
     (let (offered)
       (cl-letf (((symbol-function 'completing-read)
                  (lambda (_prompt collection &rest _)
                    (setq offered (all-completions "" collection))
                    (car offered))))
-        (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
+        (let ((entry (gm/bagatelle-herdr-read-agent)))
           (should (= (length offered) 2))
           (should (equal (alist-get 'name entry) "second")))))))
 
@@ -206,14 +206,14 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
   (gm/bagatelle-live-with-core
     (gm/bagatelle-live-run bin "author")
     (gm/bagatelle-live-run bin "second")
-    (gm/bagatelle-herdr-send-claude "warm up" (gm/bagatelle-live-entry "second"))
+    (gm/bagatelle-herdr-send "warm up" (gm/bagatelle-live-entry "second"))
     (let ((completing-read-function #'ido-completing-read+)
           offered)
       (cl-letf (((symbol-function 'ido-completing-read)
                  (lambda (_prompt choices &rest _)
                    (setq offered choices)
                    (car choices))))
-        (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
+        (let ((entry (gm/bagatelle-herdr-read-agent)))
           (should-not (member "" offered))
           (should (= (length offered) 2))
           (should (equal (alist-get 'name entry) "second")))))))
@@ -224,7 +224,7 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
   (gm/bagatelle-live-with-core
     (gm/bagatelle-live-run bin "author")
     (let ((entry (gm/bagatelle-live-entry "author")))
-      (gm/bagatelle-herdr-send-claude "hello from the live test" entry)
+      (gm/bagatelle-herdr-send "hello from the live test" entry)
       (gm/bagatelle-live-wait-for (gm/bagatelle-live-target entry)
                                   "you said: hello from the live test"))))
 
@@ -252,7 +252,7 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
            (target (gm/bagatelle-live-target entry)))
       (herdr-agent-send-text target "half a thought")
       (gm/bagatelle-live-wait-for target "❯ half a thought")
-      (gm/bagatelle-herdr-send-claude "the message" entry)
+      (gm/bagatelle-herdr-send "the message" entry)
       (let ((screen (gm/bagatelle-live-wait-for
                      target "you said: the message\\(?:.\\|\n\\)*❯ half a thought")))
         (should-not (string-match-p "you said: .*half a thought" screen))))))

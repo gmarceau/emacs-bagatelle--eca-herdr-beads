@@ -120,6 +120,7 @@ class Tab:
     async def poll(self) -> None:
         """Poll the chat until it is gone or Emacs refuses it; then end the editor."""
         code = 0
+        self.goat.announce()
         try:
             while not self.done.done() and await asyncio.to_thread(self.goat.step):
                 self.session.app.invalidate()

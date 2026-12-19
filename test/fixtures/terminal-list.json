@@ -3,7 +3,7 @@
   "machines": [
     {
       "host": "host",
-      "id": "d078e872e79c57a0c87b9d2a525b0e6b",
+      "id": "6134c4d04fb48bf6735fbe686b71bc9c",
       "keeps_running_after_logout": null,
       "logout_linger_user": null,
       "name": "box",
@@ -22,7 +22,7 @@
         "/fixture/bin/claude"
       ],
       "cols": 200,
-      "created_ms": 1797535085030,
+      "created_ms": 1797650888752,
       "cwd": "/fixture/home/proj",
       "die_with_parent": false,
       "exit_code": null,
@@ -33,7 +33,7 @@
         ],
         "cwd": "/fixture/home/proj",
         "name": "cat",
-        "pid": 18464
+        "pid": 9648
       },
       "identity": "ghostty 1.3.2-dev",
       "keep": false,
@@ -43,7 +43,7 @@
       "name": "author",
       "notify": true,
       "parent": null,
-      "pid": 18464,
+      "pid": 9648,
       "reason": null,
       "reported": false,
       "rm": false,
@@ -63,7 +63,7 @@
         "/fixture/bin/codex"
       ],
       "cols": 200,
-      "created_ms": 1797535085055,
+      "created_ms": 1797650888777,
       "cwd": "/fixture/home/proj",
       "die_with_parent": false,
       "exit_code": null,
@@ -74,7 +74,7 @@
         ],
         "cwd": "/fixture/home/proj",
         "name": "cat",
-        "pid": 18466
+        "pid": 9650
       },
       "identity": "ghostty 1.3.2-dev",
       "keep": false,
@@ -84,7 +84,7 @@
       "name": "coder",
       "notify": true,
       "parent": null,
-      "pid": 18466,
+      "pid": 9650,
       "reason": null,
       "reported": false,
       "rm": false,
@@ -104,7 +104,7 @@
         "/fixture/bin/pi"
       ],
       "cols": 200,
-      "created_ms": 1797535085144,
+      "created_ms": 1797650888799,
       "cwd": "/fixture/home/proj",
       "die_with_parent": false,
       "exit_code": null,
@@ -115,7 +115,7 @@
         ],
         "cwd": "/fixture/home/proj",
         "name": "cat",
-        "pid": 18468
+        "pid": 9652
       },
       "identity": "ghostty 1.3.2-dev",
       "keep": false,
@@ -123,7 +123,7 @@
       "name": "pi-one",
       "notify": true,
       "parent": null,
-      "pid": 18468,
+      "pid": 9652,
       "reason": null,
       "reported": false,
       "rm": false,
@@ -144,7 +144,7 @@
         "-f"
       ],
       "cols": 200,
-      "created_ms": 1797535085204,
+      "created_ms": 1797650888822,
       "cwd": "/fixture/home/proj",
       "die_with_parent": false,
       "exit_code": null,
@@ -156,7 +156,7 @@
         ],
         "cwd": "/fixture/home/proj",
         "name": "zsh",
-        "pid": 18471
+        "pid": 9654
       },
       "identity": "ghostty 1.3.2-dev",
       "keep": false,
@@ -164,7 +164,7 @@
       "name": "shell",
       "notify": true,
       "parent": null,
-      "pid": 18471,
+      "pid": 9654,
       "reason": null,
       "reported": false,
       "rm": false,
@@ -179,12 +179,55 @@
       "turn": 0
     },
     {
+      "address": "t6",
+      "argv": [
+        "/fixture/bin/goat"
+      ],
+      "cols": 200,
+      "created_ms": 1797650889006,
+      "cwd": "/fixture/home/proj",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "cat"
+        ],
+        "cwd": "/fixture/home/proj",
+        "name": "cat",
+        "pid": 9664
+      },
+      "identity": "ghostty 1.3.2-dev",
+      "keep": false,
+      "labels": {},
+      "name": "chat",
+      "notify": true,
+      "parent": null,
+      "pid": 9664,
+      "reason": null,
+      "reported": true,
+      "rm": false,
+      "rows": 120,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": {
+        "app": "eca",
+        "msg": "Fix the tests",
+        "state": "idle"
+      },
+      "status_ms": 1797650889465,
+      "template": null,
+      "title": "",
+      "turn": 0
+    },
+    {
       "address": "box/t1",
       "argv": [
         "claude"
       ],
       "cols": 200,
-      "created_ms": 1797535085454,
+      "created_ms": 1797650888977,
       "cwd": "/fixture/box",
       "die_with_parent": false,
       "exit_code": null,
@@ -195,7 +238,7 @@
         ],
         "cwd": "/fixture/box",
         "name": "cat",
-        "pid": 18485
+        "pid": 9662
       },
       "identity": "ghostty 1.3.2-dev",
       "keep": false,
@@ -203,7 +246,7 @@
       "name": "far",
       "notify": true,
       "parent": null,
-      "pid": 18485,
+      "pid": 9662,
       "reason": null,
       "reported": false,
       "rm": false,

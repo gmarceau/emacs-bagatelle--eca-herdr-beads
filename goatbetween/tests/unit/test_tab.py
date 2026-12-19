@@ -16,6 +16,7 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.goatbetween import STARTING, View
 from tests.support import FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
@@ -86,7 +87,26 @@ def test_a_refused_attach_exits_1_and_says_why(fake_emacsclient: FakeEmacsclient
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
     code, out = run_tab(fake_emacsclient, lambda pipe: None)
     assert code == 1
-    assert out == 'eca-herdr-goatbetween: 2 chats are titled "Fix"\n'
+    # The tab reported idle as it started, before it looked for the chat.
+    assert out == (View("Fix", "idle", None, STARTING).osc()
+                   + 'eca-herdr-goatbetween: 2 chats are titled "Fix"\n')
+
+
+def test_the_tab_reports_before_it_asks_emacs_for_its_chat(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    """herdr.el starts the tab from the chat's Emacs and waits for its first
+    report, so the tab reports idle before Emacs answers it."""
+    fake_emacsclient.answer("goatbetween-attach", "", exit=1, stderr="can't find socket")
+
+    def emacs_comes_back(pipe: PipeInput) -> None:
+        wait_until(lambda: fake_emacsclient.called("attach") > 0)
+        fake_emacsclient.answer_chat(None)
+
+    code, out = run_tab(fake_emacsclient, emacs_comes_back)
+    assert code == 0
+    assert out.startswith(View("Fix", "idle", None, STARTING).osc()
+                          + View.error("Fix", "emacsclient exited 1: can't find socket").osc())
 
 
 def stopper(fake: FakeEmacsclient, stop_key: str) -> Callable[[PipeInput], None]:

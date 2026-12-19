@@ -17,6 +17,8 @@
 ;;   t1 author   claude, live         t2 coder    codex, live
 ;;   t3 pi-one   pi, live             t4 shell    zsh, live
 ;;   t5 done     claude, exited       box/t1 far  claude on machine "box"
+;;   t6 chat     a fake goatbetween: a program named goat that reports
+;;               its status as app "eca", as an ECA chat's tab does
 ;; terminal-list.json is the default answer (live terminals only),
 ;; terminal-list-all.json the answer to `:all t'.
 ;;
@@ -107,7 +109,42 @@ arguments of each call go to `gm/bagatelle-herdr-contract-calls'."
   "A plain shell is left out of `herdr-agents'."
   (gm/bagatelle-herdr-with-fixture "terminal-list"
     (should (equal (gm/bagatelle-herdr-contract-ids (herdr-agents))
-                   '("t1" "t2" "t3" "box/t1")))))
+                   '("t1" "t2" "t3" "t6" "box/t1")))))
+
+(ert-deftest gm/bagatelle-herdr-contract/goatbetween-tab-is-the-goatbetween-harness ()
+  "A tab reporting app \"eca\" is an agent of the goatbetween harness.
+Its program is not a harness: the reported app makes it an agent, and
+`herdr-agent-app-kinds' maps \"eca\" to the goatbetween harness."
+  (gm/bagatelle-herdr-with-fixture "terminal-list"
+    (let ((chat (seq-find (lambda (e) (equal (alist-get 'name e) "chat")) (herdr-agents))))
+      (should (equal (alist-get 'terminal_id chat) "t6"))
+      (should (equal (alist-get 'agent chat) "eca-herdr-goatbetween"))
+      (should (equal (alist-get 'agent_status chat) "idle")))
+    (let ((herdr-agent-app-kinds (assoc-delete-all "eca" (copy-alist herdr-agent-app-kinds))))
+      (should (equal (alist-get 'agent (seq-find (lambda (e) (equal (alist-get 'name e) "chat"))
+                                                 (herdr-agents)))
+                     "eca")))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-offers-the-directorys-chats ()
+  "The resume picker of herdr.el offers the goatbetween's ECA chats.
+It asks `gm/bagatelle-eca-herdr-chats-in' for the directory's chats and
+answers the chosen one's id, which resume passes to the goatbetween."
+  (let (asked offered)
+    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+               (lambda (directory)
+                 (push directory asked)
+                 '(("c2" "Newer chat" (0 200)) ("c1" "Fix the tests" (0 100)))))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq offered (all-completions "" collection))
+                 (car (last offered)))))
+      (let ((herdr-agent-names-file (make-temp-file "bagatelle-names-")))
+        (unwind-protect
+            (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c1"))
+          (delete-file herdr-agent-names-file))))
+    (should (equal asked '("/w")))
+    (should (= (length offered) 2))
+    (should (string-match-p "Newer chat" (car offered)))))
 
 (ert-deftest gm/bagatelle-herdr-contract/exited-agent-only-in-all ()
   "An exited Claude is not in the default answer, only in `:all t''s.
@@ -170,28 +207,33 @@ may bind either again to record their calls."
              ,@body))
        (delete-directory dir t))))
 
-(ert-deftest gm/bagatelle-herdr-contract/claude-terminals ()
-  "`gm/bagatelle-herdr-claude-terminals' gives the Claude agents with a server key."
+(defun gm/bagatelle-herdr-contract-named (name)
+  "Return the entry of the agent NAME, as `gm/bagatelle-herdr-agents' gives it."
+  (seq-find (lambda (entry) (equal (alist-get 'name entry) name))
+            (gm/bagatelle-herdr-agents)))
+
+(ert-deftest gm/bagatelle-herdr-contract/agents ()
+  "`gm/bagatelle-herdr-agents' gives every agent, the ECA chat too, with a server key."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
-    (let ((claude (gm/bagatelle-herdr-claude-terminals)))
-      (should (equal (gm/bagatelle-herdr-contract-ids claude) '("t1" "box/t1")))
-      (dolist (entry claude)
+    (let ((agents (gm/bagatelle-herdr-agents)))
+      (should (equal (gm/bagatelle-herdr-contract-ids agents) '("t1" "t2" "t3" "t6" "box/t1")))
+      (dolist (entry agents)
         (should (equal (alist-get 'server_key entry) (herdr-server-key)))))))
 
-(ert-deftest gm/bagatelle-herdr-contract/read-claude-terminal ()
-  "Only Claude agents are offered, and the chosen one's entry comes back."
+(ert-deftest gm/bagatelle-herdr-contract/read-agent ()
+  "Every agent is offered, and the chosen one's entry comes back."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
     (let (offered)
       (cl-letf (((symbol-function 'completing-read)
                  (lambda (_prompt collection &rest _)
                    (setq offered (all-completions "" collection))
-                   (car (last offered)))))
-        (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
-          (should (= (length offered) 2))
-          (should (equal (alist-get 'agent entry) "claude")))))))
+                   (seq-find (lambda (c) (string-match-p "chat" c)) offered))))
+        (let ((entry (gm/bagatelle-herdr-read-agent)))
+          (should (= (length offered) 5))
+          (should (equal (alist-get 'agent entry) "eca-herdr-goatbetween")))))))
 
-(ert-deftest gm/bagatelle-herdr-contract/read-claude-terminal-recent-first ()
-  "The Claude agent sent to last is offered first."
+(ert-deftest gm/bagatelle-herdr-contract/read-agent-recent-first ()
+  "The agent sent to last is offered first."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
     (let (offered)
       (cl-letf (((symbol-function 'herdr-api-terminal-send) #'ignore)
@@ -199,10 +241,21 @@ may bind either again to record their calls."
                  (lambda (_prompt collection &rest _)
                    (setq offered (all-completions "" collection))
                    (car offered))))
-        (gm/bagatelle-herdr-send-claude
-         "hi" (car (last (gm/bagatelle-herdr-claude-terminals))))
-        (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-claude-terminal))
-                       "box/t1"))))))
+        (gm/bagatelle-herdr-send "hi" (gm/bagatelle-herdr-contract-named "chat"))
+        (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-agent))
+                       "t6"))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/send-to-an-eca-chat ()
+  "Text for an ECA chat goes straight through `terminal.send' to its tab.
+The goatbetween harness has no stash key, so nothing is typed first."
+  (gm/bagatelle-herdr-contract-with-core "terminal-list"
+    (let (calls)
+      (cl-letf (((symbol-function 'herdr-input-send)
+                 (lambda (terminal text) (push (list 'typed terminal text) calls)))
+                ((symbol-function 'herdr-api-terminal-send)
+                 (lambda (&rest args) (push (cons herdr-socket-path args) calls))))
+        (gm/bagatelle-herdr-send "do it" (gm/bagatelle-herdr-contract-named "chat")))
+      (should (equal (nreverse calls) `((,(herdr-server-key) "t6" "do it")))))))
 
 (ert-deftest gm/bagatelle-herdr-contract/send-claude ()
   "Claude's draft is stashed, then the text is sent to the agent's terminal.
@@ -210,13 +263,13 @@ The stash key and a prompt clear are typed in as a viewer would;
 the text goes through `terminal.send' on the agent's server, which
 submits it."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
-    (let ((entry (car (gm/bagatelle-herdr-claude-terminals)))
+    (let ((entry (gm/bagatelle-herdr-contract-named "author"))
           calls)
       (cl-letf (((symbol-function 'herdr-input-send)
                  (lambda (terminal text) (push (list 'typed terminal text) calls)))
                 ((symbol-function 'herdr-api-terminal-send)
                  (lambda (&rest args) (push (cons herdr-socket-path args) calls))))
-        (gm/bagatelle-herdr-send-claude "do it" entry))
+        (gm/bagatelle-herdr-send "do it" entry))
       (should (equal (nreverse calls)
                      `((typed "t1" "\C-s\C-u")
                        (,(herdr-server-key) "t1" "do it")))))))
@@ -224,7 +277,7 @@ submits it."
 (ert-deftest gm/bagatelle-herdr-contract/send-claude-refuses-a-blocked-agent ()
   "A Claude waiting on a dialog is refused: nothing is typed or sent."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
-    (let ((entry (car (gm/bagatelle-herdr-claude-terminals)))
+    (let ((entry (gm/bagatelle-herdr-contract-named "author"))
           calls)
       (cl-letf* ((get (symbol-function 'herdr-api-terminal-get))
                  ((symbol-function 'herdr-api-terminal-get)
@@ -234,7 +287,7 @@ submits it."
                   (lambda (&rest args) (push args calls)))
                  ((symbol-function 'herdr-api-terminal-send)
                   (lambda (&rest args) (push args calls))))
-        (should-error (gm/bagatelle-herdr-send-claude "do it" entry) :type 'herdr-error))
+        (should-error (gm/bagatelle-herdr-send "do it" entry) :type 'herdr-error))
       (should-not calls))))
 
 ;;;; herdr.el's pickers under ido-completing-read+
@@ -313,15 +366,14 @@ the call stack, and ido-cr+ then ignores its caller lists.  Here
           (should-not (member "" offered))
           (should entry))))))
 
-(ert-deftest gm/bagatelle-herdr-contract/ido-read-claude-terminal-recent-first ()
+(ert-deftest gm/bagatelle-herdr-contract/ido-read-agent-recent-first ()
   "Under ido-cr+, the send command's picker leads with the agent sent to last."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
     (let (offered)
       (cl-letf (((symbol-function 'herdr-api-terminal-send) #'ignore))
-        (gm/bagatelle-herdr-send-claude
-         "hi" (car (last (gm/bagatelle-herdr-claude-terminals))))
+        (gm/bagatelle-herdr-send "hi" (gm/bagatelle-herdr-contract-named "far"))
         (gm/bagatelle-herdr-with-ido offered
-          (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-claude-terminal))
+          (should (equal (alist-get 'terminal_id (gm/bagatelle-herdr-read-agent))
                          "box/t1"))
           (should-not (member "" offered)))))))
 

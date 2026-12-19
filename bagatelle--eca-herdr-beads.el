@@ -40,7 +40,7 @@
 ;;   chat waits on you, in bagatelle--eca-herdr-beads-notify.el, which
 ;;   this file loads.
 ;; - herdr (gm/bagatelle-herdr-): list, pick and send text to the
-;;   Claude Code agents running in herdr, through herdr.el, in
+;;   agents running in herdr (ECA chats included), through herdr.el, in
 ;;   bagatelle--eca-herdr-beads-herdr.el, which this file loads.
 ;; - eca-herdr (gm/bagatelle-eca-herdr-): ECA chats as herdr-core
 ;;   terminals, in bagatelle--eca-herdr-beads-eca-herdr.el, which this
@@ -643,7 +643,7 @@ it, then load this package again."
 (gm/bagatelle-beads--ensure-prefix "C-c e")
 (keymap-global-set "C-c f b" #'gm/bagatelle-beads-show-bead-at-point)
 (keymap-global-set "C-c f B" #'gm/bagatelle-beads-show-bead)
-(keymap-global-set "C-c e h" #'gm/bagatelle-herdr-send-claude)
+(keymap-global-set "C-c e h" #'gm/bagatelle-herdr-send)
 (keymap-global-set "M-=" #'er/expand-region)
 (keymap-global-set "M-+" #'er/contract-region)
 

@@ -3,6 +3,7 @@
 import shutil
 import tempfile
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -37,14 +38,14 @@ def fake_emacsclient(
         yield fake
 
 
-@pytest.fixture
-def hc_core() -> Iterator[HcCore]:
-    """Start a throwaway hc core; stop it and delete its files afterwards.
+@contextmanager
+def throwaway_core(**extra_env: str) -> Iterator[HcCore]:
+    """Start a throwaway hc core, with EXTRA_ENV in its environment.
 
     The core gets its own HOME, XDG directories and socket in a private
     directory under /private/tmp, so the core you use every day is never
     touched.  It is stopped and its files deleted at the end, even when
-    the test fails.
+    the code using it fails.
     """
     # A Unix socket path must stay under 104 bytes on macOS, so the
     # core's files go in a fresh private directory under /private/tmp.
@@ -55,6 +56,7 @@ def hc_core() -> Iterator[HcCore]:
         "XDG_CONFIG_HOME": str(root / "config"),
         "XDG_DATA_HOME": str(root / "data"),
         "HC_SOCKET": str(root / "hc.sock"),
+        **extra_env,
     }
     for name in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         Path(env[name]).mkdir()
@@ -66,3 +68,10 @@ def hc_core() -> Iterator[HcCore]:
         with local.env(**env):
             local[HC]["server", "stop"].run(retcode=None)
         shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture
+def hc_core() -> Iterator[HcCore]:
+    """Start a throwaway hc core (`throwaway_core`); stop it and delete its files afterwards."""
+    with throwaway_core() as core:
+        yield core

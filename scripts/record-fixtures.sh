@@ -6,6 +6,8 @@
 #   author   fake claude, live           coder   fake codex, live
 #   pi-one   fake pi, live               shell   plain zsh, live
 #   done     fake claude that exited     box/far fake claude on "box"
+#   chat     fake goatbetween: reports its status as app "eca", the
+#            way an ECA chat's goatbetween tab does
 # The fakes are shell scripts named after the harness: herdr.el takes a
 # terminal for an agent when its program's file name is a known harness.
 # Then it saves the `result' of terminal.list as
@@ -39,6 +41,9 @@ for harness in claude codex pi; do
   printf '#!/bin/sh\necho "%s ready"\nexec cat\n' "$harness" > "$dir/bin/$harness"
 done
 printf '#!/bin/sh\necho "claude done"\n' > "$dir/bin-exit/claude"
+# OSC 7501 status report; msg is base64 ("Fix the tests").
+printf '#!/bin/sh\nprintf "\\033]7501;state=idle:app=eca:msg=Rml4IHRoZSB0ZXN0cw==\\007"\necho "goat ready"\nexec cat\n' \
+  > "$dir/bin/goat"
 cat > "$dir/bin/via" <<VIA
 #!/bin/sh
 # Reach the core "box" the way ssh would: run the line given last.
@@ -57,13 +62,18 @@ cd "$dir/home/proj"
 "$hc" run --bg --name shell /bin/zsh -f >/dev/null
 "$hc" run --bg --name done "$dir/bin-exit/claude" >/dev/null
 "$hc" run --on box --bg --name far claude >/dev/null
+"$hc" run --bg --name chat "$dir/bin/goat" >/dev/null
 
 # Wait for each fake to reach `cat', and the exited claude to be finished.
-for name in author coder pi-one box/far; do
+for name in author coder pi-one box/far chat; do
   "$hc" wait "$name" --output ready --timeout 10 >/dev/null
 done
 for _ in $(seq 50); do
   "$hc" ls --all --json | grep -q '"state":"finished"' && break
+  sleep 0.2
+done
+for _ in $(seq 50); do
+  "$hc" ls --json | grep -q '"agent":"eca"' && break
   sleep 0.2
 done
 

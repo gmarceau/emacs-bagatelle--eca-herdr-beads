@@ -81,16 +81,18 @@ run `M-x gm/bagatelle-eca-pseudocode-replace-region`.
 - If ECA ends a turn without telling (for example, a stop the server never
   confirms), the buffer stays read-only until the timeout.
 
-**Send text to a Claude agent in herdr.** Select some text and press
-`C-c e h` (`gm/bagatelle-herdr-send-claude`); with no region, it reads
+**Send text to an agent in herdr.** Select some text and press
+`C-c e h` (`gm/bagatelle-herdr-send`; the old name
+`gm/bagatelle-herdr-send-claude` still works); with no region, it reads
 the text in the minibuffer. RET there on blank text shows
 `[Nothing to send]` and leaves the minibuffer open, so you can keep
 typing.
 
-- It asks which Claude Code agent should get it, with herdr.el's own
-  picker (`herdr-read-agent`): state, name, branch and folder, the agent
-  used last first. Only agents whose harness is exactly `claude` are
-  offered.
+- It asks which agent should get it, with herdr.el's own picker
+  (`herdr-read-agent`): state, name, harness, branch and folder, the
+  agent used last first. Every agent is offered: Claude Code, Codex,
+  pi, and ECA chats through their goatbetween tabs (see
+  [ECA chats in herdr.el](#eca-chats-in-herdrel)).
 - The text is sent to the agent and submitted (`herdr-agent-prompt`),
   and the echo area says `Sent to <name>`. The agent's terminal is not
   shown.
@@ -107,10 +109,9 @@ typing.
   advises `herdr-read-entry` to give the first choice as the default
   while ido-completing-read+ is the `completing-read-function`, so every
   herdr.el picker leads with a real choice.
-- For your own code: `gm/bagatelle-herdr-claude-terminals` lists the
-  Claude agents as herdr.el entries, and
-  `gm/bagatelle-herdr-read-claude-terminal` picks one and returns its
-  entry.
+- For your own code: `gm/bagatelle-herdr-agents` lists the agents as
+  herdr.el entries, and `gm/bagatelle-herdr-read-agent` picks one and
+  returns its entry.
 
 **An ECA chat that waits on you raises a desktop notification.** When a
 tool call waits for your approval, or the agent asks you a question
@@ -163,7 +164,7 @@ part:
 | --- | --- | --- |
 | `bd` on `exec-path` | the bead commands and buttons | see [beads](https://github.com/gastownhall/beads) |
 | A running ECA session | `gm/bagatelle-eca-pseudocode-replace-region` | `M-x eca` in the project. The package loads ECA only when the command runs |
-| A running herdr core | `gm/bagatelle-herdr-send-claude` | see [herdr](https://github.com/herdrdev/herdr-core); herdr.el finds its socket |
+| A running herdr core | `gm/bagatelle-herdr-send` | see [herdr](https://github.com/herdrdev/herdr-core); herdr.el finds its socket |
 
 The command uses a few ECA internals (names with `--`), because ECA has
 no public way to send a prompt to one given chat, read its draft, start
@@ -201,7 +202,7 @@ bd buffers) and, once expand-region loads, advice on expand-region.
 | --- | --- | --- |
 | `C-c f b` | `gm/bagatelle-beads-show-bead-at-point` | `bd show` the id in the region or at point, or read one |
 | `C-c f B` | `gm/bagatelle-beads-show-bead` | `bd show` an id read with completion (annotated with priority and title) |
-| `C-c e h` | `gm/bagatelle-herdr-send-claude` | Send the region, or text read in the minibuffer, to a Claude agent in herdr |
+| `C-c e h` | `gm/bagatelle-herdr-send` | Send the region, or text read in the minibuffer, to an agent in herdr (an ECA chat too) |
 | | `gm/bagatelle-beads-show-beads` | `bd list`; with a prefix argument, only an epic's children |
 | | `gm/bagatelle-eca-pseudocode-replace-region` | Replace the region's lines with an ECA chat's pseudocode; with `C-u`, in a new chat |
 | `M-=` | `er/expand-region` (from expand-region) | Grow the selection |
@@ -242,6 +243,7 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 | `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
 | `task checkdoc` | Check the docstrings of the sources and test helpers |
 | `task fixtures:record` | Record new contract fixtures (see below) |
+| `task install:goatbetween` | Put `eca-herdr-goatbetween` on `PATH` (`uv tool install --editable` from this checkout), so herdr.el can start ECA chats |
 | `task clean` | Remove `.elc` and autoloads files |
 
 The contract tests load [herdr.el](https://github.com/srnnkls/herdr.el)
@@ -295,16 +297,16 @@ The fake draws an input line like Claude Code's (`❯ <draft>` between two
 rules), echoes each submitted line as `you said: <line>`, and sets the
 draft aside on C-s as Claude Code does. The tests check that:
 
-- `gm/bagatelle-herdr-claude-terminals` lists the fake Claude and not a
+- `gm/bagatelle-herdr-agents` lists the fake Claude and not a
   plain shell;
-- `gm/bagatelle-herdr-read-claude-terminal` offers both of two fakes, the one
+- `gm/bagatelle-herdr-read-agent` offers both of two fakes, the one
   sent to last first, and returns the pick, also under
   ido-completing-read+ with no empty `""` choice;
-- text sent with `gm/bagatelle-herdr-send-claude` shows up on the
+- text sent with `gm/bagatelle-herdr-send` shows up on the
   agent's screen (`herdr-agent-read`);
 - `herdr-agent-prompt` keeps a half-typed draft: herdr.el sends C-s, the
   message is submitted, and the draft comes back.
-- `gm/bagatelle-herdr-send-claude` does the same: with a draft typed,
+- `gm/bagatelle-herdr-send` does the same: with a draft typed,
   its text is submitted and the draft comes back, rather than herdr-core
   holding the text until the request times out and dropping it.
 
@@ -372,8 +374,13 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   edits, Enter sends, a blank line is not sent. Esc and Ctrl-C stop
   the chat's turn (see below); Ctrl-D on an empty line does nothing.
 - `hc send --wait fix "…"` returns when the turn that send started ends.
-  The tab reports `working` as soon as it has handed the text to Emacs,
-  without waiting for the next poll, and `idle` once the chat is idle.
+  The tab reports `working` as soon as Enter brings the text in, before
+  it hands the text to Emacs, and `idle` once the chat is idle. Until
+  Emacs has the text, the tab reports no `idle`, so a poll that read
+  the chat before the send cannot end the send's turn. Reporting
+  first matters when the send comes from the chat's own Emacs (herdr.el,
+  `C-c e h`): herdr.el waits for the core's answer without serving
+  anything else, and the core answers once the turn starts.
 - Sending to a busy chat queues the text in ECA, which sends it when
   the turn ends (texts queued together go out as one prompt). The tab
   counts the turns the chat finishes and, when one ends while the chat
@@ -385,6 +392,11 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   again.
 - For about two seconds after the tab starts, hc refuses to type into
   it ("its output has not settled"); retry.
+- The tab reports `idle` as it starts, before it asks Emacs for its
+  chat (herdr.el, starting the tab from the chat's own Emacs, waits for
+  that first report). A text sent before the chat is found reports
+  `working`, waits up to 30 seconds for the chat (and the tab's
+  labels), then goes; after that it stays in the editor with an error.
 - When Emacs cannot be reached, the text stays in the editor and the
   state is `error`; press Enter again later.
 
@@ -523,6 +535,44 @@ Its tests come in three layers, in `goatbetween/tests/`:
   reached a model would fail at once rather than call a real one;
   `/hc-tab` answers without a model.
 
+#### ECA chats in herdr.el
+
+herdr.el ([srnnkls/herdr.el](https://github.com/srnnkls/herdr.el)) sees
+ECA chats through their goatbetween tabs, like any other agent:
+
+- `bagatelle--eca-herdr-beads-herdr.el` registers the goatbetween as a
+  herdr.el harness, `eca-herdr-goatbetween` (label "ECA"), and maps the
+  app `eca` the tabs report to it in `herdr-agent-app-kinds`. The
+  harness is named after the program because herdr.el starts a harness
+  by running its name. The tab still shows as agent `eca` in `hc ls`.
+- herdr.el's lists, pickers and dashboard show ECA chats; `C-c e h`
+  and herdr.el's own send commands send to them (the harness has no
+  stash key: a draft typed in the tab's editor goes out with the text),
+  and herdr.el can attach
+  their tab. Its harness column shows `eca-herdr-goatbetween`, since
+  herdr.el shows the kind there, not the label.
+- Starting the harness from herdr.el ("Start harness: eca-herdr-goatbetween")
+  runs `eca-herdr-goatbetween --new` in the project: a new chat, in the
+  ECA session whose workspace holds it (else any running session).
+  Resuming runs `eca-herdr-goatbetween CHAT`; its picker offers the
+  live ECA chats of the directory's sessions, newest first
+  (`gm/bagatelle-eca-herdr-chats-in`). Chats ECA keeps on its server
+  but that are not open in Emacs are not offered.
+- For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
+  `PATH` (the core's own environment, as the core was started).
+  `task install:goatbetween` installs it with `uv tool install
+  --editable` from this checkout into `~/.local/bin`: code changes take
+  effect at once, new dependencies need the task again.
+- Setting `herdr-agent-app-kinds` yourself after the package loads
+  drops the mapping: ECA tabs would then show as agent `eca`, a kind
+  herdr.el cannot attach.
+
+`goatbetween/tests/live/test_herdr_el.py` checks it in a real Emacs
+running herdr.el and the fake ECA, on a real core: herdr.el lists a
+goatbetween tab and sends to it, and its own start and resume run the
+goatbetween from the core's `PATH`, with the resume picker offering
+the chats.
+
 ### Recording fixtures
 
 Re-record the fixtures after an hc or herdr.el upgrade:
@@ -536,7 +586,9 @@ task test
 `scripts/record-fixtures.sh` needs `hc` and `python3`. It starts a
 throwaway core with its own home and socket, plus a second core reached
 as the machine `box`. It runs fake `claude`, `codex` and `pi` scripts, a
-plain zsh, a claude that exits, and a claude on `box`. It saves the
+plain zsh, a claude that exits, a claude on `box`, and a fake
+goatbetween (a program named `goat` that reports its status as app
+`eca`). It saves the
 `terminal.list` answers as `test/fixtures/terminal-list.json` (live
 terminals) and `terminal-list-all.json` (with `all: true`), and `hc
 --version` as `test/fixtures/hc-version`, then stops

@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -34,9 +35,13 @@ def skip_unless_live() -> None:
         pytest.skip(f"{HC} is not on PATH")
 
 
-@pytest.fixture
-def emacs_daemon() -> Iterator[Emacs]:
-    """Start a throwaway Emacs daemon with the eca-herdr file loaded."""
+@contextmanager
+def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
+    """Start a throwaway Emacs daemon with the eca-herdr file and the fake ECA loaded.
+
+    LOADS are more `-l` arguments, loaded after them; EXTRA_ENV goes in
+    the daemon's environment.
+    """
     # Emacs wants its socket in a directory that only we can open, and
     # not under a symlink (/tmp is one on macOS); the path must also stay
     # under 104 bytes.
@@ -49,9 +54,11 @@ def emacs_daemon() -> Iterator[Emacs]:
             [os.environ.get("EMACS", "emacs"), "-Q", f"--fg-daemon={socket}",
              "--eval",
              f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
-             "-L", str(REPO), "-L", str(FAKE_ECA), "-l", "eca-chat",
-             "-l", "bagatelle--eca-herdr-beads-eca-herdr"],
-            env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", "")},
+             "-L", str(REPO), "-L", str(REPO / "test"), "-L", str(FAKE_ECA),
+             "-l", "eca-chat", "-l", "bagatelle--eca-herdr-beads-eca-herdr",
+             *[arg for load in loads for arg in ("-l", load)]],
+            env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
+                 **extra_env},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         deadline = time.monotonic() + 10
@@ -69,3 +76,10 @@ def emacs_daemon() -> Iterator[Emacs]:
                 daemon.kill()
                 daemon.wait()
         shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture
+def emacs_daemon() -> Iterator[Emacs]:
+    """Start a throwaway Emacs daemon with the eca-herdr file loaded."""
+    with throwaway_emacs() as emacs:
+        yield emacs

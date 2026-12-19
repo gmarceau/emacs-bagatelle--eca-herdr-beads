@@ -22,6 +22,12 @@ from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
+# The words of the view a tab reports as it starts, before it found its chat.
+STARTING = "starting"
+
+# Seconds a send that arrives before the chat is found waits for it.
+ATTACH_TIMEOUT = 30.0
+
 # What eca-chat-status says -> the state herdr-core gets, the kind of
 # wait for a blocked chat, and how the status line words it.  A chat
 # that is stopping still works; an unknown status counts as idle.
@@ -71,14 +77,24 @@ class Goatbetween:
 
     `step` polls the chat and `submit` sends it text; both report each
     change of state through `emit`, which writes to the tab.  They may
-    run on different threads: a lock keeps a poll that began before a
-    submit from reporting after it.  Once the chat is found, `label`
+    run on different threads: a lock keeps a poll and a submit from
+    talking to Emacs at once.  A submit reports the chat working before
+    it waits for Emacs (see `submit`), and until Emacs has the text no
+    idle is reported, so a poll that began before it cannot end the
+    turn it started.
+
+    `announce` reports the tab idle as it starts, before the chat is
+    found: herdr.el, starting the tab from the chat's own Emacs, waits
+    for a first report without serving anything else, so the tab could
+    not find its chat until it reported.  A send that arrives before
+    then waits up to `attach_timeout` seconds for the chat.  Once the chat is found, `label`
     gets its id, to label the tab with it (nothing to do outside a tab).
     A `chat` of None stands for a new chat, created on the first poll.
     """
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
-                 label: Callable[[str], None] | None = None) -> None:
+                 label: Callable[[str], None] | None = None,
+                 attach_timeout: float = ATTACH_TIMEOUT) -> None:
         self.chats = chats
         self.chat = chat
         self.cwd = cwd
@@ -90,20 +106,34 @@ class Goatbetween:
         self.title = "a new chat" if chat is None else chat
         self.turns: int | None = None
         self.lock = threading.Lock()
+        self.show_lock = threading.Lock()
+        self.submitting = 0
+        self.attached = threading.Event()
+        self.attach_timeout = attach_timeout
 
     def line(self) -> str:
         """Return the status line, or what the tab says before it found the chat."""
-        if self.shown is None:
+        if self.shown is None or self.shown.words == STARTING:
             if self.chat is None:
                 return "ECA chat · creating a new chat in Emacs"
             return f'ECA chat "{self.title}" · looking for it in Emacs'
         return self.shown.line()
 
     def show(self, view: View) -> None:
-        """Report `view` unless the tab reported it last."""
-        if view != self.shown:
-            self.emit(view.osc())
-            self.shown = view
+        """Report `view` unless the tab reported it last.
+
+        While a submit waits for Emacs, an idle view is not reported.
+        """
+        with self.show_lock:
+            if self.submitting and view.state == "idle":
+                return
+            if view != self.shown:
+                self.emit(view.osc())
+                self.shown = view
+
+    def announce(self) -> None:
+        """Report the tab idle as it starts, before it looks for its chat."""
+        self.show(View(self.title, "idle", None, STARTING))
 
     def show_status(self, status: str) -> None:
         """Report the chat as having the ECA `status`, such as idle."""
@@ -128,6 +158,7 @@ class Goatbetween:
         if not self.labelled and self.label is not None:
             self.label(self.chat_id)
             self.labelled = True
+        self.attached.set()
         return self.chats.state(self.chat_id)
 
     def report(self, chat: ChatState) -> None:
@@ -167,21 +198,36 @@ class Goatbetween:
     def submit(self, text: str) -> bool:
         """Send `text`, unchanged, to the chat; return whether it went.
 
-        An idle chat is reported working at once, so the core ties the
-        turn to the send even before the next poll.  When Emacs fails,
-        the error shows until the next poll.
+        An idle chat is reported working at once, before Emacs is asked,
+        so the core ties the turn to the send even while Emacs is busy:
+        herdr.el waits for the core's answer to a send without serving
+        anything else, so a send made from the chat's own Emacs would
+        otherwise wait on itself until it timed out.  Before the chat is
+        found (and the tab labelled), wait for it up to `attach_timeout`
+        seconds.  When Emacs fails, or the chat is not found in time, the
+        error shows until the next poll.
         """
-        with self.lock:
-            if self.chat_id is None:
-                return False
-            try:
-                self.chats.submit(self.chat_id, text)
-            except (EmacsError, ChatError) as err:
-                self.show_error(err)
-                return False
+        with self.show_lock:
+            self.submitting += 1
+        failed: Exception | None = None
+        try:
             if self.shown is None or self.shown.state in ("idle", "error"):
                 self.show_status("running")
-            return True
+            if not self.attached.wait(self.attach_timeout) or self.chat_id is None:
+                failed = ChatError("no chat to send to yet")
+            else:
+                with self.lock:
+                    try:
+                        self.chats.submit(self.chat_id, text)
+                    except (EmacsError, ChatError) as err:
+                        failed = err
+        finally:
+            with self.show_lock:
+                self.submitting -= 1
+        if failed is not None:
+            self.show_error(failed)
+            return False
+        return True
 
     def stop(self) -> bool:
         """Stop the chat's running turn; return whether one was running.

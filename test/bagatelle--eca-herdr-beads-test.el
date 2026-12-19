@@ -36,6 +36,7 @@
   '(((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t1") (agent . "claude") (name . "author"))
     ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t2") (agent . "codex") (name . "coder"))
     ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t3") (agent . "claude-code") (name . "lookalike"))
+    ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "t4") (agent . "eca-herdr-goatbetween") (name . "chat"))
     ((kind . "herdr") (server_key . "/s.sock") (terminal_id . "box/t1") (agent . "claude") (name . "far")))
   "What the stubbed `herdr-agent-sessions' answers.")
 
@@ -68,43 +69,66 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
   "Return the `terminal_id' of each of ENTRIES."
   (mapcar (lambda (entry) (alist-get 'terminal_id entry)) entries))
 
-(ert-deftest gm/bagatelle-herdr-claude-terminals/exact-claude-only ()
+(ert-deftest gm/bagatelle-herdr-agents/every-agent ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
-    (should (equal (gm/bagatelle-herdr-test-ids (gm/bagatelle-herdr-claude-terminals))
-                   '("t1" "box/t1")))))
+    (should (equal (gm/bagatelle-herdr-test-ids (gm/bagatelle-herdr-agents))
+                   '("t1" "t2" "t3" "t4" "box/t1")))))
 
-(ert-deftest gm/bagatelle-herdr-claude-terminals/none ()
+(ert-deftest gm/bagatelle-herdr-agents/none ()
   (gm/bagatelle-herdr-test-with-stubs nil #'car
-    (should-not (gm/bagatelle-herdr-claude-terminals))))
+    (should-not (gm/bagatelle-herdr-agents))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/offers-only-claude ()
-  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions (lambda (e) (car (last e)))
-    (let ((entry (gm/bagatelle-herdr-read-claude-terminal)))
-      (should (equal (alist-get 'terminal_id entry) "box/t1"))
+(ert-deftest gm/bagatelle-herdr-read-agent/offers-every-agent ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions
+      (lambda (e) (nth 3 e))
+    (let ((entry (gm/bagatelle-herdr-read-agent)))
+      (should (equal (alist-get 'agent entry) "eca-herdr-goatbetween"))
       (pcase-let ((`(,fn ,prompt ,entries ,local) (car gm/bagatelle-herdr-test-calls)))
         (should (eq fn 'herdr-read-agent))
-        (should (equal prompt "Claude agent: "))
-        (should (equal (gm/bagatelle-herdr-test-ids entries) '("t1" "box/t1")))
+        (should (equal prompt "Agent: "))
+        (should (equal (gm/bagatelle-herdr-test-ids entries) '("t1" "t2" "t3" "t4" "box/t1")))
         (should-not local)))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/prompt ()
+(ert-deftest gm/bagatelle-herdr-read-agent/prompt ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
-    (gm/bagatelle-herdr-read-claude-terminal "Which? ")
+    (gm/bagatelle-herdr-read-agent "Which? ")
     (should (equal (nth 1 (car gm/bagatelle-herdr-test-calls)) "Which? "))))
 
-(ert-deftest gm/bagatelle-herdr-read-claude-terminal/none-is-user-error ()
-  (gm/bagatelle-herdr-test-with-stubs (cdr (butlast (cdr gm/bagatelle-herdr-test-sessions))) #'car
-    (should-error (gm/bagatelle-herdr-read-claude-terminal) :type 'user-error)
+(ert-deftest gm/bagatelle-herdr-read-agent/none-is-user-error ()
+  (gm/bagatelle-herdr-test-with-stubs nil #'car
+    (should-error (gm/bagatelle-herdr-read-agent) :type 'user-error)
     (should-not gm/bagatelle-herdr-test-calls)))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/prompts-the-entry ()
+(ert-deftest gm/bagatelle-herdr-send/an-eca-chat ()
+  "An ECA chat's goatbetween tab is sent to like any agent."
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
-    (let ((entry (nth 3 gm/bagatelle-herdr-test-sessions)))
-      (should (equal (gm/bagatelle-herdr-send-claude "hello" entry) "Sent to far"))
+    (should (equal (gm/bagatelle-herdr-send "hello" (nth 3 gm/bagatelle-herdr-test-sessions))
+                   "Sent to chat"))
+    (should (equal gm/bagatelle-herdr-test-calls
+                   '((herdr-agent-prompt ("/s.sock" . "t4") "hello"))))))
+
+(ert-deftest gm/bagatelle-herdr-send/old-name-still-works ()
+  (should (eq (indirect-function 'gm/bagatelle-herdr-send-claude)
+              (indirect-function 'gm/bagatelle-herdr-send))))
+
+;;;; The goatbetween harness
+
+(ert-deftest gm/bagatelle-herdr-goatbetween-harness/registered ()
+  "herdr.el knows the goatbetween as a harness that starts and resumes ECA chats."
+  (let ((harness (cdr (assoc "eca-herdr-goatbetween" herdr-agent-harnesses))))
+    (should (equal (plist-get harness :label) "ECA"))
+    (should (equal (plist-get harness :arguments) '((start "--new") (resume :reference))))
+    (should (eq (plist-get harness :sessions) #'gm/bagatelle-eca-herdr-chats-in)))
+  (should (equal (cdr (assoc "eca" herdr-agent-app-kinds)) "eca-herdr-goatbetween")))
+
+(ert-deftest gm/bagatelle-herdr-send/prompts-the-entry ()
+  (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
+    (let ((entry (nth 4 gm/bagatelle-herdr-test-sessions)))
+      (should (equal (gm/bagatelle-herdr-send "hello" entry) "Sent to far"))
       (should (equal gm/bagatelle-herdr-test-calls
                      '((herdr-agent-prompt ("/s.sock" . "box/t1") "hello")))))))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/error-is-not-sent ()
+(ert-deftest gm/bagatelle-herdr-send/error-is-not-sent ()
   "When `herdr-agent-prompt' fails, the error reaches the caller: no `Sent to'."
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (let ((sent nil))
@@ -112,35 +136,35 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
                  (lambda (&rest _) (signal 'herdr-error '("t1 is blocked"))))
                 ((symbol-function 'message)
                  (lambda (&rest args) (setq sent (apply #'format args)))))
-        (should-error (gm/bagatelle-herdr-send-claude "hi" (car gm/bagatelle-herdr-test-sessions))
+        (should-error (gm/bagatelle-herdr-send "hi" (car gm/bagatelle-herdr-test-sessions))
                       :type 'herdr-error))
       (should-not sent))))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/reads-the-agent-without-entry ()
+(ert-deftest gm/bagatelle-herdr-send/reads-the-agent-without-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
-    (gm/bagatelle-herdr-send-claude "hi")
+    (gm/bagatelle-herdr-send "hi")
     (should (equal (mapcar #'car gm/bagatelle-herdr-test-calls)
                    '(herdr-read-agent herdr-agent-prompt)))
     (should (equal (cdr (nth 1 gm/bagatelle-herdr-test-calls))
                    '(("/s.sock" . "t1") "hi")))))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/blank-text-is-user-error ()
+(ert-deftest gm/bagatelle-herdr-send/blank-text-is-user-error ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
-    (should-error (gm/bagatelle-herdr-send-claude " \n") :type 'user-error)
+    (should-error (gm/bagatelle-herdr-send " \n") :type 'user-error)
     (should-not gm/bagatelle-herdr-test-calls)))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/interactive-sends-the-region ()
+(ert-deftest gm/bagatelle-herdr-send/interactive-sends-the-region ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (with-temp-buffer
       (insert "one two three")
       (transient-mark-mode 1)
       (set-mark 5) (goto-char 8)
       (cl-letf (((symbol-function 'read-from-minibuffer) (lambda (&rest _) (error "Read"))))
-        (call-interactively #'gm/bagatelle-herdr-send-claude)))
+        (call-interactively #'gm/bagatelle-herdr-send)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
                    '(herdr-agent-prompt ("/s.sock" . "t1") "two")))))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/interactive-reads-without-region ()
+(ert-deftest gm/bagatelle-herdr-send/interactive-reads-without-region ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (with-temp-buffer
       (deactivate-mark)
@@ -148,7 +172,7 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
                  (lambda (_prompt _initial keymap &rest _)
                    (should (eq keymap gm/bagatelle-herdr--text-map))
                    "typed")))
-        (call-interactively #'gm/bagatelle-herdr-send-claude)))
+        (call-interactively #'gm/bagatelle-herdr-send)))
     (should (equal (car (last gm/bagatelle-herdr-test-calls))
                    '(herdr-agent-prompt ("/s.sock" . "t1") "typed")))))
 
@@ -165,12 +189,12 @@ Return (EXITED . MESSAGE): whether it exited, and the message shown."
         (call-interactively (keymap-lookup nil "RET"))))
     (cons exited shown)))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/minibuffer-refuses-blank-text ()
+(ert-deftest gm/bagatelle-herdr-send/minibuffer-refuses-blank-text ()
   "RET on blank text keeps the minibuffer open and says so."
   (should (equal (gm/bagatelle-herdr-test-ret "") '(nil . " [Nothing to send]")))
   (should (equal (gm/bagatelle-herdr-test-ret " \n\t") '(nil . " [Nothing to send]"))))
 
-(ert-deftest gm/bagatelle-herdr-send-claude/minibuffer-takes-text ()
+(ert-deftest gm/bagatelle-herdr-send/minibuffer-takes-text ()
   "RET on text exits the minibuffer, and C-j does the same."
   (should (equal (gm/bagatelle-herdr-test-ret "hi") '(t . nil)))
   (should (eq (keymap-lookup gm/bagatelle-herdr--text-map "C-j")
@@ -738,7 +762,7 @@ The prefix is put in the cache, so `bd' is never run."
 (ert-deftest gm/bagatelle-beads-test-keys/bound-at-load ()
   (should (eq (keymap-global-lookup "C-c f b") #'gm/bagatelle-beads-show-bead-at-point))
   (should (eq (keymap-global-lookup "C-c f B") #'gm/bagatelle-beads-show-bead))
-  (should (eq (keymap-global-lookup "C-c e h") #'gm/bagatelle-herdr-send-claude))
+  (should (eq (keymap-global-lookup "C-c e h") #'gm/bagatelle-herdr-send))
   (should (eq (keymap-global-lookup "M-=") #'er/expand-region))
   (should (eq (keymap-global-lookup "M-+") #'er/contract-region)))
 

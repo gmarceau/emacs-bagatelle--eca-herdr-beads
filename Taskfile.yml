@@ -75,6 +75,11 @@ tasks:
         ln -sfn "{{.ROOT_DIR}}/eca-module/gm_eca_herdr.clj" "$dir/gm_eca_herdr.clj" &&
         echo "linked $dir/gm_eca_herdr.clj -> {{.ROOT_DIR}}/eca-module/gm_eca_herdr.clj"
 
+  install:goatbetween:
+    desc: Put eca-herdr-goatbetween on PATH (uv tool, editable, from this checkout), so herdr.el can start ECA chats
+    cmds:
+      - uv tool install --force --editable "{{.ROOT_DIR}}/goatbetween"
+
   fixtures:record:
     desc: Record terminal.list answers from a throwaway hc core into test/fixtures/
     cmds:
