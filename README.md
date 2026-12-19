@@ -6,7 +6,7 @@ the tools in its name. It is not the official repo of any of them, and it
 does not re-implement them. The part after `--` names the tools it touches.
 
 The Emacs package is `bagatelle--eca-herdr-beads`: one main file;
-`bagatelle--eca-herdr-beads-notify.el` (see "An ECA chat that waits on
+`bagatelle--eca-herdr-beads-notify.el` (see "An ECA chat that needs
 you"); `bagatelle--eca-herdr-beads-herdr.el` (see "Send text to a
 Claude agent in herdr"); and `bagatelle--eca-herdr-beads-eca-herdr.el`,
 the bridge that makes ECA chats herdr terminals (work in progress, see
@@ -113,14 +113,15 @@ typing.
   herdr.el entries, and `gm/bagatelle-herdr-read-agent` picks one and
   returns its entry.
 
-**An ECA chat that waits on you raises a desktop notification.** When a
-tool call waits for your approval, or the agent asks you a question
-(ECA's `ask_user` tool):
+**An ECA chat that needs you raises a desktop notification.** When a
+tool call waits for your approval, the agent asks you a question (ECA's
+`ask_user` tool), or the chat's turn ends:
 
 - The title is `ECA`, the subtitle is the chat's workspace folder name,
   and the body is the question, or the tool and its main argument:
   `shell_command: rm -rf build`, `edit_file: src/main.clj`. MCP tools
-  show as `server/tool`.
+  show as `server/tool`. For a turn end the body is `Finished: ` and the
+  chat's title, or `Finished` alone when the chat has no title.
 - The body is on one line, cut at 160 characters with `...`. On macOS
   the sound is `Morse`.
 - One tool call notifies once, even when it waits for approval and then
@@ -132,6 +133,38 @@ tool call waits for your approval, or the agent asks you a question
 - Other systems get no notification until you set
   `gm/bagatelle-notify-function` to a function of title, subtitle and
   body, for example one that calls `notifications-notify`.
+
+An approval or a question always notifies. For a turn end,
+`gm/bagatelle-notify-on-finish` says when:
+
+| Value | A turn end notifies |
+| --- | --- |
+| `off` | Never |
+| `background` (the default) | When no frame of this Emacs has the keyboard focus: you are in another app |
+| `hidden` | When the chat buffer is in no window of a visible frame |
+| `always` | Every time |
+
+To change it, run `M-x customize-variable RET
+gm/bagatelle-notify-on-finish`, or add a line to the package's
+`use-package` block:
+
+```elisp
+:custom (gm/bagatelle-notify-on-finish 'hidden)
+```
+
+The limits:
+
+- A turn you stopped does not notify. Nor does a turn followed at once
+  by a queued prompt: the chat is still working.
+- A turn that ended on an error notifies like any other. ECA gives Emacs
+  no sign of the difference.
+- `background` trusts what `frame-focus-state` reports. The macOS (NS)
+  build reports it correctly. A terminal frame reports `unknown`, which
+  counts as not focused: an Emacs with only terminal frames notifies at
+  every turn end.
+- `hidden` does not know which app is in front. A chat shown in a frame
+  that is visible but behind another app counts as shown, and does not
+  notify.
 
 macOS shows the notifications only if it lets the sender post them.
 Open System Settings > Notifications, find **Script Editor** (osascript
@@ -176,6 +209,11 @@ from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 The notifications come from the public `eca-chat-tool-call-functions`
 hook and advice after the public `eca-chat-handle-ask-question`; a
 question's workspace folder comes from `eca--session-workspace-folders`.
+A turn end's notification comes from the same `eca-chat-finished-hook`,
+set globally, and the public `eca-chat-status`, which tells when the chat
+is busy again. To know a turn you stopped, it uses two more internals:
+advice before `eca-chat--set-chat-loading`, and the variable
+`eca-chat--chat-loading`.
 
 ## Install
 
@@ -228,6 +266,7 @@ settings of its own: herdr.el's (`M-x customize-group` for `herdr`) apply.
 | `gm/bagatelle-notify-title` | `"ECA"` | Title of the notifications |
 | `gm/bagatelle-notify-sound` | `"Morse"` | macOS sound name, or nil for none |
 | `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
+| `gm/bagatelle-notify-on-finish` | `background` | When a turn end notifies: `off`, `background`, `hidden` or `always` |
 | `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
 
 ## Development
