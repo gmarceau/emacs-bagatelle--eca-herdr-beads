@@ -409,6 +409,48 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   `<hc>t2 fix exited (exit 0). Read: hc read t2</hc>`. After `hc kill`
   the tab's `reason` is `killed`, else `exited`.
 
+#### The chat sends as its tab
+
+What an ECA chat runs with `hc` goes out as the chat's goatbetween
+tab, so the chat is an agent like any other in herdr-core:
+
+- Its `hc send` arrives tagged with the tab, as `<hc from="t2
+  fix">…</hc>`, and the receiver can answer with `hc send t2 …`.
+- What it starts with `hc run` is the tab's child. When the child
+  exits, the core types its note (`<hc>t5 kid exited (exit 0). Last
+  lines: … Read: hc read t5</hc>`) into the tab, and the goatbetween
+  hands it to the chat as its next prompt: the chat is woken with a
+  new turn. `hc wait --children` from the chat waits on its own
+  children.
+
+This takes two pieces, which find each other by convention, with no
+file between them:
+
+1. Once it has found its chat, the goatbetween labels its own tab
+   `eca.chat=<chat id>` and `eca.socket=<the core's socket>` (`hc
+   label`; `--hc` names the hc to run). Until then, or when hc fails,
+   the line says `hc error, retrying` and it tries again at the next
+   poll. Outside a herdr-core tab it labels nothing.
+2. The ECA module `gm/eca-herdr`, in `eca-module/gm_eca_herdr.clj`,
+   handles ECA's `:shell/before-exec` event, which runs before every
+   shell command ECA runs (the shell tool, git, custom tools, hooks).
+   For the command's chat it runs `hc ls --label eca.chat=<chat id>`
+   and `hc get` on the tab found, and sets the command's
+   `HC_TERMINAL_ID` to the tab's address and `HC_TERMINAL_SOCKET` to
+   its `eca.socket`. hc needs both, and an address: a tab's name in
+   `HC_TERMINAL_ID` is not taken as the sender. A command of a chat
+   with no tab, or of no chat, gets both empty, which hc reads as
+   unset; otherwise it would send as the terminal Emacs was started
+   from. `/hc-tab` in a chat shows what its commands get.
+
+Install the module with `task install:eca-module`, which links it into
+`~/.config/eca/modules/` (or `$XDG_CONFIG_HOME/eca/modules/`); ECA
+loads it within seconds, and again whenever the file changes. Run it
+from the checkout that stays, as the link points into it. The lookup
+costs two `hc` calls (about 10 ms each) per shell command of the chat.
+The sender of a tagged send must have reported its status, which a
+goatbetween does from its first poll.
+
 On the Emacs side it calls five functions of the eca-herdr file
 through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-attach`,
 `gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
@@ -425,7 +467,7 @@ Its tests come in three layers, in `goatbetween/tests/`:
 | --- | --- | --- | --- |
 | Unit | `unit/` | `task test` | Nothing: emacsclient is `tests/fake-emacsclient` |
 | Contract | `contract/` | `task test:contract` | A throwaway hc core; emacsclient is still the fake |
-| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded |
+| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
 
 - The fake emacsclient (fixture `fake_emacsclient`) writes each call's
   arguments to a log and answers from a list of scripted answers,
@@ -447,6 +489,13 @@ Its tests come in three layers, in `goatbetween/tests/`:
   `fake-eca-` functions the tests call to add a chat, set its status,
   list the prompts it got, end its turn (sending a queued prompt, as
   ECA does), count the stops of its turn or kill it.
+- The module's live tests (`live/test_eca_module.py`) start the real
+  `eca server` with only that module added, a config of their own and
+  their own XDG directories (ECA takes its home from the system, not
+  from `$HOME`, so these keep it off your config and logins). Its one
+  model is a fake provider on a closed local port, so a prompt that
+  reached a model would fail at once rather than call a real one;
+  `/hc-tab` answers without a model.
 
 ### Recording fixtures
 

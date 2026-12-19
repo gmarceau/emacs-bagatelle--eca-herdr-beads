@@ -6,7 +6,9 @@ The tab shows one status line, such as
 
 and every change of it goes out with an OSC 7501 report, so herdr-core
 knows whether the chat is idle, working or blocked.  Text typed or
-pasted into the tab goes to the chat as its next prompt.
+pasted into the tab goes to the chat as its next prompt.  Once it
+found its chat, the goatbetween labels its tab with the chat's id, so
+the chat's own `hc` commands go out as the tab (see hc.py).
 """
 
 import threading
@@ -15,6 +17,7 @@ from dataclasses import dataclass
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError
+from eca_herdr_goatbetween.hc import HcError
 from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
@@ -47,9 +50,12 @@ class View:
         return cls(chat.title, *STATES.get(chat.status, STATES["idle"]))
 
     @classmethod
-    def error(cls, title: str, reason: str) -> "View":
-        """Return the view of chat `title` when polling it failed for `reason`."""
-        return cls(title, "error", None, f"Emacs error, retrying: {reason}")
+    def error(cls, title: str, reason: str, by: str = "Emacs") -> "View":
+        """Return the view of chat `title` when polling it failed for `reason`.
+
+        `by` names what failed: Emacs, or hc labelling the tab.
+        """
+        return cls(title, "error", None, f"{by} error, retrying: {reason}")
 
     def line(self) -> str:
         """Return the status line."""
@@ -66,14 +72,18 @@ class Goatbetween:
     `step` polls the chat and `submit` sends it text; both report each
     change of state through `emit`, which writes to the tab.  They may
     run on different threads: a lock keeps a poll that began before a
-    submit from reporting after it.
+    submit from reporting after it.  Once the chat is found, `label`
+    gets its id, to label the tab with it (nothing to do outside a tab).
     """
 
-    def __init__(self, chats: Chats, chat: str, cwd: str, emit: Callable[[str], None]) -> None:
+    def __init__(self, chats: Chats, chat: str, cwd: str, emit: Callable[[str], None],
+                 label: Callable[[str], None] | None = None) -> None:
         self.chats = chats
         self.chat = chat
         self.cwd = cwd
         self.emit = emit
+        self.label = label
+        self.labelled = label is None
         self.chat_id: str | None = None
         self.shown: View | None = None
         self.title = chat
@@ -97,17 +107,23 @@ class Goatbetween:
         self.show(View.of(ChatState(self.title, status)))
 
     def show_error(self, err: Exception) -> None:
-        """Report that talking to Emacs failed with `err`."""
-        self.show(View.error(self.title, " ".join(str(err).split())))
+        """Report that talking to Emacs, or hc, failed with `err`."""
+        by = "hc" if isinstance(err, HcError) else "Emacs"
+        self.show(View.error(self.title, " ".join(str(err).split()), by))
 
     def poll(self) -> ChatState | None:
         """Return the chat's state, attaching to it on the first call; None once it is gone.
 
-        Raise `EmacsError` when Emacs cannot be reached and `ChatError`
-        when it answers with an error.
+        Label the tab once attached, before the chat is reported: until
+        then its `hc` commands would not go out as the tab.  Raise
+        `EmacsError` when Emacs cannot be reached, `ChatError` when it
+        answers with an error and `HcError` when labelling fails.
         """
         if self.chat_id is None:
             self.chat_id = self.chats.attach(self.chat, self.cwd)
+        if not self.labelled and self.label is not None:
+            self.label(self.chat_id)
+            self.labelled = True
         return self.chats.state(self.chat_id)
 
     def report(self, chat: ChatState) -> None:
@@ -126,15 +142,16 @@ class Goatbetween:
     def step(self) -> bool:
         """Poll once and report; return False once the chat is gone.
 
-        When Emacs cannot be reached, or answers a poll with an error,
-        show the error state and return True: the next step tries again.
+        When Emacs cannot be reached, answers a poll with an error, or
+        hc cannot label the tab, show the error state and return True:
+        the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for.
         """
         with self.lock:
             try:
                 chat = self.poll()
-            except (EmacsError, ChatError) as err:
+            except (EmacsError, ChatError, HcError) as err:
                 if isinstance(err, ChatError) and self.chat_id is None:
                     raise
                 self.show_error(err)

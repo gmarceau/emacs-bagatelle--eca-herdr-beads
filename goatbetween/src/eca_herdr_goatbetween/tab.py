@@ -22,6 +22,7 @@ from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.goatbetween import Goatbetween
+from eca_herdr_goatbetween.hc import OwnTab
 
 PROMPT = "> "
 
@@ -38,11 +39,12 @@ class Tab:
     """
 
     def __init__(self, chats: Chats, chat: str, cwd: str, out: TextIO,
-                 interval: float = 1.0) -> None:
+                 interval: float = 1.0, own: OwnTab | None = None) -> None:
         self.loop = asyncio.get_running_loop()
         self.out = out
         self.interval = interval
-        self.goat = Goatbetween(chats, chat, cwd, self.emit)
+        self.goat = Goatbetween(chats, chat, cwd, self.emit,
+                                label=None if own is None else own.label)
         # Naming the output keeps prompt_toolkit off its path for a dumb
         # terminal (TERM=dumb), which runs an app other than
         # `session.app`, so the tab could never close its editor.  The
@@ -177,10 +179,12 @@ class Tab:
         return self.done.result()
 
 
-async def run(chats: Chats, chat: str, cwd: str, out: TextIO, interval: float = 1.0) -> int:
+async def run(chats: Chats, chat: str, cwd: str, out: TextIO, interval: float = 1.0,
+              own: OwnTab | None = None) -> int:
     """Run the tab of `chat` until the chat is gone; return the exit code.
 
-    0 when the chat buffer was killed or the tab hung up, 1 when Emacs
-    refused to attach.
+    `own` is the herdr-core tab this runs in, if any: it gets labelled
+    with the chat's id.  0 when the chat buffer was killed or the tab
+    hung up, 1 when Emacs refused to attach.
     """
-    return await Tab(chats, chat, cwd, out, interval).run()
+    return await Tab(chats, chat, cwd, out, interval, own).run()

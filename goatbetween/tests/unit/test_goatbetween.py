@@ -7,6 +7,7 @@ import pytest
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.goatbetween import Goatbetween, View
+from eca_herdr_goatbetween.hc import HcError
 from tests.support import FakeEmacsclient
 
 
@@ -202,3 +203,37 @@ def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclie
     fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
     assert not goat.close()
     assert reports == [osc("Fix", "running")]
+
+
+def test_the_tab_is_labelled_once_with_the_chat_before_it_reports(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    labels: list[tuple[str, int]] = []
+    reports: list[str] = []
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       reports.append, label=lambda c: labels.append((c, len(reports))))
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    goat.step()
+    assert labels == [("c1", 0)]
+
+
+def test_a_failed_label_shows_and_is_tried_again(fake_emacsclient: FakeEmacsclient) -> None:
+    tries: list[str] = []
+
+    def label(chat_id: str) -> None:
+        tries.append(chat_id)
+        if len(tries) == 1:
+            raise HcError("hc label exited 1: no such terminal")
+
+    reports: list[str] = []
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       reports.append, label=label)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    assert goat.step()
+    error = View.error("Fix", "hc label exited 1: no such terminal", "hc")
+    assert reports == [error.osc()]
+    assert "hc error, retrying: hc label exited 1" in goat.line()
+    assert goat.step()
+    assert tries == ["c1", "c1"]
+    assert reports[-1] == osc("Fix", "idle")

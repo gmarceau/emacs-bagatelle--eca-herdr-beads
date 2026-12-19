@@ -66,6 +66,15 @@ tasks:
     cmds:
       - uv run pytest tests/live
 
+  install:eca-module:
+    desc: Link the ECA module gm/eca-herdr (eca-module/) into ECA's user modules; ECA loads it within seconds
+    cmds:
+      - >-
+        dir="${XDG_CONFIG_HOME:-$HOME/.config}/eca/modules" &&
+        mkdir -p "$dir" &&
+        ln -sfn "{{.ROOT_DIR}}/eca-module/gm_eca_herdr.clj" "$dir/gm_eca_herdr.clj" &&
+        echo "linked $dir/gm_eca_herdr.clj -> {{.ROOT_DIR}}/eca-module/gm_eca_herdr.clj"
+
   fixtures:record:
     desc: Record terminal.list answers from a throwaway hc core into test/fixtures/
     cmds:

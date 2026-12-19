@@ -37,7 +37,9 @@
 ;; types into its tab.  Esc or Ctrl-C in the tab (`hc interrupt')
 ;; calls `gm/bagatelle-eca-herdr-goatbetween-stop', and a hangup
 ;; (`hc kill') calls `gm/bagatelle-eca-herdr-goatbetween-close'.
-;; These return base64 JSON instead of writing a result file.
+;; These return base64 JSON instead of writing a result file.  The
+;; chat's own `hc' commands go out as its goatbetween tab through the
+;; ECA module in eca-module/, not through this file.
 ;;
 ;; Ownership: this file owns the registry file
 ;; (~/.cache/eca-herdr/registry.json); the shim only reads it.  Every

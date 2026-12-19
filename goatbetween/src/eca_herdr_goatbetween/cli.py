@@ -13,6 +13,7 @@ from plumbum import cli
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.hc import OwnTab
 
 
 class GoatbetweenApp(cli.Application):
@@ -25,6 +26,12 @@ class GoatbetweenApp(cli.Application):
     Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
     turn; a hangup (`hc kill`) or SIGTERM stops it, kills its buffer and
     exits 0.
+
+    In a herdr-core tab, the tab is labelled eca.chat=<the chat's id>
+    and eca.socket=<the core's socket>: ECA's module gm/eca-herdr then
+    runs the chat's shell commands as this tab, so its `hc send` and
+    `hc run` go out as the tab and the notes of what it ran come back
+    here, as the chat's next prompt.
     """
 
     PROGNAME = "eca-herdr-goatbetween"
@@ -35,12 +42,14 @@ class GoatbetweenApp(cli.Application):
     cwd = cli.SwitchAttr("--cwd", str, help="where a new chat works (default: here)")
     interval = cli.SwitchAttr("--interval", float, default=1.0,
                               help="seconds between two polls")
+    hc = cli.SwitchAttr("--hc", str, default="hc", help="the hc to run")
 
     def main(self, chat: str) -> int:
         """Stand in for CHAT until its buffer is killed."""
         emacs = Emacs(client=self.emacsclient, socket=self.socket)
         return asyncio.run(tab.run(Chats(emacs), chat, self.cwd or os.getcwd(),
-                                   sys.stdout, interval=self.interval))
+                                   sys.stdout, interval=self.interval,
+                                   own=OwnTab.of(os.environ, self.hc)))
 
 
 def main() -> None:
