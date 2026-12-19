@@ -58,9 +58,9 @@ class Tab:
         """Return the tab's own keys: Esc and Ctrl-C stop the chat's turn."""
         keys = KeyBindings()
 
-        # Eager: a lone Esc stops at once instead of waiting to see
-        # whether it starts an Alt key.
-        @keys.add("escape", eager=True)
+        # Not eager, so Alt keys (Esc then a key) keep their meaning: a
+        # lone Esc stops after prompt_toolkit's escape timeouts, ~1.5 s.
+        @keys.add("escape")
         @keys.add("c-c")
         def _stop(event: KeyPressEvent) -> None:
             event.app.create_background_task(self.stop())

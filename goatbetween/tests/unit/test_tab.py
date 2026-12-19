@@ -114,7 +114,16 @@ def test_esc_and_ctrl_c_stop_the_turn_and_keep_the_draft(
     assert fake_emacsclient.submitted() == ["draft"]
 
 
-@pytest.mark.parametrize("signum", [signal.SIGHUP, signal.SIGTERM], ids=["hup", "term"])
+def test_alt_keys_edit_and_do_not_stop_the_turn(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_chat("Fix", "running")
+    # Alt-b (Esc then b, in one write) moves back a word.
+    code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "hello world\x1bb!\r"))
+    assert code == 0
+    assert fake_emacsclient.submitted() == ["hello !world"]
+    assert fake_emacsclient.called("stop") == 0
+
+
+@pytest.mark.parametrize("signum",[signal.SIGHUP, signal.SIGTERM], ids=["hup", "term"])
 def test_a_hangup_closes_the_chat_and_ends_the_tab(
     fake_emacsclient: FakeEmacsclient, signum: int,
 ) -> None:
