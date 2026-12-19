@@ -520,7 +520,10 @@ JSON: {\"closed\"}, false when the chat was gone already, or
     (gm/bagatelle-eca-herdr--require-eca)
     (let ((buffer (gm/bagatelle-eca-herdr--chat-by-id chat-id)))
       (when buffer
-        (gm/bagatelle-eca-herdr--stop-turn buffer)
+        ;; A stop that fails (ECA's server gone, say) must not keep
+        ;; the buffer alive: the tab is ending either way.
+        (with-demoted-errors "eca-herdr: stop before close: %S"
+          (gm/bagatelle-eca-herdr--stop-turn buffer))
         ;; ECA's kill hook tidies the session (drops the chat, moves
         ;; windows to a sibling chat) only for a kill a person asked
         ;; for, which it tells by `this-command'.

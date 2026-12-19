@@ -286,5 +286,16 @@ killed under."
                       (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
                      '((closed . :json-false)))))))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-close/kills-when-the-stop-fails ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
+    (gm/bagatelle-eca-herdr-test-with-stops
+      (with-current-buffer (car buffers) (setq-local eca-chat--chat-loading t))
+      (cl-letf (((symbol-function 'eca-chat--stop-prompt)
+                 (lambda (_session) (error "ECA server gone"))))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
+                       '((closed . t))))
+        (should-not (buffer-live-p (car buffers)))))))
+
 (provide 'bagatelle--eca-herdr-beads-eca-herdr-test)
 ;;; bagatelle--eca-herdr-beads-eca-herdr-test.el ends here
