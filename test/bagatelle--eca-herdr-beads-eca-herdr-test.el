@@ -159,6 +159,121 @@ buffer-local variables the fake buffers get.  The new chats that
 
 (defvar eca--sessions)
 
+(defconst gm/bagatelle-eca-herdr-test--id "0f8e2a4c-1b3d-4e5f-8a9b-0c1d2e3f4a5b"
+  "A chat id, UUID-shaped as ECA's are.")
+
+(defvar gm/bagatelle-eca-herdr-test--slow nil
+  "When non-nil, the fake server's chat/open fails as ECA's timeout does.")
+
+(defmacro gm/bagatelle-eca-herdr-test-with-server (saved &rest body)
+  "Run BODY with fake sessions /a and /w whose servers keep SAVED chats.
+SAVED is an alist of (FOLDER . CHAT-IDS).  `requests' (bound in BODY)
+collects each (FOLDER METHOD), oldest first; `opened' is the buffer
+chat/open made, and `shown' is non-nil once ECA would have shown it.
+With `gm/bagatelle-eca-herdr-test--slow' non-nil, chat/open fails as ECA's timeout does."
+  (declare (indent 1) (debug t))
+  `(let ((requests nil) (opened nil) (shown nil))
+     (unwind-protect
+         (cl-letf (((symbol-function 'eca-vals) #'identity)
+                   ((symbol-function 'eca--session-workspace-folders) #'list)
+                   ((symbol-function 'eca-chat--begin-opening) #'ignore)
+                   ((symbol-function 'eca-chat--finish-opening) #'ignore)
+                   ((symbol-function 'eca-chat-open) (lambda (_s) (setq shown t)))
+                   ((symbol-function 'eca-api-request-sync)
+                    (lambda (session &rest args)
+                      (let ((method (plist-get args :method)))
+                        (setq requests (append requests (list (list session method))))
+                        (pcase method
+                          ("chat/list"
+                           (list :chats (vconcat (mapcar (lambda (id) (list :id id))
+                                                         (cdr (assoc session ,saved))))))
+                          ("chat/open"
+                           (when gm/bagatelle-eca-herdr-test--slow
+                             (error "Timeout while waiting for response.  Method: chat/open"))
+                           (setq opened (generate-new-buffer "reopened"))
+                           (with-current-buffer opened
+                             (setq-local eca-chat--id (plist-get (plist-get args :params)
+                                                                 :chatId)))
+                           (list :found t))))))
+                   ((symbol-function 'eca-chat--handle-open-response)
+                    (lambda (session _from chat-id response)
+                      (should (plist-get response :found))
+                      (eca-chat-open session)
+                      (should (equal (buffer-local-value 'eca-chat--id opened) chat-id))
+                      opened)))
+           (let ((eca--sessions '("/a" "/w")))
+             ,@body))
+       (when (buffer-live-p opened) (kill-buffer opened)))))
+
+(ert-deftest gm/bagatelle-eca-herdr--id-p/uuids-only ()
+  (should (gm/bagatelle-eca-herdr--id-p gm/bagatelle-eca-herdr-test--id))
+  (should (gm/bagatelle-eca-herdr--id-p (upcase gm/bagatelle-eca-herdr-test--id)))
+  (should-not (gm/bagatelle-eca-herdr--id-p "Fix the tests"))
+  (should-not (gm/bagatelle-eca-herdr--id-p "c1"))
+  (should-not (gm/bagatelle-eca-herdr--id-p (concat gm/bagatelle-eca-herdr-test--id "x"))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/reopens-a-saved-chat-in-the-background ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
+    (gm/bagatelle-eca-herdr-test-with-server
+        `(("/a" . (,gm/bagatelle-eca-herdr-test--id)) ("/w"))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach
+                       gm/bagatelle-eca-herdr-test--id "/w/sub"))
+                     `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
+      ;; The session holding the cwd is asked first.
+      (should (equal requests '(("/w" "chat/list") ("/a" "chat/list") ("/a" "chat/open"))))
+      (should-not shown)
+      (should-not created)
+      (should (memq #'gm/bagatelle-eca-herdr--count-turn
+                    (buffer-local-value 'eca-chat-finished-hook opened))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/shows-a-reopened-chat-when-asked ()
+  (gm/bagatelle-eca-herdr-test-with-chats '()
+    (gm/bagatelle-eca-herdr-test-with-server `(("/w" . (,gm/bagatelle-eca-herdr-test--id)))
+      (let ((gm/bagatelle-eca-herdr-display-chats t))
+        (gm/bagatelle-eca-herdr-goatbetween-attach gm/bagatelle-eca-herdr-test--id "/w"))
+      (should shown))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-live-chat-needs-no-server ()
+  (gm/bagatelle-eca-herdr-test-with-chats `((,gm/bagatelle-eca-herdr-test--id "Live" idle))
+    (gm/bagatelle-eca-herdr-test-with-server '()
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach
+                       gm/bagatelle-eca-herdr-test--id "/w"))
+                     `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "Live" "/w"))
+                     `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
+      (should-not requests))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/an-unknown-id-is-an-error ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
+    (gm/bagatelle-eca-herdr-test-with-server '(("/a") ("/w"))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach
+                       gm/bagatelle-eca-herdr-test--id "/w"))
+                     `((error . ,(concat "No live or saved ECA chat has the id "
+                                         gm/bagatelle-eca-herdr-test--id)))))
+      (should-not created)
+      ;; A title that no chat has still makes a chat, and asks no server.
+      (setq requests nil)
+      (gm/bagatelle-eca-herdr-goatbetween-attach "Brand new" "/w")
+      (should (= (length created) 1))
+      (should-not requests))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-slow-server-is-an-error ()
+  (gm/bagatelle-eca-herdr-test-with-chats '()
+    (gm/bagatelle-eca-herdr-test-with-server `(("/w" . (,gm/bagatelle-eca-herdr-test--id)))
+      (let ((gm/bagatelle-eca-herdr-test--slow t) (gm/bagatelle-eca-herdr-open-timeout 3))
+        (should (equal (alist-get 'error
+                                  (gm/bagatelle-eca-herdr-test-decode
+                                   (gm/bagatelle-eca-herdr-goatbetween-attach
+                                    gm/bagatelle-eca-herdr-test--id "/w")))
+                       (concat "The ECA server failed chat/open (waiting at most 3s): "
+                               "Timeout while waiting for response.  Method: chat/open"))))
+      (should-not created))))
+
+
 (ert-deftest gm/bagatelle-eca-herdr--session-for/holder-else-any-else-error ()
   ;; A fake session is the list of its workspace folders.
   (cl-letf (((symbol-function 'eca-vals) #'identity)

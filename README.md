@@ -204,7 +204,11 @@ no public way to send a prompt to one given chat, read its draft, start
 a chat for a given session, or read chat titles and workspace folders:
 `eca-chat--send-prompt`, `eca-chat--prompt-content`, `eca-chat--new-chat`,
 `eca-chat--get-last-buffer`, `eca--session-workspace-folders`,
-`eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. Checked against eca 20261014. The turn end comes
+`eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. To
+reopen a saved chat by id, the goatbetween attach also uses
+`eca-api-request-sync` (bounded by `eca-api-response-timeout`),
+`eca-chat--begin-opening`, `eca-chat--finish-opening` and
+`eca-chat--handle-open-response`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 The notifications come from the public `eca-chat-tool-call-functions`
 hook and advice after the public `eca-chat-handle-ask-question`; a
@@ -255,7 +259,7 @@ package's keys, bind your own after the package loads.
 ## Settings
 
 All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode`,
-`gm/bagatelle-beads` and `gm/bagatelle-notify`. The herdr part has no
+`gm/bagatelle-beads`, `gm/bagatelle-notify` and `gm/bagatelle-eca-herdr`. The herdr part has no
 settings of its own: herdr.el's (`M-x customize-group` for `herdr`) apply.
 
 | Option | Default | What it is |
@@ -268,6 +272,8 @@ settings of its own: herdr.el's (`M-x customize-group` for `herdr`) apply.
 | `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
 | `gm/bagatelle-notify-on-finish` | `background` | When a turn end notifies: `off`, `background`, `hidden` or `always` |
 | `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
+| `gm/bagatelle-eca-herdr-display-chats` | `nil` | Whether a chat the goatbetween creates or reopens is shown in a window |
+| `gm/bagatelle-eca-herdr-open-timeout` | `10` | Seconds the goatbetween's attach waits for ECA's server to list or reopen a saved chat |
 
 ## Development
 
@@ -369,11 +375,20 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
 ```
 
 - The argument names the chat by its title, as `eca-workspaces` lists
-  it, or by its ECA chat id. When no chat has that id or title, the
-  goatbetween creates one in the ECA session whose workspace holds
-  `--cwd` (default: the directory it runs in), else in any running
-  session, and gives it that title.
-  Two chats with the same title are an error: name one by its id.
+  it, or by its ECA chat id. The open chat buffers are searched first.
+- An id (a UUID) that no open chat has is looked up on ECA's server
+  (`chat/list`), first in the session whose workspace holds `--cwd`
+  (default: the directory it runs in), then in the others, and the
+  chat is reopened (`chat/open`, as `eca-chat-resume` does) with its
+  history: this is how a tab ended by `hc kill` is resumed. The chat
+  reopens in the background, unless `gm/bagatelle-eca-herdr-display-chats`
+  is on. Emacs waits at most `gm/bagatelle-eca-herdr-open-timeout`
+  seconds (default 10) for the server. An id that no server keeps, or a
+  server that does not answer in time, is an error: the goatbetween
+  exits 1 and makes no chat.
+- A title that no open chat has makes a new chat, in the ECA session
+  whose workspace holds `--cwd`, else in any running session, with that
+  title. Two chats with the same title are an error: name one by its id.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
 - About once a second (`--interval`) it asks Emacs for the chat's state
@@ -388,7 +403,7 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   ends. When Emacs cannot be reached or answers a poll with an
   error, the line says why, the state is `error`, and it keeps
   trying. Only a refused attach (such as two chats with the title
-  asked for) makes it exit, with status 1.
+  asked for, or an id no chat has) makes it exit, with status 1.
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 

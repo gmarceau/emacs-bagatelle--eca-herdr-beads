@@ -76,6 +76,13 @@
 When nil, spawned chats open without one."
   :type 'boolean)
 
+(defcustom gm/bagatelle-eca-herdr-open-timeout 10
+  "How many seconds to wait for ECA's server to list or open a saved chat.
+Reopening a chat whose buffer is closed asks the server, while the
+goatbetween waits in emacsclient: past this, the attach fails with an
+error instead of leaving Emacs waiting."
+  :type 'number)
+
 (defvar-local gm/bagatelle-eca-herdr--name nil
   "The herdr terminal name of this chat buffer, when it is bridged.")
 
@@ -106,6 +113,13 @@ When nil, spawned chats open without one."
 (declare-function eca-chat--invalidate-tab-line-cache "eca-chat" (&optional session))
 (declare-function eca-chat--notify-status-changed "eca-chat" (session))
 (defvar eca-chat--custom-title)
+(defvar eca-api-response-timeout)
+(declare-function eca-api-request-sync "eca-api" (session &rest args))
+(declare-function eca-chat--begin-opening "eca-chat" (session chat-id))
+(declare-function eca-chat--finish-opening "eca-chat" (session chat-id))
+(declare-function eca-chat--handle-open-response "eca-chat"
+                  (session from-buffer chat-id response))
+(declare-function eca-chat-open "eca-chat" (session))
 
 (defun gm/bagatelle-eca-herdr--require-eca ()
   "Load ECA's chat, or signal an error saying it is missing."
@@ -201,6 +215,16 @@ Signal an error when no ECA session runs."
                               (eca--session-workspace-folders session)))
                   sessions)
         (car sessions))))
+
+(defun gm/bagatelle-eca-herdr--sessions-for (cwd)
+  "Return the running ECA sessions, those whose workspace holds CWD first."
+  (let ((sessions (eca-vals eca--sessions)))
+    (cl-stable-sort (copy-sequence sessions) #'>
+                    :key (lambda (session)
+                           (if (seq-some (lambda (folder)
+                                           (gm/bagatelle-eca-herdr--dir-holds-p folder cwd))
+                                         (eca--session-workspace-folders session))
+                               1 0)))))
 
 (defun gm/bagatelle-eca-herdr--open-chat (session)
   "Open a new chat in ECA SESSION and return its buffer.
@@ -449,11 +473,66 @@ offers them.  Answer nil when ECA is not loaded or runs no session."
   "Count one finished turn of this chat, for its goatbetween."
   (cl-incf gm/bagatelle-eca-herdr--turns))
 
+(defun gm/bagatelle-eca-herdr--id-p (chat)
+  "Return non-nil when CHAT looks like an ECA chat id, a UUID."
+  (let ((case-fold-search t))
+    (string-match-p
+     "\\`[0-9a-f]\\{8\\}\\(?:-[0-9a-f]\\{4\\}\\)\\{3\\}-[0-9a-f]\\{12\\}\\'"
+     chat)))
+
+(defun gm/bagatelle-eca-herdr--server-request (session method params)
+  "Send METHOD with PARAMS to ECA SESSION's server; return its answer.
+Wait at most `gm/bagatelle-eca-herdr-open-timeout' seconds; signal
+an error naming METHOD when the server fails or does not answer."
+  (let ((eca-api-response-timeout gm/bagatelle-eca-herdr-open-timeout))
+    (condition-case err
+        (eca-api-request-sync session :method method :params params)
+      (error
+       (error "The ECA server failed %s (waiting at most %ss): %s"
+              method gm/bagatelle-eca-herdr-open-timeout
+              (error-message-string err))))))
+
+(defun gm/bagatelle-eca-herdr--saved-chat-session (chat-id cwd)
+  "Return the ECA session whose server keeps the chat CHAT-ID, or nil.
+Ask the sessions whose workspace holds CWD first, then the others."
+  (seq-find (lambda (session)
+              (seq-some (lambda (saved) (equal (plist-get saved :id) chat-id))
+                        (plist-get (gm/bagatelle-eca-herdr--server-request
+                                    session "chat/list" nil)
+                                   :chats)))
+            (gm/bagatelle-eca-herdr--sessions-for cwd)))
+
+(defun gm/bagatelle-eca-herdr--reopen-chat (session chat-id)
+  "Reopen the saved chat CHAT-ID of ECA SESSION; return its new buffer.
+This is what `eca-chat-resume' does once a chat is picked, but it
+waits for the server's answer, at most
+`gm/bagatelle-eca-herdr-open-timeout' seconds, and shows the chat only
+when `gm/bagatelle-eca-herdr-display-chats' is non-nil.  The server
+sends the chat's history before its answer."
+  (eca-chat--begin-opening session chat-id)
+  (let ((response
+         (unwind-protect
+             (gm/bagatelle-eca-herdr--server-request
+              session "chat/open"
+              (append (list :chatId chat-id)
+                      (when (bound-and-true-p eca-chat-history-page-size)
+                        (list :limit eca-chat-history-page-size))))
+           (eca-chat--finish-opening session chat-id)))
+        (show (symbol-function 'eca-chat-open)))
+    (cl-letf (((symbol-function 'eca-chat-open)
+               (lambda (session)
+                 (when gm/bagatelle-eca-herdr-display-chats
+                   (funcall show session)))))
+      (eca-chat--handle-open-response session nil chat-id response))))
+
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
-With no such chat, create one titled CHAT in the session whose
-workspace holds CWD.  Signal an error when several chats have the
-title CHAT."
+Look in the live chat buffers first.  When CHAT is a chat id (a
+UUID) that none of them has, reopen that chat from ECA's server,
+asking first the session whose workspace holds CWD; signal an error
+when no server keeps it.  When CHAT is a title that no live chat
+has, create a chat titled CHAT in the session whose workspace holds
+CWD.  Signal an error when several chats have the title CHAT."
   (or (gm/bagatelle-eca-herdr--chat-by-id chat)
       (let ((matches (seq-filter
                       (lambda (buffer)
@@ -466,7 +545,11 @@ title CHAT."
                               (buffer-local-value 'eca-chat--id buffer))
                             matches ", ")))
         (car matches))
-      (gm/bagatelle-eca-herdr--new-chat chat cwd)))
+      (if (gm/bagatelle-eca-herdr--id-p chat)
+          (let ((session (or (gm/bagatelle-eca-herdr--saved-chat-session chat cwd)
+                             (error "No live or saved ECA chat has the id %s" chat))))
+            (gm/bagatelle-eca-herdr--reopen-chat session chat))
+        (gm/bagatelle-eca-herdr--new-chat chat cwd))))
 
 (defun gm/bagatelle-eca-herdr--attached (buffer)
   "Count the finished turns of chat BUFFER from now on; return its id, as a plist."
@@ -477,9 +560,11 @@ title CHAT."
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
   "Find the chat whose id or title is CHAT, or create it; return its id.
-A new chat goes in the ECA session whose workspace holds CWD, else in
-any running session, and gets CHAT as its title.  Return base64
-JSON: {\"chat_id\"}, or {\"error\"}."
+A chat id whose buffer is closed is reopened from ECA's server; an
+id no live or saved chat has is an error.  A new chat goes in the
+ECA session whose workspace holds CWD, else in any running session,
+and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
+{\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (gm/bagatelle-eca-herdr--attached
