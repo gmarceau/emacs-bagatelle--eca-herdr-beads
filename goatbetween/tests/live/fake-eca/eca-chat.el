@@ -8,9 +8,13 @@
 ;; Stands in for ECA in the throwaway Emacs daemon of the live tests:
 ;; no ECA server, no model.  It defines only what
 ;; bagatelle--eca-herdr-beads-eca-herdr.el uses of ECA to find, create,
-;; poll, prompt, stop and close a chat, and provides `eca-chat' so that file's
+;; poll, prompt, stop, close and reopen a chat, and provides `eca-chat' so that file's
 ;; `(require 'eca-chat)' loads it.  The tests drive it through
 ;; emacsclient with the `fake-eca-' functions.
+;;
+;; As ECA's server does, it keeps a chat whose buffer is killed: the
+;; requests chat/list and chat/open of `eca-api-request-sync' list and
+;; reopen it, with its title and prompts.  Chat ids are UUIDs, as ECA's.
 
 ;;; Code:
 
@@ -38,6 +42,17 @@
 (defvar-local fake-eca-prompts nil "The prompts sent to this chat, newest first.")
 
 (defvar fake-eca--count 0 "How many chats were made, for their ids and buffer names.")
+
+(defvar fake-eca--saved nil
+  "The chats whose buffer was killed, as the server keeps them.
+An alist of (ID SESSION TITLE PROMPTS).")
+
+(defvar fake-eca-slow nil
+  "When non-nil, the server never answers chat/open.")
+
+(defvar fake-eca-shown 0 "How many times `eca-chat-open' showed a chat.")
+
+(defvar eca-api-response-timeout 10 "The max time to wait for eca responses.")
 
 (defun eca-vals (map)
   "Return the values of the alist MAP."
@@ -82,15 +97,67 @@
   (cl-incf fake-eca-stops)
   (setq eca-chat--chat-loading nil eca-chat--pending-questions nil))
 
-(defun eca-chat--new-chat (session)
-  "Make a new, empty chat in SESSION, its last chat."
+(defun fake-eca--save ()
+  "Keep the current chat on the server, as ECA's does when its buffer dies."
+  (push (list eca-chat--id (eca-session) eca-chat--title fake-eca-prompts)
+        fake-eca--saved))
+
+(defun fake-eca--chat-buffer (session chat-id)
+  "Make a chat buffer for CHAT-ID in SESSION, its last chat; return it."
   (let ((buffer (generate-new-buffer
                  (format "<eca-chat:fake:%d>" (cl-incf fake-eca--count)))))
     (with-current-buffer buffer
-      (setq eca-chat--id (format "fake-chat-%d" fake-eca--count)))
+      (setq eca-chat--id (or chat-id
+                             (format "00000000-0000-4000-8000-%012d" fake-eca--count)))
+      (add-hook 'kill-buffer-hook #'fake-eca--save nil t))
     (setf (fake-eca-session-chats session)
           (append (fake-eca-session-chats session) (list buffer)))
     (setf (fake-eca-session-last session) buffer)))
+
+(defun eca-chat--new-chat (session)
+  "Make a new, empty chat in SESSION, its last chat."
+  (fake-eca--chat-buffer session nil))
+
+(defun eca-chat-open (_session)
+  "Show the last chat: count it."
+  (cl-incf fake-eca-shown))
+
+(defun eca-chat--begin-opening (_session _chat-id)
+  "Note that a chat is opening: nothing to do here.")
+
+(defun eca-chat--finish-opening (_session _chat-id)
+  "Note that a chat is open: nothing to do here.")
+
+(cl-defun eca-api-request-sync (session &key method params)
+  "Answer METHOD with PARAMS as ECA's server would for SESSION.
+chat/list lists the saved chats; chat/open reopens one, its history
+arriving before the answer, or never answers when `fake-eca-slow'."
+  (pcase method
+    ("chat/list"
+     (list :chats (vconcat
+                   (mapcar (lambda (saved) (list :id (nth 0 saved) :title (nth 2 saved)))
+                           (seq-filter (lambda (saved) (eq (nth 1 saved) session))
+                                       fake-eca--saved)))))
+    ("chat/open"
+     (if fake-eca-slow
+         (progn (sleep-for eca-api-response-timeout)
+                (error "Timeout while waiting for response.  Method: %s" method))
+       (let* ((chat-id (plist-get params :chatId))
+              (saved (assoc chat-id fake-eca--saved)))
+         (if (not saved)
+             (list :found nil)
+           (setq fake-eca--saved (delq saved fake-eca--saved))
+           (with-current-buffer (fake-eca--chat-buffer session chat-id)
+             (setq eca-chat--title (nth 2 saved) fake-eca-prompts (nth 3 saved)))
+           (list :found t :title (nth 2 saved))))))
+    (_ (error "The fake ECA server has no method %s" method))))
+
+(defun eca-chat--handle-open-response (session _from-buffer chat-id response)
+  "Show the chat CHAT-ID that SESSION's server reopened with RESPONSE; return it."
+  (unless (plist-get response :found)
+    (user-error "Server could not open chat %s" chat-id))
+  (eca-chat-open session)
+  (fake-eca--buffer chat-id))
 
 (defun eca-chat--get-last-buffer (session)
   "Return the last chat buffer of SESSION."
@@ -113,10 +180,9 @@
       eca-chat--id)))
 
 (defun fake-eca--buffer (chat-id)
-  "Return the buffer of the chat CHAT-ID."
+  "Return the live buffer of the chat CHAT-ID."
   (seq-find (lambda (buffer) (equal (buffer-local-value 'eca-chat--id buffer) chat-id))
-            (mapcan (lambda (s) (copy-sequence (fake-eca-session-chats s)))
-                    (eca-vals eca--sessions))))
+            (mapcan #'eca-chat-buffers (eca-vals eca--sessions))))
 
 (defun fake-eca-set-status (chat-id status)
   "Make STATUS, a symbol, the status of the chat CHAT-ID."
