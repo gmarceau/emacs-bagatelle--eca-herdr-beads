@@ -63,6 +63,9 @@ error instead of leaving Emacs waiting."
 (defvar-local gm/bagatelle-eca-herdr--turns 0
   "How many turns this chat finished since a goatbetween attached to it.")
 
+(defvar-local gm/bagatelle-eca-herdr--untold-title nil
+  "The title this new chat was given, until ECA's server is told it.")
+
 ;; These are ECA's; the ones whose names have a double hyphen are
 ;; internal to ECA.
 (defvar eca--sessions)
@@ -203,7 +206,12 @@ session, signal an error.  With TITLE nil, ECA titles the chat itself."
         (when (fboundp 'eca-chat--invalidate-tab-line-cache)
           (eca-chat--invalidate-tab-line-cache session))
         (when (fboundp 'eca-chat--notify-status-changed)
-          (eca-chat--notify-status-changed session)))
+          (eca-chat--notify-status-changed session))
+        ;; ECA's server learns of a chat at its first prompt, and drops a
+        ;; chat/update before that without a word: tell it the title once
+        ;; a turn has ended.
+        (setq-local gm/bagatelle-eca-herdr--untold-title title)
+        (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--tell-title nil t))
       (current-buffer))))
 
 ;;;###autoload
@@ -229,38 +237,104 @@ offers them.  Answer nil when ECA is not loaded or runs no session."
             (eca-vals eca--sessions))))
       (sort chats (lambda (a b) (time-less-p (nth 2 b) (nth 2 a)))))))
 
+(defun gm/bagatelle-eca-herdr--tell-title (&rest _)
+  "Tell ECA's server the title this new chat was given, as `eca-chat-rename' does.
+Run when a turn of the chat ends, so that the server knows the chat.
+On an error, try again when the next turn ends."
+  (gm/bagatelle-eca-herdr--server-request
+   (eca-session) "chat/update"
+   (list :chatId eca-chat--id :title gm/bagatelle-eca-herdr--untold-title))
+  (setq-local gm/bagatelle-eca-herdr--untold-title nil)
+  (remove-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--tell-title t))
+
 (defun gm/bagatelle-eca-herdr--count-turn (&rest _)
   "Count one finished turn of this chat, for its goatbetween."
   (cl-incf gm/bagatelle-eca-herdr--turns))
 
 (defun gm/bagatelle-eca-herdr--id-p (chat)
-  "Return non-nil when CHAT looks like an ECA chat id, a UUID."
+  "Return non-nil when CHAT looks like an ECA chat id.
+That is a UUID, or 64 hex digits as ECA's own subagent chats have."
   (let ((case-fold-search t))
     (string-match-p
-     "\\`[0-9a-f]\\{8\\}\\(?:-[0-9a-f]\\{4\\}\\)\\{3\\}-[0-9a-f]\\{12\\}\\'"
+     (concat "\\`\\(?:[0-9a-f]\\{8\\}\\(?:-[0-9a-f]\\{4\\}\\)\\{3\\}-[0-9a-f]\\{12\\}"
+             "\\|[0-9a-f]\\{64\\}\\)\\'")
      chat)))
 
 (defun gm/bagatelle-eca-herdr--server-request (session method params)
   "Send METHOD with PARAMS to ECA SESSION's server; return its answer.
 Wait at most `gm/bagatelle-eca-herdr-open-timeout' seconds; signal
-an error naming METHOD when the server fails or does not answer."
+an error naming the server's folders and METHOD when the server fails
+or does not answer."
   (let ((eca-api-response-timeout gm/bagatelle-eca-herdr-open-timeout))
     (condition-case err
         (eca-api-request-sync session :method method :params params)
       (error
-       (error "The ECA server failed %s (waiting at most %ss): %s"
+       (error "The ECA server of %s failed %s (waiting at most %ss): %s"
+              (string-join (eca--session-workspace-folders session) " ")
               method gm/bagatelle-eca-herdr-open-timeout
               (error-message-string err))))))
 
-(defun gm/bagatelle-eca-herdr--saved-chat-session (chat-id cwd)
-  "Return the ECA session whose server keeps the chat CHAT-ID, or nil.
-Ask the sessions whose workspace holds CWD first, then the others."
-  (seq-find (lambda (session)
-              (seq-some (lambda (saved) (equal (plist-get saved :id) chat-id))
-                        (plist-get (gm/bagatelle-eca-herdr--server-request
-                                    session "chat/list" nil)
-                                   :chats)))
-            (gm/bagatelle-eca-herdr--sessions-for cwd)))
+(defun gm/bagatelle-eca-herdr--saved-chats (session)
+  "Return the chats ECA SESSION's server keeps, open or not, as plists.
+Each is (:session SESSION :id ID :title TITLE)."
+  (mapcar (lambda (saved)
+            (list :session session
+                  :id (plist-get saved :id)
+                  :title (plist-get saved :title)))
+          (plist-get (gm/bagatelle-eca-herdr--server-request session "chat/list" nil)
+                     :chats)))
+
+(defun gm/bagatelle-eca-herdr--reopen-by-id (chat-id cwd)
+  "Reopen the saved chat CHAT-ID from the ECA server that keeps it.
+Ask the sessions whose workspace holds CWD first, then the others.
+A server that fails does not end the search, but when no server
+keeps the chat, the error names the servers that failed."
+  (let* ((failures nil)
+         (session
+          (seq-find (lambda (session)
+                      (condition-case err
+                          (seq-find (lambda (saved) (equal (plist-get saved :id) chat-id))
+                                    (gm/bagatelle-eca-herdr--saved-chats session))
+                        (error (push (error-message-string err) failures) nil)))
+                    (gm/bagatelle-eca-herdr--sessions-for cwd))))
+    (unless session
+      (error "No live or saved ECA chat has the id %s%s" chat-id
+             (if failures
+                 (concat "; but " (string-join (nreverse failures) "; "))
+               "")))
+    (gm/bagatelle-eca-herdr--reopen-chat session chat-id)))
+
+(defun gm/bagatelle-eca-herdr--find-by-title (title cwd)
+  "Return the buffer of the one chat, open or saved, titled TITLE.
+A saved chat is reopened.  When no chat has TITLE, create one titled
+TITLE in the session whose workspace holds CWD.  Every server is asked
+for its saved chats: signal an error when one fails, since its answer
+could have made the title taken or ambiguous, or when several chats
+have TITLE."
+  (let* ((open (seq-filter
+                (lambda (buffer)
+                  (equal (gm/bagatelle-eca-herdr--chat-title buffer) title))
+                (gm/bagatelle-eca-herdr--chat-buffers)))
+         (open-ids (mapcar (lambda (buffer) (buffer-local-value 'eca-chat--id buffer))
+                           (gm/bagatelle-eca-herdr--chat-buffers)))
+         ;; A server lists its open chats too: those are the buffers.
+         (saved (seq-filter
+                 (lambda (saved)
+                   (and (equal (plist-get saved :title) title)
+                        (not (member (plist-get saved :id) open-ids))))
+                 (mapcan #'gm/bagatelle-eca-herdr--saved-chats
+                         (gm/bagatelle-eca-herdr--sessions-for cwd))))
+         (ids (append (mapcar (lambda (buffer) (buffer-local-value 'eca-chat--id buffer))
+                              open)
+                      (mapcar (lambda (saved) (plist-get saved :id)) saved))))
+    (cond
+     ((cdr ids)
+      (error "%d chats are titled %S: %s; name one by its id"
+             (length ids) title (string-join ids ", ")))
+     (open (car open))
+     (saved (gm/bagatelle-eca-herdr--reopen-chat (plist-get (car saved) :session)
+                                                 (plist-get (car saved) :id)))
+     (t (gm/bagatelle-eca-herdr--new-chat title cwd)))))
 
 (defun gm/bagatelle-eca-herdr--reopen-chat (session chat-id)
   "Reopen the saved chat CHAT-ID of ECA SESSION; return its new buffer.
@@ -287,29 +361,15 @@ sends the chat's history before its answer."
 
 (defun gm/bagatelle-eca-herdr--find-or-create-chat (chat cwd)
   "Return the buffer of the chat whose id or title is CHAT.
-Look in the live chat buffers first.  When CHAT is a chat id (a
-UUID) that none of them has, reopen that chat from ECA's server,
-asking first the session whose workspace holds CWD; signal an error
-when no server keeps it.  When CHAT is a title that no live chat
-has, create a chat titled CHAT in the session whose workspace holds
-CWD.  Signal an error when several chats have the title CHAT."
+A live chat with the id CHAT is used as it is.  When CHAT has the
+form of a chat id, reopen that chat from the ECA server that keeps
+it, asking first the sessions whose workspace holds CWD, or signal
+an error.  Else CHAT is a title: see
+`gm/bagatelle-eca-herdr--find-by-title'."
   (or (gm/bagatelle-eca-herdr--chat-by-id chat)
-      (let ((matches (seq-filter
-                      (lambda (buffer)
-                        (equal (gm/bagatelle-eca-herdr--chat-title buffer) chat))
-                      (gm/bagatelle-eca-herdr--chat-buffers))))
-        (when (cdr matches)
-          (error "%d chats are titled %S: %s; name one by its id"
-                 (length matches) chat
-                 (mapconcat (lambda (buffer)
-                              (buffer-local-value 'eca-chat--id buffer))
-                            matches ", ")))
-        (car matches))
       (if (gm/bagatelle-eca-herdr--id-p chat)
-          (let ((session (or (gm/bagatelle-eca-herdr--saved-chat-session chat cwd)
-                             (error "No live or saved ECA chat has the id %s" chat))))
-            (gm/bagatelle-eca-herdr--reopen-chat session chat))
-        (gm/bagatelle-eca-herdr--new-chat chat cwd))))
+          (gm/bagatelle-eca-herdr--reopen-by-id chat cwd)
+        (gm/bagatelle-eca-herdr--find-by-title chat cwd))))
 
 (defun gm/bagatelle-eca-herdr--attached (buffer)
   "Count the finished turns of chat BUFFER from now on; return its id, as a plist."
@@ -320,8 +380,9 @@ CWD.  Signal an error when several chats have the title CHAT."
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
   "Find the chat whose id or title is CHAT, or create it; return its id.
-A chat id whose buffer is closed is reopened from ECA's server; an
-id no live or saved chat has is an error.  A new chat goes in the
+A chat id or title whose buffer is closed is reopened from ECA's
+server; an id no live or saved chat has is an error, and so is a
+title that several chats have.  A new chat goes in the
 ECA session whose workspace holds CWD, an error when none does,
 and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
 {\"error\"}."

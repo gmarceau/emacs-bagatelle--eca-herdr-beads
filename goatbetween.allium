@@ -219,10 +219,9 @@ rule ReopenSavedChat {
     ensures: tab.status = attached
     ensures: tab.chat = chat
 
-    -- GAP (decided): works by id only. A title that only a saved chat has
-    -- makes a new, empty chat.
-    -- GAP: the servers are asked one after the other, and one that fails
-    -- ends the search by id even when another has the chat.
+    -- By id, a server that fails does not end the search: another may
+    -- have the chat. By title, it does: see
+    -- RefuseWhenSavedChatsCannotBeSearched.
 }
 
 rule RefuseAmbiguousTitle {
@@ -230,8 +229,7 @@ rule RefuseAmbiguousTitle {
     requires: tab.wanted != null
     requires: chats_named(tab.wanted).count > 1
 
-    -- The error lists the ids to choose from.
-    -- GAP (decided): saved chats are not counted.
+    -- The error lists the ids to choose from, open and saved.
     ensures: tab.status = ended
     ensures: tab.outcome = refused
 }
@@ -264,8 +262,9 @@ rule CreateChatForNewTitle {
     requires: chats_named(tab.wanted).count = 0
     requires: session_for(tab.cwd) != null
 
-    -- GAP: only Emacs knows this title. ECA is not told, so the chat loses
-    -- it when it is closed.
+    -- ECA's server learns of a chat at its first prompt, and drops a
+    -- rename before that without a word. So Emacs tells it the title when
+    -- the chat's first turn ends; a chat closed before then loses it.
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),
@@ -294,7 +293,8 @@ rule RefuseNewChatOutsideEverySession {
 --   chats_named(name): the chat with that id, else all chats, open or saved,
 --     with exactly that title.
 --   the_only(chats): the one chat of a set of one.
---   is_chat_id(text): whether the text has the form of a chat id.
+--   is_chat_id(text): whether the text has the form of a chat id: a UUID,
+--     or 64 hex digits as ECA's own subagent chats have.
 --   new_chat_id(): an id no chat has.
 
 ------------------------------------------------------------

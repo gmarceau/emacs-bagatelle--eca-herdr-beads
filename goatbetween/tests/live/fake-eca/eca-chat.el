@@ -14,7 +14,8 @@
 ;;
 ;; As ECA's server does, it keeps a chat whose buffer is killed: the
 ;; requests chat/list and chat/open of `eca-api-request-sync' list and
-;; reopen it, with its title and prompts.  Chat ids are UUIDs, as ECA's.
+;; reopen it, with its title and prompts, and chat/update renames it.
+;; Chat ids are UUIDs, as ECA's.
 
 ;;; Code:
 
@@ -131,8 +132,16 @@ An alist of (ID SESSION TITLE PROMPTS).")
 (cl-defun eca-api-request-sync (session &key method params)
   "Answer METHOD with PARAMS as ECA's server would for SESSION.
 chat/list lists the saved chats; chat/open reopens one, its history
-arriving before the answer, or never answers when `fake-eca-slow'."
+arriving before the answer, or never answers when `fake-eca-slow'.
+chat/update renames a chat, but, as ECA's server does, says nothing
+and does nothing for a chat that has had no prompt yet."
   (pcase method
+    ("chat/update"
+     (let ((buffer (fake-eca--buffer (plist-get params :chatId))))
+       (when (and buffer (buffer-local-value 'fake-eca-prompts buffer))
+         (with-current-buffer buffer
+           (setq eca-chat--title (plist-get params :title)))))
+     (list))
     ("chat/list"
      (list :chats (vconcat
                    (mapcar (lambda (saved) (list :id (nth 0 saved) :title (nth 2 saved)))

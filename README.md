@@ -205,8 +205,9 @@ a chat for a given session, or read chat titles and workspace folders:
 `eca-chat--send-prompt`, `eca-chat--prompt-content`, `eca-chat--new-chat`,
 `eca-chat--get-last-buffer`, `eca--session-workspace-folders`,
 `eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. To
-reopen a saved chat by id, the goatbetween attach also uses
-`eca-api-request-sync` (bounded by `eca-api-response-timeout`),
+reopen a saved chat, the goatbetween attach also uses
+`eca-api-request-sync` (bounded by `eca-api-response-timeout`) for
+`chat/list`, `chat/open` and `chat/update`,
 `eca-chat--begin-opening`, `eca-chat--finish-opening` and
 `eca-chat--handle-open-response`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
@@ -376,21 +377,33 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
 
 - The argument names the chat by its title, as `eca-workspaces` lists
   it, or by its ECA chat id. The open chat buffers are searched first.
-- An id (a UUID) that no open chat has is looked up on ECA's server
-  (`chat/list`), first in the session whose workspace holds `--cwd`
-  (default: the directory it runs in), then in the others, and the
-  chat is reopened (`chat/open`, as `eca-chat-resume` does) with its
-  history: this is how a tab ended by `hc kill` is resumed. The chat
-  reopens in the background, unless `gm/bagatelle-eca-herdr-display-chats`
-  is on. Emacs waits at most `gm/bagatelle-eca-herdr-open-timeout`
-  seconds (default 10) for the server. An id that no server keeps, or a
-  server that does not answer in time, is an error: the goatbetween
-  exits 1 and makes no chat.
-- A title that no open chat has makes a new chat, in the ECA session
-  whose workspace holds `--cwd` (a folder that is `--cwd` or a parent of
-  it), with that title. When no session holds `--cwd`, that is an error:
-  the goatbetween exits 1 and makes no chat, rather than let the agent
-  work in another project. Two chats with the same title are an error: name one by its id.
+- An id (a UUID, or the 64 hex digits of ECA's own subagent chats)
+  that no open chat has is looked up on ECA's servers (`chat/list`),
+  first in the session whose workspace holds `--cwd` (default: the
+  directory it runs in), then in the others, and the chat is reopened
+  (`chat/open`, as `eca-chat-resume` does) with its history: this is
+  how a tab ended by `hc kill` is resumed. The chat reopens in the
+  background, unless `gm/bagatelle-eca-herdr-display-chats` is on.
+  Emacs waits at most `gm/bagatelle-eca-herdr-open-timeout` seconds
+  (default 10) for each server. A server that fails does not stop the
+  search; an id that no server keeps is an error, which names the
+  servers that failed: the goatbetween exits 1 and makes no chat. A
+  failed `chat/open` is an error too.
+- A title is looked for among the open chats and the chats every ECA
+  server keeps (`chat/list`); a saved chat with that title is reopened
+  as above. Every server must answer: when one fails, the title is an
+  error, since that server might have a chat with it. Two chats with
+  the title, open or saved, are an error that lists their ids: name one
+  by its id.
+- A title that no chat has makes a new chat, in the ECA session whose
+  workspace holds `--cwd` (a folder that is `--cwd` or a parent of it),
+  with that title. When no session holds `--cwd`, that is an error: the
+  goatbetween exits 1 and makes no chat, rather than let the agent work
+  in another project. ECA's server only learns of a chat at its first
+  prompt, so Emacs tells it the title (`chat/update`, as
+  `eca-chat-rename` does) when the chat's first turn ends; from then on
+  the title survives closing the chat. A chat closed before its first
+  turn ends loses the title.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
 - About once a second (`--interval`) it asks Emacs for the chat's state
