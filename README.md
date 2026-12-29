@@ -788,6 +788,15 @@ ECA chats through their goatbetween tabs, like any other agent:
   passes `:attach nil`: the chat is already an Emacs buffer, so start
   and resume (`herdr-agent-start`, `herdr-agent-resume`, the dashboard)
   show no terminal and load no terminal backend.
+- Instead, Emacs then goes to the chat's buffer, as visiting its row
+  does: a timer looks at the new tab, without waiting for herdr-core's
+  answer, until it has its `eca.chat` label. Should the goatbetween end
+  first (the chat has a tab already, no ECA session holds the folder),
+  Emacs shows the last line it printed, which says why. After
+  `gm/bagatelle-herdr-chat-start-seconds` (30) without either, it says
+  the tab has no chat. Chats started by `hcs`, `hc run` or another agent
+  do not go through herdr.el: they stay in the background
+  (`gm/bagatelle-eca-herdr-display-chats`).
 - For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
   `PATH` (the core's own environment, as the core was started).
   `task install:goatbetween` installs it with `uv tool install

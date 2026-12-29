@@ -152,7 +152,9 @@ rule StartTab {
     -- TaskWaitsForTheChat. herdr.el starts the tab from the chat's own
     -- Emacs, which the tab needs to find its chat: it must not hold that
     -- Emacs until the first report. Nor does it show the tab in an Emacs
-    -- terminal: the chat is already an Emacs buffer.
+    -- terminal: the chat is already an Emacs buffer. Emacs goes to that
+    -- buffer once the tab is attached; when the tab ends refused, Emacs
+    -- shows the reason it printed.
     ensures: Tab.created(
         terminal: terminal,
         parent: parent,

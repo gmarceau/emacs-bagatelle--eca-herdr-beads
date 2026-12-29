@@ -217,6 +217,155 @@ says why."
                '((terminal_id . "t1") (agent . "claude")
                  (tokens . ((eca.chat . "c1")))))))
 
+;;;; Going to a chat started or resumed from herdr.el
+
+(defmacro gm/bagatelle-herdr-test-with-core (answer &rest body)
+  "Run BODY with a made-up herdr-core and timers that wait to be run.
+Timers go to the list `timers' and requests made with
+`herdr-request-async' to `requests'.  None runs until BODY calls
+\(pump): it runs the waiting timers, then answers each waiting request
+with (funcall ANSWER METHOD PARAMS), (ok . RESULT) or (error . ERROR).
+Each request must go to /s.sock.  `herdr-agent-start-session' starts a
+session of terminal t9 on /s.sock.  The open chats are a buffer of id
+c1, bound to `chat'; `shown' lists the buffers shown and `messages' the
+messages, newest first."
+  (declare (indent 1) (debug t))
+  `(let ((timers nil) (requests nil) (shown nil) (messages nil)
+         (answer ,answer)
+         (chat (generate-new-buffer " *chat c1*")))
+     (unwind-protect
+         (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                   ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                    (lambda (id) (and (equal id "c1") chat)))
+                   ((symbol-function 'pop-to-buffer)
+                    (lambda (buffer &rest _) (push buffer shown) buffer))
+                   ((symbol-function 'message)
+                    (lambda (format &rest args)
+                      (push (apply #'format-message format args) messages)))
+                   ((symbol-function 'run-with-timer)
+                    (lambda (_secs _repeat function &rest args)
+                      (setq timers (append timers (list (cons function args))))))
+                   ((symbol-function 'herdr-request-async)
+                    (lambda (method params callback &optional errback _timeout)
+                      (setq requests (append requests
+                                             (list (list method params callback errback
+                                                         herdr-socket-path)))))))
+           (advice-add 'herdr-agent-start-session :override
+                       (lambda (kind name &rest _)
+                         (herdr-agent--make-session :server "/s.sock" :terminal "t9"
+                                                    :kind kind :name name :state 'attached))
+                       '((name . gm/bagatelle-herdr-test-start) (depth . 100)))
+           (unwind-protect
+               (cl-flet ((pump ()
+                           (let ((due timers))
+                             (setq timers nil)
+                             (dolist (timer due) (apply (car timer) (cdr timer))))
+                           (let ((due requests))
+                             (setq requests nil)
+                             (pcase-dolist (`(,method ,params ,callback ,errback ,socket) due)
+                               (should (equal socket "/s.sock"))
+                               (pcase (funcall answer method params)
+                                 (`(ok . ,result) (funcall callback result))
+                                 (`(error . ,err) (funcall errback err)))))))
+                 ,@body)
+             (advice-remove 'herdr-agent-start-session 'gm/bagatelle-herdr-test-start)))
+       (kill-buffer chat))))
+
+(defun gm/bagatelle-herdr-test-tab (&rest fields)
+  "Return the `terminal.get' answer of tab t9 with FIELDS.
+FIELDS is a plist: :labels (an alist) and :state (default \"live\")."
+  `((address . "t9") (argv . ("eca-herdr-goatbetween" "--new"))
+    (state . ,(or (plist-get fields :state) "live"))
+    (labels . ,(plist-get fields :labels))))
+
+(defun gm/bagatelle-herdr-test-starts ()
+  "Return the ways herdr.el starts and resumes an ECA chat, as functions."
+  (list (lambda () (herdr-agent-start-session "eca-herdr-goatbetween" nil :args '("--new")))
+        (lambda () (herdr-agent-start-session "eca-herdr-goatbetween" nil :args '("c1")))))
+
+(ert-deftest gm/bagatelle-herdr-start-chat/shows-the-chat-without-holding-emacs ()
+  "Starting or resuming an ECA chat shows its buffer once the tab has it.
+The start returns at once: herdr-core is asked nothing until a timer
+runs, and each look waits for no answer.  A tab not labelled yet is
+looked at again."
+  (dolist (start (gm/bagatelle-herdr-test-starts))
+    (let ((looks 0))
+      (gm/bagatelle-herdr-test-with-core
+          (lambda (method params)
+            (should (equal method "terminal.get"))
+            (should (equal params '((terminal . "t9"))))
+            (cl-incf looks)
+            (cons 'ok (if (< looks 2)
+                          (gm/bagatelle-herdr-test-tab)
+                        (gm/bagatelle-herdr-test-tab :labels '((eca.chat . "c1"))))))
+        (funcall start)
+        (should (= (length timers) 1))
+        (should-not requests)
+        (should-not shown)
+        (dotimes (_ 4) (pump))
+        (should (= looks 2))
+        (should (equal shown (list chat)))
+        (should-not timers)
+        (should-not messages)))))
+
+(ert-deftest gm/bagatelle-herdr-start-chat/a-refusal-says-why ()
+  "A goatbetween that ends before it has a chat shows what it printed.
+As when a resumed chat has a tab already, or no ECA session holds the
+folder of a new chat.  No chat is shown."
+  (dolist (why '("eca-herdr-goatbetween: this chat already has tab t1p0"
+                 "eca-herdr-goatbetween: could not create a new chat: No ECA session holds /w/"))
+    (dolist (start (gm/bagatelle-herdr-test-starts))
+      (gm/bagatelle-herdr-test-with-core
+          (lambda (method _params)
+            (pcase method
+              ("terminal.get" (cons 'ok (gm/bagatelle-herdr-test-tab :state "finished")))
+              ("terminal.read" (cons 'ok `((text . ,(concat "\e]2;ECA\a\n" why "\n\n\n")))))))
+        (funcall start)
+        (dotimes (_ 3) (pump))
+        (should-not shown)
+        (should (equal messages (list why)))
+        (should-not timers)
+        (should-not requests)))))
+
+(ert-deftest gm/bagatelle-herdr-start-chat/a-silent-end-or-no-chat-in-time ()
+  "A tab that ends saying nothing, or still has no chat after
+`gm/bagatelle-herdr-chat-start-seconds', is said so."
+  (gm/bagatelle-herdr-test-with-core
+      (lambda (method _params)
+        (pcase method
+          ("terminal.get" (cons 'ok (gm/bagatelle-herdr-test-tab :state "finished")))
+          ("terminal.read" (cons 'error '(herdr-error "gone")))))
+    (funcall (car (gm/bagatelle-herdr-test-starts)))
+    (dotimes (_ 3) (pump))
+    (should (string-match-p "t9 ended before it had a chat" (car messages))))
+  (let ((gm/bagatelle-herdr-chat-start-seconds 0))
+    (gm/bagatelle-herdr-test-with-core
+        (lambda (_method _params) (cons 'ok (gm/bagatelle-herdr-test-tab)))
+      (funcall (car (gm/bagatelle-herdr-test-starts)))
+      (dotimes (_ 3) (pump))
+      (should-not shown)
+      (should-not timers)
+      (should (string-match-p "t9 has no chat after 0s" (car messages))))))
+
+(ert-deftest gm/bagatelle-herdr-start-chat/a-failed-look-looks-again ()
+  "When herdr-core does not answer a look, the next timer looks again."
+  (let ((looks 0))
+    (gm/bagatelle-herdr-test-with-core
+        (lambda (_method _params)
+          (if (< (cl-incf looks) 2)
+              (cons 'error '(herdr-error "Timed out waiting for herdr response"))
+            (cons 'ok (gm/bagatelle-herdr-test-tab :labels '((eca.chat . "c1"))))))
+      (funcall (car (gm/bagatelle-herdr-test-starts)))
+      (dotimes (_ 4) (pump))
+      (should (equal shown (list chat))))))
+
+(ert-deftest gm/bagatelle-herdr-start-chat/other-harnesses-are-left-alone ()
+  "A Claude start is not watched: nothing is shown, no timer is set."
+  (gm/bagatelle-herdr-test-with-core (lambda (&rest _) (error "Asked herdr-core"))
+    (herdr-agent-start-session "claude" nil :args '("x"))
+    (should-not timers)
+    (should-not requests)))
+
 (ert-deftest gm/bagatelle-herdr-send/prompts-the-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (let ((entry (nth 4 gm/bagatelle-herdr-test-sessions)))

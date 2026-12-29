@@ -257,5 +257,47 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
                      target "you said: the message\\(?:.\\|\n\\)*❯ half a thought")))
         (should-not (string-match-p "you said: .*half a thought" screen))))))
 
+(defun gm/bagatelle-live-script (bin name body)
+  "Write the shell script NAME in BIN running BODY; return its file name."
+  (let ((file (expand-file-name name bin)))
+    (with-temp-file file (insert "#!/bin/sh\n" body "\n"))
+    (set-file-modes file #o755)
+    file))
+
+(ert-deftest gm/bagatelle-live/started-chat-shows-or-says-why ()
+  "A started goatbetween's chat is shown once labelled; a refused one says why.
+On a real core, as the unit tests' made-up one answers: a tab labelled
+eca.chat=c1 shows chat c1, and a tab that ended shows its last line.
+Two shell scripts stand in for goatbetweens."
+  :tags '(live)
+  (gm/bagatelle-live-with-core
+    (let* ((why "eca-herdr-goatbetween: this chat already has tab t1p0")
+           (refused (gm/bagatelle-live-run
+                     bin "refused"
+                     (gm/bagatelle-live-script
+                      bin "refused" (format "sleep 0.5; echo '%s'; exit 1" why))))
+           (holding (gm/bagatelle-live-run
+                     bin "holding" (gm/bagatelle-live-script bin "holding" "exec sleep 30")))
+           (chat (generate-new-buffer " *chat c1*"))
+           (deadline (+ (float-time) gm/bagatelle-live-wait-seconds))
+           shown said)
+      (unwind-protect
+          (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                    ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                     (lambda (id) (and (equal id "c1") chat)))
+                    ((symbol-function 'pop-to-buffer)
+                     (lambda (buffer &rest _) (push buffer shown) buffer))
+                    ((symbol-function 'message)
+                     (lambda (format &rest args) (push (apply #'format format args) said))))
+            (gm/bagatelle-herdr--show-when-started (herdr-server-key) refused deadline)
+            (gm/bagatelle-herdr--show-when-started (herdr-server-key) holding deadline)
+            (sleep-for 0.5)
+            (gm/bagatelle-live--hc "label" holding "eca.chat=c1")
+            (while (and (not (and shown said)) (< (float-time) deadline))
+              (accept-process-output nil 0.05))
+            (should (equal shown (list chat)))
+            (should (equal said (list why))))
+        (kill-buffer chat)))))
+
 (provide 'bagatelle--eca-herdr-beads-herdr-live-test)
 ;;; bagatelle--eca-herdr-beads-herdr-live-test.el ends here

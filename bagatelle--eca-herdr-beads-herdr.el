@@ -125,6 +125,10 @@ as if the directories had no chat."
 (advice-add 'herdr-agent-read-session-among :around
             #'gm/bagatelle-herdr--refuse-when-every-chat-has-a-tab)
 
+(defvar gm/bagatelle-herdr-chat-start-seconds 30
+  "Seconds a goatbetween started from herdr.el has to get its chat.
+Until then Emacs looks at its tab, to show the chat once it has one.")
+
 (defun gm/bagatelle-herdr--start-goatbetween-without-waiting
     (start kind name &rest args)
   "Call START with KIND, NAME and ARGS; never wait for nor attach a goatbetween.
@@ -135,16 +139,79 @@ nothing until it has its chat, which it asks this Emacs for: the two
 would wait on each other.  So the goatbetween harness starts with
 :wait nil, as herdr.el's dashboards start agents, and herdr.el takes up
 the tab's status once it comes.  It also starts with :attach nil: the
-ECA chat is already an Emacs buffer, so no terminal shows the tab."
-  (apply start kind name
-         (if (equal kind gm/bagatelle-herdr-goatbetween-harness)
-             (thread-first (copy-sequence args)
-                           (plist-put :wait nil)
-                           (plist-put :attach nil))
-           args)))
+ECA chat is already an Emacs buffer, so no terminal shows the tab.
+Instead, once the goatbetween has its chat, Emacs shows the chat's
+buffer, or, should it end first, the reason it printed: see
+`gm/bagatelle-herdr--show-when-started'."
+  (if (not (equal kind gm/bagatelle-herdr-goatbetween-harness))
+      (apply start kind name args)
+    (let ((session (apply start kind name
+                          (thread-first (copy-sequence args)
+                                        (plist-put :wait nil)
+                                        (plist-put :attach nil)))))
+      (when (herdr-agent-session-p session)
+        (gm/bagatelle-herdr--show-when-started
+         (herdr-agent-session-server session) (herdr-agent-session-terminal session)
+         (+ (float-time) gm/bagatelle-herdr-chat-start-seconds)))
+      session)))
 
 (advice-add 'herdr-agent-start-session :around
             #'gm/bagatelle-herdr--start-goatbetween-without-waiting)
+
+(defun gm/bagatelle-herdr--show-when-started (server-key terminal deadline)
+  "Show the chat of goatbetween TERMINAL on SERVER-KEY once it has one.
+Or, should the goatbetween end first, show the line it printed last,
+which says why.  Each look is a timer that asks herdr-core for the tab
+without waiting for its answer, so Emacs is never held: the goatbetween
+asks this same Emacs for its chat.  The chat is the one the tab's
+eca.chat label names.  After DEADLINE, a `float-time', say the tab has
+no chat and stop looking."
+  (run-with-timer
+   0.2 nil
+   (lambda ()
+     (let ((again (lambda (&rest _)
+                    (gm/bagatelle-herdr--started-tab server-key terminal deadline nil))))
+       (herdr-agent--with-server server-key
+         (herdr-request-async
+          "terminal.get" `((terminal . ,terminal))
+          (lambda (tab)
+            (gm/bagatelle-herdr--started-tab server-key terminal deadline tab))
+          again))))))
+
+(defun gm/bagatelle-herdr--started-tab (server-key terminal deadline tab)
+  "Act on TAB, the `terminal.get' answer for goatbetween TERMINAL on SERVER-KEY.
+TAB nil means herdr-core gave no answer.  See
+`gm/bagatelle-herdr--show-when-started' for DEADLINE."
+  (let ((chat-id (alist-get 'eca.chat (alist-get 'labels tab))))
+    (cond
+     (chat-id
+      ;; Not from the process filter answering herdr.el: a timer, as
+      ;; any command would.
+      (run-with-timer
+       0 nil
+       (lambda ()
+         (condition-case err
+             (gm/bagatelle-herdr--show-chat
+              `((agent . ,gm/bagatelle-herdr-goatbetween-harness)
+                (terminal_id . ,terminal)
+                (tokens . ((eca.chat . ,chat-id)))))
+           (user-error (message "%s" (error-message-string err)))))))
+     ((equal (alist-get 'state tab) "finished")
+      (let ((said (lambda (text)
+                    (message "%s"
+                             (or (car (last (split-string (or text "") "\n" t "[ \t\r]+")))
+                                 (format "ECA tab %s ended before it had a chat"
+                                         terminal))))))
+        (herdr-agent--with-server server-key
+          (herdr-request-async
+           "terminal.read" `((terminal . ,terminal))
+           (lambda (answer) (funcall said (alist-get 'text answer)))
+           (lambda (_err) (funcall said nil))))))
+     ((< (float-time) deadline)
+      (gm/bagatelle-herdr--show-when-started server-key terminal deadline))
+     (t
+      (message "ECA tab %s has no chat after %ss"
+               terminal gm/bagatelle-herdr-chat-start-seconds)))))
 
 (defun gm/bagatelle-herdr--show-chat (entry)
   "Show the ECA chat of goatbetween ENTRY and return its buffer.

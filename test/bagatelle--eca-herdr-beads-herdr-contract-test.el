@@ -468,11 +468,14 @@ it was asked to run, which has reported nothing yet, as a new
 goatbetween tab has not; the core's server and its events are left
 out, and `herdr-attach-terminal' attaches nothing.  herdr.el's agent
 records start empty.  Within BODY, `attached'
-lists the terminals herdr.el attached, and `awaited' the agent
-sessions whose status herdr.el takes up when the tab reports it."
+lists the terminals herdr.el attached, `awaited' the agent
+sessions whose status herdr.el takes up when the tab reports it, and
+`watched' the (SERVER-KEY TERMINAL) of each tab whose chat this
+package shows once it has one."
   (declare (indent 0) (debug t))
   `(let ((attached nil)
          (awaited nil)
+         (watched nil)
          (herdr-agent--sessions (make-hash-table :test #'equal))
          (herdr-agent--buffers (make-hash-table :test #'eq))
          (herdr-agent--projects (make-hash-table :test #'equal)))
@@ -495,19 +498,24 @@ sessions whose status herdr.el takes up when the tab reports it."
                     (push terminal attached)
                     (error "No terminal should be attached")))
                  ((symbol-function 'herdr-agent--refresh-when-ready)
-                  (lambda (session _deadline) (push session awaited))))
+                  (lambda (session _deadline) (push session awaited)))
+                 ((symbol-function 'gm/bagatelle-herdr--show-when-started)
+                  (lambda (server-key terminal _deadline)
+                    (push (list server-key terminal) watched))))
          ,@body))))
 
-(defun gm/bagatelle-herdr-contract-check-chat-tab (session awaited)
-  "Check SESSION, a goatbetween tab just started, and AWAITED.
+(defun gm/bagatelle-herdr-contract-check-chat-tab (session awaited watched)
+  "Check SESSION, a goatbetween tab just started, AWAITED and WATCHED.
 herdr.el knows it as an attached agent with no buffer, and takes up its
-status once the tab reports it."
+status once the tab reports it.  This package shows its chat once it
+has one."
   (should (equal (herdr-agent-session-terminal session) "t9"))
   (should (equal (herdr-agent-session-kind session) "eca-herdr-goatbetween"))
   (should (eq (herdr-agent-session-state session) 'attached))
   (should-not (herdr-agent-session-buffer session))
   (should (eq (gethash (herdr-agent-session-key session) herdr-agent--sessions) session))
-  (should (equal awaited (list session))))
+  (should (equal awaited (list session)))
+  (should (equal watched (list (list (herdr-agent-session-server session) "t9")))))
 
 (ert-deftest gm/bagatelle-herdr-contract/chat-starts-without-a-terminal ()
   "Starting or resuming an ECA chat from herdr.el shows no terminal.
@@ -522,7 +530,7 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
                          (herdr-agent-resume "eca-herdr-goatbetween" nil "c1"
                                              :project-root "/w"))))
     (gm/bagatelle-herdr-contract-starting
-      (gm/bagatelle-herdr-contract-check-chat-tab (funcall start) awaited)
+      (gm/bagatelle-herdr-contract-check-chat-tab (funcall start) awaited watched)
       (should-not attached))))
 
 (ert-deftest gm/bagatelle-herdr-contract/dashboard-chat-starts-without-a-terminal ()
@@ -537,14 +545,15 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
       (gm/bagatelle-herdr-contract-starting
         (gm/bagatelle-herdr-contract-check-chat-tab
          (herdr-status-new-agent "eca-herdr-goatbetween" "/w" nil resume)
-         awaited)
+         awaited watched)
         (should-not attached)))))
 
 (ert-deftest gm/bagatelle-herdr-contract/other-harnesses-still-attach ()
   "Any other harness herdr.el starts still has its terminal attached."
   (gm/bagatelle-herdr-contract-starting
     (should-error (herdr-agent-start "claude" nil :project-root "/w" :wait nil))
-    (should (equal attached '("t9")))))
+    (should (equal attached '("t9")))
+    (should-not watched)))
 
 ;;;; Visiting an ECA chat from the dashboard, on the real herdr.el
 
