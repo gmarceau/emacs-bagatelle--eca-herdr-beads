@@ -21,7 +21,7 @@ from plumbum import local
 from tests.support import (GOATBETWEEN, HC, SKILLS, FakeEmacsclient, HcCore, first_message,
                            lead_tab, template_body, wait_until)
 
-HCS = Path(os.environ.get("HCS", SKILLS / "hc-subagents" / "hcs")).expanduser()
+HCS = Path(os.environ.get("HCS", SKILLS / "eca-herdr" / "hcs")).expanduser()
 
 # Seconds the goatbetween takes to start. Long enough that a task sent
 # before the chat is there would show.
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.skipif(not HCS.exists(), reason=f"no hcs at {HCS}")
 
 def copied_hcs(hc_core: HcCore) -> Path:
     """Return where the core's home has its copy of hcs."""
-    return Path(hc_core.env["HOME"]) / "skills" / "skills" / "hc-subagents" / "hcs"
+    return Path(hc_core.env["HOME"]) / "skills" / "skills" / "eca-herdr" / "hcs"
 
 
 def prepare_home(hc_core: HcCore, fake: FakeEmacsclient) -> None:
@@ -49,8 +49,7 @@ def prepare_home(hc_core: HcCore, fake: FakeEmacsclient) -> None:
         reply = json.loads((local[HC]["connect"] << json.dumps(set_doc) + "\n")().splitlines()[0])
     assert "error" not in reply, reply
     skills = copied_hcs(hc_core).parent.parent
-    for skill in ("hc-subagents", "eca-herdr"):
-        shutil.copytree(HCS.parent.parent / skill, skills / skill)
+    shutil.copytree(HCS.parent, skills / "eca-herdr")
     goatbetween = skills / "eca-herdr" / "goatbetween"
     goatbetween.write_text(
         f"#!/bin/sh\nsleep {SLOW_START}\n"

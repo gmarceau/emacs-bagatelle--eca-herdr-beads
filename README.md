@@ -602,8 +602,8 @@ chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
 runs it, through a thin entry point in `~/skills/skills/eca-herdr/`
 (`goatbetween`, which runs this repo's main checkout with `uv run
---project`). Its body is the subagent protocol: the same as
-hc-subagents' `subagent.md`, plus the report by `hc send`. One `hc run`
+--project`). Its body is the subagent protocol, the same as in the
+Claude templates beside it (`subagent.md`). One `hc run`
 from the caller's own tab starts the subagent and gives it its task
 (`hcs launch --agent eca` runs the same):
 
