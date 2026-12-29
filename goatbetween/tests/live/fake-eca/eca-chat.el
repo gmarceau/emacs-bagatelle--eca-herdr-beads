@@ -12,10 +12,13 @@
 ;; `(require 'eca-chat)' loads it.  The tests drive it through
 ;; emacsclient with the `fake-eca-' functions.
 ;;
-;; As ECA's server does, it keeps a chat whose buffer is killed: the
-;; requests chat/list and chat/open of `eca-api-request-sync' list and
-;; reopen it, with its title and prompts, and chat/update renames it.
-;; Chat ids are UUIDs, as ECA's.
+;; As ECA's server does, it keeps a chat whose buffer is killed, once
+;; the chat had a prompt: the requests chat/list and chat/open of
+;; `eca-api-request-sync' list and reopen it, with its title and
+;; prompts, and chat/update renames it.  Chat ids are UUIDs, as ECA's.
+;; tests/live/test_fake_eca.py checks these requests against a real ECA
+;; server.  Unlike that server, chat/list leaves out the chats whose
+;; buffer is live.
 
 ;;; Code:
 
@@ -99,9 +102,12 @@ An alist of (ID SESSION TITLE PROMPTS).")
   (setq eca-chat--chat-loading nil eca-chat--pending-questions nil))
 
 (defun fake-eca--save ()
-  "Keep the current chat on the server, as ECA's does when its buffer dies."
-  (push (list eca-chat--id (eca-session) eca-chat--title fake-eca-prompts)
-        fake-eca--saved))
+  "Keep the current chat on the server, as ECA's does when its buffer dies.
+As ECA's server, it knows only a chat that had a prompt, or a title of
+its own (`fake-eca-add-chat' stands for a chat that had both)."
+  (when (or fake-eca-prompts eca-chat--title)
+    (push (list eca-chat--id (eca-session) eca-chat--title fake-eca-prompts)
+          fake-eca--saved)))
 
 (defun fake-eca--chat-buffer (session chat-id)
   "Make a chat buffer for CHAT-ID in SESSION, its last chat; return it."

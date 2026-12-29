@@ -155,7 +155,7 @@ list of its method, its params and its success callback."
       (should-not refreshed))
     (should (= (length created) 1))
     (with-current-buffer (car created)
-      (should-not eca-chat--custom-title)
+      (should-not (bound-and-true-p eca-chat--custom-title))
       (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))
       (should (memq #'gm/bagatelle-eca-herdr--count-turn eca-chat-finished-hook)))))
 
@@ -216,15 +216,18 @@ list of its method, its params and its success callback."
 (defvar gm/bagatelle-eca-herdr-test--down nil
   "The folders whose fake server fails every request.")
 
+(defvar eca-api-response-timeout)
+
 (defmacro gm/bagatelle-eca-herdr-test-with-server (saved &rest body)
   "Run BODY with fake sessions /a and /w whose servers keep SAVED chats.
 SAVED is an alist of (FOLDER . CHATS), each chat an id or (ID . TITLE).  `requests' (bound in BODY)
-collects each (FOLDER METHOD), oldest first; `opened' is the buffer
+collects each (FOLDER METHOD), oldest first, and `waits' each request's
+`eca-api-response-timeout', newest first; `opened' is the buffer
 chat/open made, and `shown' is non-nil once ECA would have shown it.
 With `gm/bagatelle-eca-herdr-test--slow' non-nil, chat/open fails as ECA's timeout does.
 The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
   (declare (indent 1) (debug t))
-  `(let ((requests nil) (opened nil) (shown nil))
+  `(let ((requests nil) (waits nil) (opened nil) (shown nil))
      (unwind-protect
          (cl-letf (((symbol-function 'eca-vals) #'identity)
                    ((symbol-function 'eca--session-workspace-folders) #'list)
@@ -235,6 +238,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                     (lambda (session &rest args)
                       (let ((method (plist-get args :method)))
                         (setq requests (append requests (list (list session method))))
+                        (push (bound-and-true-p eca-api-response-timeout) waits)
                         (when (member session gm/bagatelle-eca-herdr-test--down)
                           (error "Server down"))
                         (pcase method
@@ -310,6 +314,8 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should (equal requests '(("/w" "chat/list") ("/a" "chat/list")))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-saved-title-is-reopened ()
+  ;; obligation: rule-success.ReopenSavedChat
+  ;; obligation: rule-failure.CreateChatForNewTitle.3
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Saved")))
@@ -326,6 +332,8 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should-not (assoc "chat/open" (mapcar #'cdr requests))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-title-of-an-open-and-a-saved-chat ()
+  ;; obligation: rule-success.RefuseAmbiguousTitle
+  ;; obligation: rule-failure.AttachToOpenChat.2
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Twice" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Twice"))))
@@ -336,6 +344,8 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should-not created))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-failing-server ()
+  ;; obligation: rule-success.ReopenSavedChat
+  ;; obligation: rule-success.RefuseWhenSavedChatsCannotBeSearched
   (gm/bagatelle-eca-herdr-test-with-chats '()
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/w" . (,gm/bagatelle-eca-herdr-test--id)))
@@ -361,6 +371,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                                " (waiting at most 3s): Server down")))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/an-unknown-id-is-an-error ()
+  ;; obligation: rule-success.RefuseUnknownId
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
     (gm/bagatelle-eca-herdr-test-with-server '(("/a") ("/w"))
       (should (equal (gm/bagatelle-eca-herdr-test-decode
@@ -385,10 +396,15 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                                     gm/bagatelle-eca-herdr-test--id "/w")))
                        (concat "The ECA server of /w failed chat/open (waiting at most 3s): "
                                "Timeout while waiting for response.  Method: chat/open"))))
+      ;; Bounded time: each request waits at most the open timeout.
+      (should (equal waits '(3 3)))
       (should-not created))))
 
 
 (ert-deftest gm/bagatelle-eca-herdr--session-for/holder-else-error ()
+  ;; obligation: rule-success.CreateChatForNewTitle
+  ;; obligation: rule-success.RefuseNewChatOutsideEverySession
+  ;; obligation: rule-failure.CreateChatForNewTitle.4
   ;; A fake session is the list of its workspace folders.
   (cl-letf (((symbol-function 'eca-vals) #'identity)
             ((symbol-function 'eca--session-workspace-folders) #'identity))
