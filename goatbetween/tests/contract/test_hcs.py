@@ -23,8 +23,10 @@ from tests.support import (GOATBETWEEN, FakeEmacsclient, HcCore, lead_tab,
 
 HCS = Path(os.environ.get("HCS", "~/skills/skills/hc-subagents/hcs")).expanduser()
 
-# Longer than the ~2 s in which hc refuses to type into a new tab.
-SLOW_START = 4
+# Seconds the goatbetween takes to start. Long enough that a launcher
+# that does not wait for the chat sends its task before the tab reported
+# (checked: an hcs whose wait_for_chat returns at once fails the test).
+SLOW_START = 1
 
 pytestmark = pytest.mark.skipif(not HCS.exists(), reason=f"no hcs at {HCS}")
 
