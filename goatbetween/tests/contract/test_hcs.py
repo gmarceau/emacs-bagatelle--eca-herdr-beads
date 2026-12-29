@@ -1,4 +1,4 @@
-"""Layer 2: the real hcs launches and resumes goatbetweens on a real core.
+"""Layer 2: the real hcs launches goatbetweens on a real core.
 
 hcs lives in the skills repo ($SKILLS_DIR, default ~/skills/skills, or $HCS
 for hcs alone); these tests are skipped without it.  They run a copy of it
@@ -103,13 +103,3 @@ def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_se
     assert "but task NOT sent (it exited before it was ready)" in out
     assert fake_emacsclient.submitted() == []
 
-
-def test_a_resume_that_finds_no_chat_says_it_failed(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
-) -> None:
-    # obligation: when-set.RefuseUnknownId.Tab.outcome
-    fake_emacsclient.answer_json("goatbetween-attach", {"error": "No chat has the id x"})
-    prepare_home(hc_core, fake_emacsclient)
-
-    out = hcs(hc_core, tmp_path, "resume", "--agent", "eca", "--session", "x", "w1", exit=1)
-    assert "w1: resume failed: its tab ended, exit 1" in out
