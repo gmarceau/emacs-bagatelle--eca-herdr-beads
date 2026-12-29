@@ -278,7 +278,7 @@ Prerequisites:
    gh skill install gmarceau/emacs-bagatelle--eca-herdr-beads eca-herdr --agent claude-code --scope user
    ```
 
-   or, with [agent-profile](https://github.com/gmarceau/dotfiles/tree/main/agent-profile),
+   or, with [agent-profile](https://github.com/gmarceau/agent-profile),
    this line in a profile:
 
    ```text
