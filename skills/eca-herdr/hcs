@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""hcs: run beads as visible hc subagents, one Herdr tab per bead.
+
+  hcs launch [--on MACHINE] [--cwd DIR] [--agent claude|eca|...] BEAD...
+                     start one tab each; each template asks its child to hc
+                     send its REPORT line to you ($HC_TERMINAL_ID), so hcs
+                     starts nothing without it; exits 1 when a tab did not
+                     start or did not get its task.
+  hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
+
+--on runs the children on another hc machine (see `hc machine ls`), such as a
+herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
+terminals only as MACHINE/NAME, never by bare name.
+
+--agent eca opens a new ECA chat in a goatbetween tab (subagent-eca), whose
+first message hc holds until the chat is there; never with --on.
+
+Children ask the user in their tab when stuck; they send REPORT: only when
+done. done skips the tab focused in the visible Herdr window (the user is
+reading it); --force closes that one too.
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+# agent -> hc template (a .md file beside this script)
+TEMPLATES = {"claude": "subagent", "claude-opus": "subagent-opus",
+             "claude-opus-medium": "subagent-opus-medium",
+             "claude-sonnet": "subagent-sonnet",
+             "claude-fable-high": "subagent-fable-high", "claude-fable-medium": "subagent-fable-medium",
+             "claude-fable-low": "subagent-fable-low",
+             "eca": "subagent-eca"}
+HERE = os.path.dirname(os.path.realpath(__file__))
+# The program subagent-eca runs (its `command:`), found on the hc core's PATH.
+GOATBETWEEN = "eca-herdr-goatbetween"
+GOATBETWEEN_INSTALL = ("uv tool install 'git+https://github.com/gmarceau/"
+                       "emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'")
+
+
+def hc(*args):
+    """One hc JSON call: its JSON, or on failure hc's error JSON from stderr,
+    {'error': {'kind': ..., 'message': ...}}. Non-JSON output crashes."""
+    # --json goes right after the subcommand: after hc run's trailing task
+    # words it would become part of the task text.
+    command, *rest = args
+    out = subprocess.run(["hc", command, "--json", *rest], capture_output=True, text=True)
+    return json.loads(out.stdout if out.returncode == 0 else out.stderr)
+
+
+def herdr_layout(on):
+    """The machine's Herdr layout: its core's 'herdr-app' document, read (never
+    written) with doc.get over `hc connect`. Crashes when it can't be read."""
+    params = {"name": "herdr-app", **({"on": on} if on else {})}
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "doc.get", "params": params})
+    out = subprocess.run(["hc", "connect"], input=request + "\n", capture_output=True,
+                         text=True, check=True, timeout=30)
+    reply = json.loads(out.stdout.splitlines()[0])
+    if "error" in reply or not isinstance(reply["result"]["value"], dict):
+        raise RuntimeError(f"cannot read the Herdr layout{' on ' + on if on else ''}: {reply}")
+    return reply["result"]["value"]
+
+
+def project(path, on):
+    """The git root of path on the machine, else path itself."""
+    out = subprocess.run(["hc", "exec", *(["--on", on] if on else []),
+                          "git", "-C", path, "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if out.returncode == 0:
+        return out.stdout.strip()
+    if "not a git repository" in out.stderr:
+        return os.path.normpath(path)
+    raise RuntimeError(f"cannot find the project of {path}: {out.stderr.strip()}")
+
+
+def first_terminal(node):
+    """The first terminal id in a layout tree (a tab's root), depth first."""
+    if "terminal" in node.get("content", {}):
+        return node["content"]["terminal"]
+    return next(filter(None, map(first_terminal, node.get("children", []))), None)
+
+
+def space(cwd, on):
+    """The Herdr space id for children working in cwd: the first space (in
+    Herdr's order) whose first terminal is now in the same project (git root of
+    cwd, else cwd), else a fixed id made from the project, which Herdr turns
+    into a new space, the same one for the next child."""
+    wanted = project(cwd, on)
+    for spc in herdr_layout(on)["spaces"]:
+        terminal = next(filter(None, (first_terminal(tab["root"]) for tab in spc["tabs"])), None)
+        got = terminal and hc("get", f"{on}/{terminal}" if on else terminal)
+        if not got or "error" in got:
+            continue
+        where = (got.get("foreground") or {}).get("cwd") or got["cwd"]  # live, else start
+        if project(where, on) == wanted:
+            return spc["id"]
+    return "hcs-" + hashlib.sha1(wanted.encode()).hexdigest()[:16]
+
+
+def template_src(name):
+    """<name>.md beside this script."""
+    return os.path.join(HERE, f"{name}.md")
+
+
+def task_text(cwd, bead):
+    """The text hc appends after the template's 'Bead:' line: '<id>: <title>',
+    the title from one bd show in the children's cwd. Just the bead id when bd
+    can't produce a title (missing bead, no beads db there, bd trouble): the
+    title is cosmetic, the protocol only needs the id."""
+    try:
+        out = subprocess.run(["bd", "show", bead, "--json", "--brief-deps"], cwd=cwd,
+                             capture_output=True, text=True, check=True)
+        title = json.loads(out.stdout)[0]["title"]
+        return f"{bead}: {title}" if title else bead
+    except Exception:  # a failed title lookup never blocks a launch
+        return bead
+
+
+def ensure_template(name):
+    """Link <name>.md (beside this script) into hc's templates folder, repointing
+    stale links from older checkouts."""
+    dest = os.path.expanduser(f"~/.config/herdr-core/templates/{name}.md")
+    src = template_src(name)
+    if os.path.realpath(dest) == src:
+        return
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if os.path.lexists(dest):
+        os.remove(dest)
+    os.symlink(src, dest)
+
+
+def push_template(name, on):
+    """Copy <name>.md onto machine `on`: its own core resolves templates, and
+    starts with none. Overwrites, so the machine never keeps a stale copy.
+    Crashes on failure, since a launch could not find the template anyway."""
+    with open(template_src(name)) as f:
+        text = f.read()
+    out = subprocess.run(
+        ["hc", "file", "write", "--on", on, f".config/herdr-core/templates/{name}.md", "--json"],
+        input=text, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"cannot copy template {name} to {on}: {out.stderr.strip()}")
+
+
+def address(bead, on):
+    """How hc names a bead's terminal: the bare name, or MACHINE/name on a machine."""
+    return f"{on}/{bead}" if on else bead
+
+
+def start_bead(bead, template, agent, cwd, space_id, on):
+    """hc run one bead's tab; returns its one-line outcome: started, launch
+    failed, or started with the task unsent."""
+    machine_flags = ["--on", on] if on else []
+    run = hc("run", "--bg", *machine_flags, "--name", bead, "--cwd", cwd,
+             "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{bead}",
+             template, task_text(cwd, bead))
+    if "error" in run:
+        return f"{bead}: launch failed: {err_text(run)}"
+
+    started = f"{bead}: started {run.get('address')}"
+    first_message = run.get("first_message") or {}
+    if first_message.get("sent"):
+        return started
+    return (f"{started} but task NOT sent ({first_message.get('reason')}); "
+            f"check `hc read {address(bead, on)}` before resending")
+
+
+def missing_goatbetween():
+    """A hint when the hc core can't find the goatbetween on its PATH (hc
+    exec runs with the core's environment, as the template's command does),
+    else None."""
+    out = subprocess.run(["hc", "exec", "which", GOATBETWEEN], capture_output=True, text=True)
+    if out.returncode == 0:
+        return None
+    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so the tab could not start it: "
+            f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
+            "or restart the core from a shell that finds it")
+
+
+def launch(beads, cwd, agent, on=None):
+    """One tab per bead via hc run, one printed line each (started, launch
+    failed, or started with the task unsent). With `on`, the children run on
+    that hc machine: --cwd must be a path there (herdr-smolvm mounts a folder at
+    the same path), and the printed hints name the terminal MACHINE/bead.
+    Returns whether every bead started and got its task."""
+    template = TEMPLATES[agent]
+    if on and agent == "eca":  # a goatbetween needs the host's Emacs
+        print("no ECA children on a machine: use a claude agent")
+        return False
+    if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
+        print("no HC_TERMINAL_ID: run hcs from a Herdr tab, or give this ECA chat "
+              "a goatbetween tab (hcs --skill), so children can hc send you "
+              "their REPORT")
+        return False
+    if on:
+        push_template(template, on)
+    else:
+        ensure_template(template)
+    space_id = space(cwd, on)
+    all_sent = True
+    for bead in beads:
+        outcome = start_bead(bead, template, agent, cwd, space_id, on)
+        print(outcome)
+        if "launch failed" in outcome or "task NOT sent" in outcome:
+            all_sent = False
+    if not all_sent and agent == "eca" and (hint := missing_goatbetween()):
+        print(hint)
+    return all_sent
+
+
+def err_text(hc_json):
+    return hc_json["error"]["message"]
+
+
+def focused_terminal():
+    """The hc address of the terminal the visible Herdr window focuses:
+    view.json's spaces[active] window, its focused pane 'adopt:p:t11' ->
+    't11'. Herdr prefixes another machine's ids with 'MACHINE/'
+    ('vm/adopt:p:t3' -> 'vm/t3'; unverified with a VM up). A background
+    window's focused pane does not count; None when nothing is focused or
+    the view can't be read (herdr down, an odd shape)."""
+    try:
+        with open(os.path.expanduser("~/.config/herdr-app/view.json")) as f:
+            view = json.load(f)
+        prefix, adopted, pane = view["tabs"][view["spaces"][view["active"]]]["focused"] \
+            .partition("adopt:p:")
+        return prefix + pane if adopted else prefix
+    except Exception:
+        return None
+
+
+def finish(terminals, force=False):
+    """Close each terminal, one printed line each. Unless forced, the live
+    one focused in the visible Herdr window is skipped: the user is reading
+    it. A finished tab gets hc rm alone (kill would only error), a gone one
+    prints 'already closed'."""
+    for terminal in terminals:
+        get_json = hc("get", terminal)
+        if "error" in get_json and get_json["error"]["kind"] == "not_found":
+            print(f"{terminal}: already closed")
+            continue
+        state = get_json.get("state")
+        if state == "live" and not force:
+            here = get_json.get("address") or ""
+            if "/" in terminal and "/" not in here:  # a machine tab: the view prefixes it
+                here = f"{terminal.split('/')[0]}/{here}"
+            if here == focused_terminal():
+                print(f"{terminal}: focused (the user is reading it); skipped")
+                continue
+        errors = [f"{command}: {err_text(result)}" for command in
+                  (["rm"] if state == "finished" else ["kill", "rm"])
+                  if "error" in (result := hc(command, terminal))]
+        print(f"{terminal}: " + ("; ".join(errors) if errors else "removed"))
+
+
+def skill_text():
+    """SKILL.md beside this script without its frontmatter: how agents are
+    meant to work with hcs, one text for the skill and for hcs --skill."""
+    with open(os.path.join(HERE, "SKILL.md")) as f:
+        text = f.read()
+    if text.startswith("---\n"):
+        text = text[text.index("\n---\n", 3) + len("\n---\n"):]
+    return text.lstrip("\n")
+
+
+class SkillAction(argparse.Action):
+    """--skill: print skill_text() and exit 0, like --version (no subcommand needed)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        sys.stdout.write(skill_text())
+        parser.exit()
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="hcs", description=__doc__,
+                                     epilog="Agent? Run: hcs --skill",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--skill", action=SkillAction, nargs=0,
+                        help="print how agents are meant to work with hcs, and exit")
+    subparsers = parser.add_subparsers(dest="cmd", required=True)
+    on_help = "run the children on this hc machine (see `hc machine ls`)"
+    launch_parser = subparsers.add_parser(
+        "launch", help="start one subagent per bead, named after it, own tab")
+    launch_parser.add_argument("--on", metavar="MACHINE", help=on_help)
+    launch_parser.add_argument(
+        "--cwd", default=".", type=os.path.abspath,
+        help="working directory for the children (a path on the machine with --on)")
+    launch_parser.add_argument("--agent", default="claude", choices=list(TEMPLATES),
+                               help="child agent")
+    launch_parser.add_argument("beads", nargs="+", help="bead ids, duplicates dropped")
+    done_parser = subparsers.add_parser("done", help="kill and remove each bead's terminal")
+    done_parser.add_argument("--on", metavar="MACHINE", help="the machine the children run on")
+    done_parser.add_argument(
+        "--force", action="store_true",
+        help="close the focused tab too")
+    done_parser.add_argument("beads", nargs="+", help="beads to finish")
+    return parser.parse_args(argv)
+
+
+def main(argv):
+    sys.stdout.reconfigure(line_buffering=True)  # a caller's timeout can kill us any time
+    args = parse_args(argv[1:])
+    beads = list(dict.fromkeys(args.beads))
+    if args.cmd == "launch":
+        return 0 if launch(beads, args.cwd, args.agent, args.on) else 1
+    finish([address(bead, args.on) for bead in beads], args.force)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -2,7 +2,7 @@
 
 Real core, real Emacs, fake ECA chat.  A lead tab runs the template with
 its task, in one `hc run`; the template's body (the real one, from
-$SKILLS_DIR) and the task reach a new chat as one message from the lead;
+this repo's skills/eca-herdr) and the task reach a new chat as one message from the lead;
 the chat (its shell commands run as its tab, as ECA's module gm/eca-herdr
 arranges) sends its report back with `hc send`, and the lead gets it
 tagged with the subagent's tab.
@@ -22,8 +22,6 @@ from tests.support import (GOATBETWEEN, SUBAGENT_ECA, HcCore, first_message, lea
 
 REPORT = "REPORT: done — the tests pass"
 TASK = "dotfiles-x: run the tests"
-
-pytestmark = pytest.mark.skipif(not SUBAGENT_ECA.exists(), reason=f"no {SUBAGENT_ECA}")
 
 
 def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(

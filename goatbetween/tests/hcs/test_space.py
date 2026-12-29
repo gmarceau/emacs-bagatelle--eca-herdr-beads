@@ -1,0 +1,217 @@
+"""Tests for hcs.space(): which Herdr space a child's tab goes to (dotfiles-6jj).
+
+The rule: the first space, in Herdr's order, whose first terminal is now in
+the same project as --cwd (project = git root, else the folder itself); none
+such: a fixed id made from the project, which Herdr turns into a new space.
+
+The fake layout is cut from a real `herdr-app` document read with doc.get on
+2026-12-29 (ids kept, tabs dropped). Set HCS_LIVE=1 to also check the real
+Herdr's document has that shape (read only).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+
+def tab(tab_id, *terminals, mod=False):
+    """A tab as the herdr-app document stores it: a row of blocks."""
+    blocks = [{"content": {"terminal": t}, "id": f"adopt:p:{t}", "type": "block"}
+              for t in terminals]
+    if mod:
+        blocks.insert(0, {"content": {"mod": "files", "props": {}}, "id": "pmod", "type": "block"})
+    return {"id": tab_id, "name": "", "root": {"children": blocks, "id": tab_id, "type": "row"}}
+
+
+# Recorded shape: {"spaces": [{"folder", "id", "name", "tabs": [{"id", "name", "root"}]}]}
+LAYOUT = {"spaces": [
+    {"folder": "/Users/g", "id": "spc50f5", "name": "",
+     "tabs": [tab("tb1874", "t1br"), tab("tab-dotfiles-ctr.1", "t1n6")]},
+    {"folder": "/Users/g/code/triefocals", "id": "spb7874", "name": "",
+     "tabs": [tab("tbe534", "t19p")]},
+    {"folder": "/Users/g/code/ynab-charts", "id": "sp8a584", "name": "",
+     "tabs": [tab("tb16dc", "t1h5")]},
+]}
+
+# hc get, as recorded: 'cwd' is where it started, foreground.cwd where it is now
+TERMINALS = {
+    "t1br": {"cwd": "/Users/g/skills", "foreground": {"cwd": "/Users/g/code/ynab-charts"}},
+    "t1n6": {"cwd": "/Users/g/dotfiles", "foreground": {"cwd": "/Users/g/dotfiles"}},
+    "t19p": {"cwd": "/Users/g/code/triefocals", "foreground": {"cwd": "/Users/g/code/triefocals/src"}},
+    "t1h5": {"cwd": "/Users/g/code/ynab-charts", "foreground": None},
+}
+
+REPOS = ("/Users/g/skills", "/Users/g/dotfiles", "/Users/g/code/triefocals",
+         "/Users/g/code/ynab-charts")
+
+
+def fake_project(path, on):
+    """Git root: the repo path is a prefix of, else the path itself."""
+    return next((repo for repo in REPOS if (path + "/").startswith(repo + "/")), path)
+
+
+@pytest.fixture
+def herdr(hcs, monkeypatch):
+    """Stub herdr_layout, project and hc get; records what each was asked."""
+    asked = SimpleNamespace(layout=[], project=[], get=[])
+    terminals = dict(TERMINALS)
+
+    def get(command, address):
+        assert command == "get"
+        asked.get.append(address)
+        name = address.rpartition("/")[2]
+        return terminals.get(name) or {"error": {"kind": "not_found", "message": name}}
+
+    monkeypatch.setattr(hcs, "herdr_layout", lambda on: asked.layout.append(on) or LAYOUT)
+    monkeypatch.setattr(hcs, "project",
+                        lambda path, on: asked.project.append((path, on)) or fake_project(path, on))
+    monkeypatch.setattr(hcs, "hc", get)
+    return SimpleNamespace(asked=asked, terminals=terminals)
+
+
+def test_space_is_the_one_whose_first_terminal_is_now_in_the_project(hcs, herdr):
+    """A subfolder of the repo is the same project; the space's live folder
+    counts (t19p is in triefocals/src), the folder it was made in does not."""
+    assert hcs.space("/Users/g/code/triefocals/tests", None) == "spb7874"
+
+
+def test_space_uses_the_live_folder_not_the_start_one(hcs, herdr):
+    """t1br started in skills but is now in ynab-charts: its space is ynab-charts'."""
+    assert hcs.space("/Users/g/code/ynab-charts", None) == "spc50f5"
+    assert hcs.space("/Users/g/skills", None).startswith("hcs-")
+
+
+def test_space_without_a_live_folder_uses_the_start_one(hcs, herdr):
+    """t1h5 reports no foreground: its start cwd stands in."""
+    herdr.terminals["t1br"] = {"error": {"kind": "not_found", "message": "gone"}}
+    assert hcs.space("/Users/g/code/ynab-charts", None) == "sp8a584"
+
+
+def test_several_matching_spaces_give_the_first_in_herdr_order(hcs, herdr):
+    """spc50f5 and sp8a584 are both in ynab-charts now; spc50f5 comes first."""
+    assert hcs.space("/Users/g/code/ynab-charts/src", None) == "spc50f5"
+
+
+def test_only_the_first_terminal_counts(hcs, herdr):
+    """spc50f5's second tab is in dotfiles, but its first terminal is not."""
+    assert hcs.space("/Users/g/dotfiles", None) != "spc50f5"
+
+
+def test_no_matching_space_gives_a_fixed_id_per_project(hcs, herdr):
+    """The id is the same from any folder of the project, so the next child
+    joins the space Herdr made for the first; other projects get another."""
+    new = hcs.space("/Users/g/dotfiles", None)
+    assert new.startswith("hcs-")
+    assert hcs.space("/Users/g/dotfiles/emacs", None) == new
+    assert hcs.space("/Users/g/elsewhere", None) not in (new, "spc50f5", "spb7874", "sp8a584")
+
+
+def test_a_closed_first_terminal_skips_the_space(hcs, herdr):
+    herdr.terminals["t19p"] = None
+    assert hcs.space("/Users/g/code/triefocals", None).startswith("hcs-")
+
+
+def test_space_on_a_machine_reads_that_machines_layout_and_terminals(hcs, herdr):
+    """--on: the machine's own document, its terminals as MACHINE/t, its git."""
+    assert hcs.space("/Users/g/code/triefocals", "vm") == "spb7874"
+    assert herdr.asked.layout == ["vm"]
+    assert herdr.asked.get == ["vm/t1br", "vm/t19p"]
+    assert {on for _path, on in herdr.asked.project} == {"vm"}
+
+
+def test_first_terminal_skips_mods_and_descends_splits(hcs):
+    nested = {"type": "row", "children": [
+        {"type": "block", "content": {"mod": "files"}},
+        {"type": "column", "children": [{"type": "block", "content": {"terminal": "t7"}},
+                                        {"type": "block", "content": {"terminal": "t8"}}]}]}
+    assert hcs.first_terminal(nested) == "t7"
+    assert hcs.first_terminal(tab("x", mod=True)["root"]) is None
+
+
+def test_a_mod_only_first_tab_falls_through_to_the_next_tab(hcs, herdr, monkeypatch):
+    layout = {"spaces": [{"id": "spm", "tabs": [tab("tm", mod=True), tab("tt", "t19p")]}]}
+    monkeypatch.setattr(hcs, "herdr_layout", lambda on: layout)
+    assert hcs.space("/Users/g/code/triefocals", None) == "spm"
+
+
+# --- herdr_layout and project: what they make of hc's replies ----------------
+
+def stub_run(hcs, monkeypatch, returncode=0, stdout="", stderr=""):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if kwargs.get("check") and returncode:
+            raise subprocess.CalledProcessError(returncode, argv, stdout, stderr)
+        return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(hcs.subprocess, "run", run)
+    return calls
+
+
+def test_herdr_layout_reads_the_document_with_doc_get(hcs, monkeypatch):
+    reply = {"id": 1, "jsonrpc": "2.0", "result": {"value": LAYOUT, "version": 1442}}
+    calls = stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
+    assert hcs.herdr_layout("vm") == LAYOUT
+    (argv, kwargs), = calls
+    assert argv == ["hc", "connect"]
+    assert json.loads(kwargs["input"])["method"] == "doc.get"
+    assert json.loads(kwargs["input"])["params"] == {"name": "herdr-app", "on": "vm"}
+
+
+@pytest.mark.parametrize("reply", [
+    {"id": 1, "jsonrpc": "2.0", "error": {"code": -32000, "data": {"kind": "unavailable"}}},
+    {"id": 1, "jsonrpc": "2.0", "result": {"value": None, "version": 0}},  # never written
+])
+def test_herdr_layout_fails_loud_when_there_is_no_layout(hcs, monkeypatch, reply):
+    """Never quietly fall back to the active space."""
+    stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
+    with pytest.raises(RuntimeError, match="cannot read the Herdr layout"):
+        hcs.herdr_layout(None)
+
+
+def test_herdr_layout_fails_loud_when_hc_fails(hcs, monkeypatch):
+    stub_run(hcs, monkeypatch, returncode=1, stderr="no server")
+    with pytest.raises(subprocess.CalledProcessError):
+        hcs.herdr_layout(None)
+
+
+def test_project_is_the_git_root_found_on_the_machine(hcs, monkeypatch):
+    calls = stub_run(hcs, monkeypatch, stdout="/repo\n")
+    assert hcs.project("/repo/sub", "vm") == "/repo"
+    assert calls[0][0] == ["hc", "exec", "--on", "vm", "git", "-C", "/repo/sub",
+                           "rev-parse", "--show-toplevel"]
+
+
+def test_project_outside_git_is_the_folder_itself(hcs, monkeypatch):
+    stub_run(hcs, monkeypatch, returncode=128,
+             stderr="fatal: not a git repository (or any of the parent directories): .git")
+    assert hcs.project("/tmp/x/", None) == "/tmp/x"
+
+
+def test_project_fails_loud_on_other_errors(hcs, monkeypatch):
+    stub_run(hcs, monkeypatch, returncode=1, stderr="machine vm is down")
+    with pytest.raises(RuntimeError, match="machine vm is down"):
+        hcs.project("/repo", "vm")
+
+
+# --- the real Herdr, opt-in ---------------------------------------------------
+
+@pytest.mark.skipif(not os.environ.get("HCS_LIVE") or not shutil.which("hc"),
+                    reason="set HCS_LIVE=1 to read the real Herdr layout")
+def test_real_layout_has_the_shape_of_the_fake(hcs, monkeypatch):
+    """Read only: the real document's spaces have ids and tab roots whose
+    first terminals hc knows and reports a cwd for, as the fake assumes."""
+    monkeypatch.setenv("HOME", os.path.expanduser(f"~{os.environ.get('USER', '')}"))
+    spaces = hcs.herdr_layout(None)["spaces"]
+    assert spaces
+    for spc in spaces:
+        assert isinstance(spc["id"], str) and spc["tabs"]
+        terminal = next(filter(None, (hcs.first_terminal(t["root"]) for t in spc["tabs"])), None)
+        assert terminal, spc["id"]
+        got = hcs.hc("get", terminal)
+        assert "error" in got or "cwd" in got

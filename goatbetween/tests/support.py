@@ -23,11 +23,12 @@ from eca_herdr_goatbetween.osc import report
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
-# The skills repo's skills: hcs and the subagent-eca template (both in
-# eca-herdr).  Point $SKILLS_DIR at a worktree to test one.
-SKILLS = Path(os.environ.get("SKILLS_DIR", "~/skills/skills")).expanduser()
-SUBAGENT_ECA = SKILLS / "eca-herdr" / "subagent-eca.md"
-# The console script, installed next to the Python that runs the tests.
+# This checkout's eca-herdr skill: hcs and its templates.
+SKILL = REPO / "skills" / "eca-herdr"
+HCS = SKILL / "hcs"
+SUBAGENT_ECA = SKILL / "subagent-eca.md"
+# The console script of this checkout, installed (editable) next to the
+# Python that runs the tests: never the one on PATH.
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 
 

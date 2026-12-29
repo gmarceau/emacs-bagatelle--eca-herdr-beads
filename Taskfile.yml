@@ -25,7 +25,7 @@ tasks:
     cmds: [task: test]
 
   test:
-    desc: "The tests to run all the time: fast, on any machine, beside other work (ERT, the goatbetween's unit tests, mypy). With pytest arguments after --, only those (task test -- -k lost)"
+    desc: "The tests to run all the time: fast, on any machine, beside other work (ERT, the goatbetween's and hcs's unit tests, mypy). With pytest arguments after --, only those (task test -- -k lost)"
     cmds:
       - task: '{{if .CLI_ARGS}}test:py{{else}}test:all{{end}}'
 
@@ -42,7 +42,7 @@ tasks:
     internal: true
     dir: goatbetween
     cmds:
-      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/unit"}}
+      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/unit tests/hcs"}}
 
   typecheck:
     desc: mypy --strict on the goatbetween and its tests

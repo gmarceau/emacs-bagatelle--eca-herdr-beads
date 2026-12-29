@@ -239,6 +239,64 @@ the keys below, adds two compilation hooks (bead buttons and long lines in
 bd buffers) and, once expand-region loads, advice on expand-region.
 `:demand t` makes the keys and the bead buttons work from the start.
 
+### ECA chats as herdr agents, and the eca-herdr skill
+
+The goatbetween, the ECA module and the `eca-herdr` skill go further: ECA
+chats become herdr terminals, and coding agents launch subagents (Claude
+Code or ECA chats) in visible Herdr tabs, one per bead. Each step below
+installs one part; none of them needs a checkout of this repo.
+
+Prerequisites:
+
+- [hc and Herdr](https://github.com/herdrdev/herdr-core), with a running
+  core.
+- [uv](https://docs.astral.sh/uv/), for the goatbetween.
+- [beads](https://github.com/gastownhall/beads) (`bd`): the skill
+  requires it, with a beads database in the folder its subagents work
+  in (`hcs launch --cwd`); there is no way to use it without beads.
+- For ECA chats: Emacs with the package above, and ECA.
+
+1. **The goatbetween**, the program a chat's Herdr tab runs, as a uv
+   tool in `~/.local/bin`:
+
+   ```sh
+   uv tool install 'git+https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'
+   ```
+
+   The hc core runs it from its own `PATH`, not yours: check with
+   `hc exec which eca-herdr-goatbetween`, and restart the core from a
+   shell that finds it if needed.
+
+2. **The ECA module** `gm/eca-herdr`, so a chat's shell commands run as
+   its tab: copy or link `eca-module/gm_eca_herdr.clj` into
+   `~/.config/eca/modules/` (see [The chat sends as its
+   tab](#the-chat-sends-as-its-tab)).
+
+3. **The skill** `skills/eca-herdr`: with the GitHub CLI,
+
+   ```sh
+   gh skill install gmarceau/emacs-bagatelle--eca-herdr-beads eca-herdr --agent claude-code --scope user
+   ```
+
+   or, with [agent-profile](https://github.com/gmarceau/dotfiles/tree/main/agent-profile),
+   this line in a profile:
+
+   ```text
+   gmarceau/emacs-bagatelle--eca-herdr-beads@eca-herdr
+   ```
+
+4. **`hcs` on your `PATH`**: link the `hcs` script of the installed skill
+   (`<skill dir>` is where step 3 put it, such as
+   `~/.claude/skills/eca-herdr`):
+
+   ```sh
+   ln -sf <skill dir>/hcs ~/.local/bin/hcs
+   ```
+
+   `hcs launch` links its templates into
+   `~/.config/herdr-core/templates/` itself. `hcs --skill` prints how
+   agents are meant to use it.
+
 ## Commands and keys
 
 | Key | Command | What it does |
@@ -313,10 +371,10 @@ directory. Nothing is downloaded. Set:
 | `HERDR_EL_DIR` | `~/code/srnnkls-herdr.el` |
 | `HERDR_ELPA_DIR` | `~/.emacs.d/elpa` (the newest copy of each package) |
 
-The goatbetween's contract and live tests also run `hcs` and the
-`subagent-eca` template from the skills repo, and are skipped without
-them: set `SKILLS_DIR` (default `~/skills/skills`) to test a worktree of
-it, or `HCS` to the `hcs` script alone.
+The goatbetween's tests also run this checkout's `hcs` and
+`subagent-eca` template (`skills/eca-herdr`), with this checkout's
+goatbetween, never the one installed on `PATH`. `hcs`'s own unit tests
+are in `goatbetween/tests/hcs/`, run by `task test`.
 
 ### Tests
 
@@ -600,9 +658,8 @@ goatbetween does from its first poll.
 `eca-herdr-goatbetween --new` (instead of a CHAT) always creates a new
 chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
-runs it, through a thin entry point in `~/skills/skills/eca-herdr/`
-(`goatbetween`, which runs this repo's main checkout with `uv run
---project`). Its body is the subagent protocol, the same as in the
+runs it from the hc core's `PATH` (see [Install](#install)); it lives
+in this repo's `skills/eca-herdr/`. Its body is the subagent protocol, the same as in the
 Claude templates beside it (`subagent.md`). One `hc run`
 from the caller's own tab starts the subagent and gives it its task
 (`hcs launch --agent eca` runs the same):

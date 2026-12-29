@@ -1,7 +1,7 @@
 """Layer 2: the subagent-eca template on a real core, on the fake emacsclient.
 
-The template's body is the subagent protocol (the skills repo's
-eca-herdr/subagent-eca.md, $SKILLS_DIR); its command starts a
+The template's body is the subagent protocol (this repo's
+skills/eca-herdr/subagent-eca.md); its command starts a
 goatbetween on a new chat (`--new`).  `hc run subagent-eca '<task>'`
 gives the task as the template's first message, which the core holds
 until the tab's first report: the tab makes none until it has its chat,
@@ -17,8 +17,6 @@ import pytest
 
 from tests.support import (GOATBETWEEN, SUBAGENT_ECA, FakeEmacsclient, HcCore, first_message,
                            lead_tab, template_body, wait_until)
-
-pytestmark = pytest.mark.skipif(not SUBAGENT_ECA.exists(), reason=f"no {SUBAGENT_ECA}")
 
 TASK = "dotfiles-x: do it"
 

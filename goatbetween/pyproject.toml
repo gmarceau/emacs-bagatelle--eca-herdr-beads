@@ -33,6 +33,8 @@ testpaths = ["tests"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+# The hcs tests came untyped from the skills repo; hcs itself is untyped.
+exclude = ["^tests/hcs/"]
 
 [[tool.mypy.overrides]]
 module = ["plumbum", "plumbum.*"]
