@@ -28,7 +28,8 @@ ATTACH_TIMEOUT = 30.0
 # Seconds herdr-core holds a template's first message for the tab's
 # first report (hc 0.1.23; it cannot be changed).  A new chat's tab
 # reports within two answers of Emacs (the create, then a poll), each
-# at most `EMACS_TIMEOUT`, or ends: well within this.
+# at most `EMACS_TIMEOUT`, and one of hc (the label), at most
+# `HC_TIMEOUT`, or ends: well within this.
 HC_FIRST_MESSAGE_LIMIT = 60.0
 
 # Seconds a closing tab waits for Emacs to answer the close: `hc kill`

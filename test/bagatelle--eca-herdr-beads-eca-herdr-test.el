@@ -87,6 +87,14 @@ buffer-local variables the fake buffers get (an untitled chat is
                    '((chat_id . "c2"))))
     (should-not created)))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/an-untitled-chat-has-no-title ()
+  ;; ECA shows "Empty chat" for an untitled chat: that title is not its own.
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" nil idle) ("c2" nil idle))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "Empty chat" "/w" gm/bagatelle-eca-herdr-test--pid))
+                   '((chat_id . "new-id"))))
+    (should (= (length created) 1))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
   ;; obligation: rule-success.CreateChatForNewTitle
   ;; obligation: when-set.CreateChatForNewTitle.Tab.chat
@@ -818,6 +826,29 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
 (declare-function eca-chat-mode "eca-chat" ())
 (declare-function eca-chat--send-queued-prompt "eca-chat" (session))
 (declare-function gm/bagatelle-test-deps-newest "test-deps" (elpa package))
+
+;; The goatbetween tests fake `eca-chat-title' with "Empty chat" for an
+;; untitled chat: ECA's own gives that placeholder, and no title variable.
+(ert-deftest gm/bagatelle-eca-herdr--titled-p/ecas-placeholder-is-no-title ()
+  :tags '(live)
+  (unless (equal (getenv "BAGATELLE_LIVE") "1")
+    (ert-skip "Runs only with BAGATELLE_LIVE=1 (task integration-test): it loads ECA"))
+  (let* ((elpa (expand-file-name (or (getenv "HERDR_ELPA_DIR") "~/.emacs.d/elpa")))
+         (home (make-temp-file "eca-home" t))
+         ;; ECA must write nothing to the real ~/.emacs.d.
+         (user-emacs-directory (file-name-as-directory home))
+         (load-path (append (mapcar (lambda (package)
+                                      (or (gm/bagatelle-test-deps-newest elpa package)
+                                          (ert-skip (format "No %s package in %s" package elpa))))
+                                    '("dash" "f" "s" "markdown-mode" "eca"))
+                            load-path)))
+    (require 'eca-chat)
+    (with-temp-buffer
+      (should (equal (eca-chat-title) "Empty chat"))
+      (should-not (gm/bagatelle-eca-herdr--titled-p (current-buffer)))
+      (setq-local eca-chat--title "Fix the tests")
+      (should (gm/bagatelle-eca-herdr--titled-p (current-buffer)))
+      (should (equal (gm/bagatelle-eca-herdr--chat-title (current-buffer)) "Fix the tests")))))
 
 (ert-deftest gm/bagatelle-eca-herdr--submit-text/keeps-the-draft-in-ecas-own-chat ()
   ;; obligation: surface-guarantee.TabForAgents.DraftStays

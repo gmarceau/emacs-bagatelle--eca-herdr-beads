@@ -14,3 +14,12 @@ def test_the_tab_wants_either_a_chat_or_a_new_one(
     _, code = GoatbetweenApp.run(["eca-herdr-goatbetween", *argv], exit=False)
     assert code == 2
     assert "give either CHAT or --new" in capsys.readouterr().err
+
+
+def test_the_help_says_a_new_chat_outside_every_session_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    GoatbetweenApp.run(["eca-herdr-goatbetween", "--help"], exit=False)
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "any running session" not in help_text
+    assert "When no ECA session holds --cwd, it exits 1 and makes no chat." in help_text

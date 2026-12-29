@@ -20,9 +20,10 @@ class GoatbetweenApp(cli.Application):
     """Stand in for the ECA chat CHAT (its id or its title) in this tab.
 
     With no chat of that id or title, create one titled CHAT in the ECA
-    session whose workspace holds --cwd, else in any running session.
-    With --new instead of CHAT, always create a new chat there, untitled:
-    ECA titles it from its first prompt.  The subagent-eca template runs
+    session whose workspace holds --cwd.  With --new instead of CHAT,
+    always create a new chat there, untitled: ECA titles it from its
+    first prompt.  When no ECA session holds --cwd, it exits 1 and makes
+    no chat.  The subagent-eca template runs
     this: the tab reports no status until it has its chat, and herdr-core
     holds the template's first message (the task) until then.
     Exits when the chat buffer is killed.  Text pasted (as `hc send`

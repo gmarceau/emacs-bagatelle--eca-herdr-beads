@@ -131,6 +131,9 @@ config {
     -- Longest wait for any other answer from Emacs.
     emacs_timeout: Duration = 10.seconds
 
+    -- Longest wait for an answer from hc (listing or labelling tabs).
+    hc_timeout: Duration = 10.seconds
+
     -- Longest a message waits for a tab that has not found its chat.
     attach_timeout: Duration = 30.seconds
 
@@ -210,7 +213,8 @@ rule RefuseChatThatHasATab {
     requires: the_only(found).tab != null
 
     -- The error names the tab the chat has: use that one. Only live tabs
-    -- count, and when hc cannot list them the tab is refused too. Ending
+    -- count, and when hc cannot list them, or gives no answer within
+    -- config.hc_timeout, the tab is refused too. Ending
     -- the refused tab leaves the chat open for the first.
     ensures: tab.status = ended
     ensures: tab.outcome = refused
@@ -314,7 +318,8 @@ rule GiveUpOnANewChatEmacsFailedToCreate {
 --     it, or null. Paths are compared a whole folder name at a time, so
 --     a session on /w/foo does not hold /w/foobar.
 --   chats_named(name): the chat with that id, else all chats, open or saved,
---     with exactly that title.
+--     with exactly that title. An untitled chat (title null) has none,
+--     whatever placeholder ECA shows for it, such as "Empty chat".
 --   the_only(chats): the one chat of a set of one.
 --   is_chat_id(text): whether the text has the form of a chat id: a UUID,
 --     or 64 hex digits as ECA's own subagent chats have.
@@ -611,7 +616,8 @@ surface TabForAgents {
         -- the same `hc run`. The core holds it until the tab's first
         -- report, and gives up when the tab ends first or has not
         -- reported within 60 s. A tab on a new chat reports, or ends,
-        -- within two answers of Emacs (twice config.emacs_timeout), well
+        -- within two answers of Emacs and one of hc, which labels the
+        -- tab (twice config.emacs_timeout plus config.hc_timeout), well
         -- inside those 60 s. When the
         -- core gives up, `hc run` still exits 0 and says so only in
         -- first_message.sent: the launcher reports the task unsent.

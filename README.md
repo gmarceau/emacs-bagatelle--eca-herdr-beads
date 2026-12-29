@@ -469,8 +469,9 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   failed `chat/open` is an error too.
 - A title is looked for among the open chats and the chats every ECA
   server keeps (`chat/list`); a saved chat with that title is reopened
-  as above. Every server must answer: when one fails, the title is an
-  error, since that server might have a chat with it. Two chats with
+  as above. An untitled chat has no title, so naming ECA's placeholder
+  (`Empty chat`) does not find one. Every server must answer: when one
+  fails, the title is an error, since that server might have a chat with it. Two chats with
   the title, open or saved, are an error that lists their ids: name one
   by its id.
 - A title that no chat has makes a new chat, in the ECA session whose
@@ -486,7 +487,8 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   or saved chat, the goatbetween asks the core for the chat's other
   live tabs (`hc ls --label eca.chat=<chat id>`). When there is one,
   it exits 1 with `this chat already has tab t5`, and leaves the chat
-  open for that tab; when hc cannot tell, it exits 1 too. A chat open
+  open for that tab; when hc cannot tell, or gives no answer within 10
+  seconds, it exits 1 too. A chat open
   in Emacs with no tab (such as a lead chat giving itself a tab) gets
   this one.
 - Once it has found the chat, it follows it by id, so renaming the
@@ -571,7 +573,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   it ("its output has not settled"); retry.
 - The tab reports no status until it has its chat: its first report
   is the chat's own state, once the tab is labelled, or an error (Emacs
-  cannot be reached, or hc cannot label the tab), so trouble shows at
+  cannot be reached, or hc cannot label the tab or gives no answer
+  within 10 seconds), so trouble shows at
   once. Until then `hc ls` lists the tab with no status, and hc holds a
   template's first message (see [the subagent-eca
   template](#eca-subagents-the-subagent-eca-template)). A text sent

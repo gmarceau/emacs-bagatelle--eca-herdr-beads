@@ -14,6 +14,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from plumbum import CommandNotFound, local
+from plumbum.commands.processes import ProcessTimedOut
+
+# Seconds hc has to answer: past that, it is killed and `HcError` raised.
+HC_TIMEOUT = 10.0
 
 CHAT_LABEL = "eca.chat"
 SOCKET_LABEL = "eca.socket"
@@ -27,12 +31,13 @@ class HcError(Exception):
 class OwnTab:
     """The tab this program runs in: its address `terminal` on the core at `socket`.
 
-    `hc` is the hc to run.
+    `hc` is the hc to run, and `timeout` the seconds it has to answer.
     """
 
     terminal: str
     socket: str
     hc: str = "hc"
+    timeout: float = HC_TIMEOUT
 
     @classmethod
     def of(cls, env: Mapping[str, str], hc: str = "hc") -> "OwnTab | None":
@@ -49,11 +54,13 @@ class OwnTab:
     def run(self, *args: str) -> str:
         """Run hc with `args` on this tab's core; return its output.
 
-        Raise `HcError` when hc fails.
+        Raise `HcError` when hc fails or gives no answer within `self.timeout`.
         """
         try:
             with local.env(HC_SOCKET=self.socket):
-                code, out, stderr = local[self.hc][args].run(retcode=None)
+                code, out, stderr = local[self.hc][args].run(retcode=None, timeout=self.timeout)
+        except ProcessTimedOut as err:
+            raise HcError(f"hc {args[0]} gave no answer within {self.timeout:g} s") from err
         except (CommandNotFound, OSError) as err:
             raise HcError(f"{self.hc} not found: {err}") from err
         if code != 0:
@@ -61,14 +68,14 @@ class OwnTab:
         return str(out)
 
     def label(self, chat_id: str) -> None:
-        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails."""
+        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails or hangs."""
         self.run("label", "--json", self.terminal,
                  f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}")
 
     def others(self, chat_id: str) -> list[str]:
         """Return the addresses of the live tabs, other than this one, of chat `chat_id`.
 
-        Raise `HcError` when hc fails or prints no list of terminals.
+        Raise `HcError` when hc fails, hangs or prints no list of terminals.
         """
         out = self.run("ls", "--json", "--label", f"{CHAT_LABEL}={chat_id}")
         try:

@@ -53,3 +53,21 @@ def test_others_lists_the_chats_live_tabs_but_this_one(tmp_path: Path) -> None:
 def test_others_raises_when_hc_cannot_tell(tmp_path: Path, code: int, out: str) -> None:
     with pytest.raises(HcError):
         OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=code, out=out)).others("chat-1")
+
+
+def hanging_hc(tmp_path: Path) -> str:
+    """Write a fake hc that never answers."""
+    path = tmp_path / "hc"
+    path.write_text("#!/bin/sh\nexec sleep 30\n")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def test_a_label_that_hangs_raises_in_time(tmp_path: Path) -> None:
+    with pytest.raises(HcError, match="no answer within 0.3 s"):
+        OwnTab("t7", "/s/hc.sock", hanging_hc(tmp_path), timeout=0.3).label("chat-1")
+
+
+def test_others_that_hangs_raises_in_time(tmp_path: Path) -> None:
+    with pytest.raises(HcError, match="no answer within 0.3 s"):
+        OwnTab("t7", "/s/hc.sock", hanging_hc(tmp_path), timeout=0.3).others("chat-1")

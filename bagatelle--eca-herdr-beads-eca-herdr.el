@@ -103,6 +103,7 @@ person's draft alone too: see `gm/bagatelle-eca-herdr--send-queued'.")
 (declare-function eca-chat--invalidate-tab-line-cache "eca-chat" (&optional session))
 (declare-function eca-chat--notify-status-changed "eca-chat" (session))
 (defvar eca-chat--custom-title)
+(defvar eca-chat--title)
 (defvar eca-api-response-timeout)
 (declare-function eca-api-request-sync "eca-api" (session &rest args))
 (declare-function eca-api-request-async "eca-api" (session &rest args))
@@ -257,6 +258,13 @@ An error becomes the object {\"error\": MESSAGE}."
   "Return the title of chat BUFFER, without text properties."
   (with-current-buffer buffer
     (substring-no-properties (eca-chat-title))))
+
+(defun gm/bagatelle-eca-herdr--titled-p (buffer)
+  "Return non-nil when chat BUFFER has a title of its own.
+ECA shows a placeholder title for an untitled chat; no title matches it."
+  (with-current-buffer buffer
+    (or (bound-and-true-p eca-chat--custom-title)
+        (bound-and-true-p eca-chat--title))))
 
 (defun gm/bagatelle-eca-herdr--chat-by-id (chat-id)
   "Return the live chat buffer whose id is CHAT-ID, or nil."
@@ -418,14 +426,16 @@ keeps the chat, the error names the servers that failed."
 
 (defun gm/bagatelle-eca-herdr--find-by-title (title cwd)
   "Return the buffer of the one chat, open or saved, titled TITLE.
-A saved chat is reopened.  When no chat has TITLE, create one titled
+A saved chat is reopened.  An untitled chat has no title, whatever
+placeholder ECA shows for it.  When no chat has TITLE, create one titled
 TITLE in the session whose workspace holds CWD.  Every server is asked
 for its saved chats: signal an error when one fails, since its answer
 could have made the title taken or ambiguous, or when several chats
 have TITLE."
   (let* ((open (seq-filter
                 (lambda (buffer)
-                  (equal (gm/bagatelle-eca-herdr--chat-title buffer) title))
+                  (and (gm/bagatelle-eca-herdr--titled-p buffer)
+                       (equal (gm/bagatelle-eca-herdr--chat-title buffer) title)))
                 (gm/bagatelle-eca-herdr--chat-buffers)))
          (open-ids (mapcar (lambda (buffer) (buffer-local-value 'eca-chat--id buffer))
                            (gm/bagatelle-eca-herdr--chat-buffers)))

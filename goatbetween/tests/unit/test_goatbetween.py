@@ -10,7 +10,7 @@ from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.emacs import EMACS_TIMEOUT
 from eca_herdr_goatbetween.goatbetween import HC_FIRST_MESSAGE_LIMIT, Goatbetween, View
-from eca_herdr_goatbetween.hc import HcError
+from eca_herdr_goatbetween.hc import HC_TIMEOUT, HcError
 from eca_herdr_goatbetween.osc import title
 from tests.support import FakeEmacsclient, wait_until
 
@@ -252,8 +252,9 @@ def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> 
 
 def test_a_new_chat_reports_well_within_hcs_limit() -> None:
     """A new chat's tab reports, or ends, within two answers of Emacs (the
-    create, then a poll): within the time hc holds the task for it."""
-    assert 2 * EMACS_TIMEOUT < HC_FIRST_MESSAGE_LIMIT / 2
+    create, then a poll) and one of hc (the label): within the time hc
+    holds the task for it."""
+    assert 2 * EMACS_TIMEOUT + HC_TIMEOUT < HC_FIRST_MESSAGE_LIMIT
 
 
 def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
