@@ -59,7 +59,7 @@ def test_ctrl_d_leaves_the_shell_a_shell_and_the_chat_open(
 def test_a_closed_chat_leaves_the_shell_a_shell(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: rule-success.ClosingTheChatEndsItsTab
+    # obligation: rule-success.ClosingTheChatEndsItsHerdrTab
     fake_emacsclient.answer_chat("Fix the tests", "running")
     address = shell_running_the_goatbetween(hc_core, fake_emacsclient)
     fake_emacsclient.answer_chat(None)

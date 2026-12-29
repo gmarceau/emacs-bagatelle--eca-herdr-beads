@@ -73,7 +73,7 @@ class FakeCore:
 def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: entity-relationship.Chat.tab
+    # obligation: entity-relationship.Chat.herdr_tab
     # Both tabs ask hc before either has its answer: the worst order.
     core = FakeCore()
     both_asking = threading.Barrier(2, timeout=5)

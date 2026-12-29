@@ -195,7 +195,7 @@ herdr.el would otherwise ask for a session reference."
   "The picker offers the chats ECA's servers keep, merged with the open ones.
 A chat both open and kept by its server is offered once; a kept chat
 with a live tab is left out; newest first; each server asked once."
-  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutAHerdrTab
   (let ((gm/bagatelle-herdr-contract--saved '(("/w" ("c2" "Fix the tests" (0 50)) ("c4" "Closed" (0 150))
                   ("c1" "Has a tab" (0 400))))))
     (gm/bagatelle-herdr-contract-resuming

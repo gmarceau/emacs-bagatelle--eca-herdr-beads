@@ -1,12 +1,13 @@
 -- allium: 3
 -- goatbetween.allium
 
--- Scope: a goatbetween, the herdr-core tab that stands in for one ECA chat.
+-- Scope: a goatbetween, the herdr tab that stands in for one ECA chat.
 -- Distilled 2026-12-28 from goatbetween/, the "Goatbetween entry points" of
 -- bagatelle--eca-herdr-beads-eca-herdr.el, eca-module/ and the README.
 --
--- Includes: finding, creating and reopening the chat; what the tab reports;
---   messages in both directions; stopping; how a tab and its chat end.
+-- Includes: finding, creating and reopening the chat; what the herdr tab
+--   reports; messages in both directions; stopping; how a herdr tab and its
+--   chat end.
 -- Excludes:
 --   - How Emacs, the core and ECA's server are reached
 --   - hcs, except what a launcher must do for its task to name its sender
@@ -18,12 +19,22 @@
 --
 -- The spec says what is INTENDED. Behaviour nobody has confirmed is an open
 -- question.
+--
+-- Two things are called a tab, so the word never stands alone here:
+--   - A herdr tab is a terminal of herdr-core and the program it runs: what
+--     `hc ls` lists and `hc attach` shows (hc itself says "terminal"). A
+--     goatbetween is a herdr tab. In this spec it is the entity HerdrTab;
+--     a rule calls the one it is about herdrTab, the spelling `allium plan`
+--     needs to tie it to the entity.
+--   - An Emacs tab is a tab Emacs draws: one of its tab bar, or of a
+--     window's tab line, such as the one ECA shows for each chat above a
+--     chat buffer. This spec gives no rule about Emacs tabs.
 
 ------------------------------------------------------------
 -- External Entities
 ------------------------------------------------------------
 
--- Any terminal of the core: a Claude tab, a shell, or a goatbetween.
+-- Any terminal of the core: one that runs Claude, a shell, or a goatbetween.
 external entity Terminal {
     address: String
 }
@@ -54,9 +65,10 @@ entity Chat {
     -- open: in Emacs. saved: closed, but kept by ECA with its history.
     presence: open | saved
 
-    -- One tab at most: a tab is to its chat what a buffer is to its file.
-    -- A chat open in Emacs without a tab can still be given one.
-    tab: Tab? with chat = this
+    -- One herdr tab at most: a herdr tab is to its chat what a buffer is to
+    -- its file. A chat open in Emacs without a herdr tab can still be given
+    -- one.
+    herdr_tab: HerdrTab? with chat = this
     prompts: Set<Prompt> with chat = this
     queue: Set<Message> with queued_in = this
 
@@ -68,17 +80,18 @@ entity Chat {
     }
 }
 
-entity Tab {
+entity HerdrTab {
     terminal: Terminal
     parent: Terminal?
     cwd: String
 
-    -- The id or title asked for; absent when the tab is for a new chat.
+    -- The id or title asked for; absent when the herdr tab is for a new
+    -- chat.
     wanted: String?
 
     status: starting | attached | ended
 
-    -- Absent until the tab first reports: see StartTab.
+    -- Absent until the herdr tab first reports: see StartHerdrTab.
     report: Report?
 
     chat: Chat? when status = attached
@@ -97,9 +110,10 @@ entity Tab {
     }
 }
 
--- A text sent to a tab, by an agent (sender) or typed by a person (none).
+-- A text sent to a herdr tab, by an agent (sender) or typed by a person
+-- (none).
 entity Message {
-    recipient: Tab
+    recipient: HerdrTab
     sender: Terminal?
     text: String
     status: waiting | delivered | undelivered
@@ -141,41 +155,42 @@ config {
     -- Longest wait for any other answer from Emacs.
     emacs_timeout: Duration = 10.seconds
 
-    -- Longest wait for an answer from hc (listing or labelling tabs).
+    -- Longest wait for an answer from hc (listing or labelling herdr tabs).
     hc_timeout: Duration = 10.seconds
 
-    -- Longest a message waits for a tab that has not found its chat.
+    -- Longest a message waits for a herdr tab that has not found its chat.
     -- Finding it can take longer: config.emacs_timeout, plus
     -- config.reopen_timeout for each request to ECA's servers (one per
     -- session, and one more), so 30 s with one session and 40 s with two.
     -- See LoseMessageLoudly.
     attach_timeout: Duration = 30.seconds
 
-    -- Whether a chat the tab creates or reopens is shown in a window.
+    -- Whether a chat the herdr tab creates or reopens is shown in a window.
     show_chats: Boolean = false
 }
 
 ------------------------------------------------------------
--- Rules: starting a tab and finding its chat
+-- Rules: starting a herdr tab and finding its chat
 ------------------------------------------------------------
 
-rule StartTab {
-    when: TabRequested(terminal, cwd, wanted?, parent?)
+rule StartHerdrTab {
+    when: HerdrTabRequested(terminal, cwd, wanted?, parent?)
 
-    -- The tab reports nothing until it is attached (ReportOnAttach), or in
-    -- trouble (ReportTrouble). The core holds a template's first message
-    -- until the tab's first report, so the task of `hc run subagent-eca
-    -- '<task>'` waits for the chat, and arrives naming its sender: see
-    -- TaskWaitsForTheChat. herdr.el starts the tab from the chat's own
-    -- Emacs, which the tab needs to find its chat: it must not hold that
-    -- Emacs until the first report. Nor does it show the tab in an Emacs
-    -- terminal: the chat is already an Emacs buffer. Emacs goes to that
-    -- buffer once the tab is attached; when the tab ends refused, Emacs
-    -- shows the reason it printed. A tab that ends with no reason to
-    -- show, or has no chat after a while, is said to have none. A tab
-    -- started otherwise (hcs, `hc run`, another agent) leaves its chat
-    -- in the background, as config.show_chats says.
-    ensures: Tab.created(
+    -- The herdr tab reports nothing until it is attached (ReportOnAttach),
+    -- or in trouble (ReportTrouble). The core holds a template's first
+    -- message until the herdr tab's first report, so the task of `hc run
+    -- subagent-eca '<task>'` waits for the chat, and arrives naming its
+    -- sender: see TaskWaitsForTheChat. herdr.el starts the herdr tab from
+    -- the chat's own Emacs, which the herdr tab needs to find its chat: it
+    -- must not hold that Emacs until the first report. Nor does it show the
+    -- herdr tab in an Emacs terminal: the chat is already an Emacs buffer.
+    -- Emacs goes to that buffer once the herdr tab is attached; when the
+    -- herdr tab ends refused, Emacs shows the reason it printed. A
+    -- herdr tab that ends with no reason to show, or has no chat after a while,
+    -- is said to have none. A herdr tab started otherwise (hcs, `hc run`,
+    -- another agent) leaves its chat in the background, as
+    -- config.show_chats says.
+    ensures: HerdrTab.created(
         terminal: terminal,
         parent: parent,
         cwd: cwd,
@@ -186,72 +201,72 @@ rule StartTab {
 }
 
 rule ReportOnAttach {
-    when: tab: Tab.status transitions_to attached
-    requires: tab.report = null
+    when: herdrTab: HerdrTab.status transitions_to attached
+    requires: herdrTab.report = null
 
     -- The first report says the chat is there.
-    ensures: tab.report = report_of(tab.chat.activity)
+    ensures: herdrTab.report = report_of(herdrTab.chat.activity)
 }
 
 rule AttachToNewChat {
-    when: tab: Tab.created
-    requires: tab.wanted = null
-    requires: session_for(tab.cwd) != null
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted = null
+    requires: session_for(herdrTab.cwd) != null
 
     -- ECA titles the chat from its first prompt.
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),
-            session: session_for(tab.cwd),
+            session: session_for(herdrTab.cwd),
             activity: idle,
             presence: open
         )
-        tab.status = attached
-        tab.chat = chat
+        herdrTab.status = attached
+        herdrTab.chat = chat
 }
 
 rule AttachToOpenChat {
-    when: tab: Tab.created
-    let found = chats_named(tab.wanted)
-    requires: tab.wanted != null
+    when: herdrTab: HerdrTab.created
+    let found = chats_named(herdrTab.wanted)
+    requires: herdrTab.wanted != null
     requires: found.count = 1
     requires: the_only(found).presence = open
-    requires: the_only(found).tab = null
+    requires: the_only(found).herdr_tab = null
 
-    ensures: tab.status = attached
-    ensures: tab.chat = the_only(found)
+    ensures: herdrTab.status = attached
+    ensures: herdrTab.chat = the_only(found)
 }
 
-rule RefuseChatThatHasATab {
-    when: tab: Tab.created
-    let found = chats_named(tab.wanted)
-    requires: tab.wanted != null
+rule RefuseChatThatHasAHerdrTab {
+    when: herdrTab: HerdrTab.created
+    let found = chats_named(herdrTab.wanted)
+    requires: herdrTab.wanted != null
     requires: found.count = 1
-    requires: the_only(found).tab != null
+    requires: the_only(found).herdr_tab != null
 
-    -- The error names the tab the chat has: use that one. Only live tabs
-    -- count, and when hc cannot list them, or gives no answer within
-    -- config.hc_timeout, the tab is refused too. Ending
-    -- the refused tab leaves the chat open for the first. Of two tabs
-    -- created for one chat at once, each may count the other: both may
+    -- The error names the herdr tab the chat has: use that one. Only live
+    -- herdr tabs count, and when hc cannot list them, or gives no answer
+    -- within config.hc_timeout, the herdr tab is refused too. Ending the
+    -- refused herdr tab leaves the chat open for the first. Of two
+    -- herdr tabs created for one chat at once, each may count the other: both may
     -- be refused, never both attached.
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
--- The rule dotfiles-v4u broke: the tab made an empty chat instead.
+-- The rule dotfiles-v4u broke: the herdr tab made an empty chat instead.
 rule ReopenSavedChat {
-    when: tab: Tab.created
-    let found = chats_named(tab.wanted)
-    requires: tab.wanted != null
+    when: herdrTab: HerdrTab.created
+    let found = chats_named(herdrTab.wanted)
+    requires: herdrTab.wanted != null
     requires: found.count = 1
     requires: the_only(found).presence = saved
     let chat = the_only(found)
 
     -- Same chat, same id, history there. Not a new chat.
     ensures: chat.presence = open
-    ensures: tab.status = attached
-    ensures: tab.chat = chat
+    ensures: herdrTab.status = attached
+    ensures: herdrTab.chat = chat
 
     -- By id, a server that fails does not end the search: another may
     -- have the chat. By title, it does: see
@@ -259,42 +274,42 @@ rule ReopenSavedChat {
 }
 
 rule RefuseAmbiguousTitle {
-    when: tab: Tab.created
-    requires: tab.wanted != null
-    requires: chats_named(tab.wanted).count > 1
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted != null
+    requires: chats_named(herdrTab.wanted).count > 1
 
     -- The error lists the ids to choose from, open and saved.
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 rule RefuseUnknownId {
-    when: tab: Tab.created
-    requires: tab.wanted != null
-    requires: is_chat_id(tab.wanted)
-    requires: chats_named(tab.wanted).count = 0
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted != null
+    requires: is_chat_id(herdrTab.wanted)
+    requires: chats_named(herdrTab.wanted).count = 0
 
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 rule RefuseWhenSavedChatsCannotBeSearched {
-    when: SavedChatUnavailable(tab)
-    requires: tab.status = starting
+    when: SavedChatUnavailable(herdrTab)
+    requires: herdrTab.status = starting
 
     -- No answer within config.reopen_timeout, or ECA says no. A title is
     -- refused too: without every server's answer it may be ambiguous, or
     -- wrongly taken for new.
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 rule CreateChatForNewTitle {
-    when: tab: Tab.created
-    requires: tab.wanted != null
-    requires: not is_chat_id(tab.wanted)
-    requires: chats_named(tab.wanted).count = 0
-    requires: session_for(tab.cwd) != null
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted != null
+    requires: not is_chat_id(herdrTab.wanted)
+    requires: chats_named(herdrTab.wanted).count = 0
+    requires: session_for(herdrTab.cwd) != null
 
     -- The chat keeps the title exactly as typed.
     --
@@ -304,34 +319,34 @@ rule CreateChatForNewTitle {
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),
-            title: tab.wanted,
-            session: session_for(tab.cwd),
+            title: herdrTab.wanted,
+            session: session_for(herdrTab.cwd),
             activity: idle,
             presence: open
         )
-        tab.status = attached
-        tab.chat = chat
+        herdrTab.status = attached
+        herdrTab.chat = chat
 }
 
 rule RefuseNewChatOutsideEverySession {
-    when: tab: Tab.created
-    requires: tab.wanted = null or chats_named(tab.wanted).count = 0
-    requires: session_for(tab.cwd) = null
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted = null or chats_named(herdrTab.wanted).count = 0
+    requires: session_for(herdrTab.cwd) = null
 
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 rule GiveUpOnANewChatEmacsFailedToCreate {
-    when: NewChatFailed(tab)
-    requires: tab.status = starting
-    requires: tab.wanted = null
+    when: NewChatFailed(herdrTab)
+    requires: herdrTab.status = starting
+    requires: herdrTab.wanted = null
 
     -- Emacs failed, could not be reached, or gave no answer within
     -- config.emacs_timeout. It may still create the chat: asking again
-    -- could make a second one, so the tab does not try again.
-    ensures: tab.status = ended
-    ensures: tab.outcome = refused
+    -- could make a second one, so the herdr tab does not try again.
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 -- Black box functions:
@@ -350,7 +365,7 @@ rule GiveUpOnANewChatEmacsFailedToCreate {
 --   new_chat_id(): an id no chat has.
 
 ------------------------------------------------------------
--- Rules: what the tab reports
+-- Rules: what the herdr tab reports
 ------------------------------------------------------------
 
 rule ReportActivity {
@@ -359,8 +374,8 @@ rule ReportActivity {
 
     ensures: chat.activity = activity
     ensures:
-        if chat.tab != null and not chat.tab.lost_message:
-            chat.tab.report = report_of(activity)
+        if chat.herdr_tab != null and not chat.herdr_tab.lost_message:
+            chat.herdr_tab.report = report_of(activity)
 }
 
 -- Black box function report_of(activity): idle -> idle; running and
@@ -368,36 +383,36 @@ rule ReportActivity {
 -- awaiting_answer -> blocked_on_question; anything else -> error, naming
 -- the activity: reported idle, waiting agents would read it as finished.
 
--- A queued prompt starts a turn as the last one ends. The core must still see
--- one turn end, or whoever waits on the tab never hears of it, also while
--- another message waits to reach the chat. The one exception: a message
--- that made the report working (AcceptMessage) began the core's turn, and
--- a turn end seen before it reaches the chat would end that turn too; the
--- core saw no turn running before it, so it misses none. After a lost
--- message the error stands in for the turn end, as for ReportActivity.
+-- A queued prompt starts a turn as the last one ends. The core must still
+-- see one turn end, or whoever waits on the herdr tab never hears of it,
+-- also while another message waits to reach the chat. The one exception: a
+-- message that made the report working (AcceptMessage) began the core's
+-- turn, and a turn end seen before it reaches the chat would end that turn
+-- too; the core saw no turn running before it, so it misses none. After a
+-- lost message the error stands in for the turn end, as for ReportActivity.
 rule ReportTurnEndBeforeQueuedTurn {
     when: QueuedTurnStarted(chat)
     requires: chat.presence = open
 
     ensures:
-        if chat.tab != null and not chat.tab.lost_message:
-            TurnEndSeen(tab: chat.tab)
+        if chat.herdr_tab != null and not chat.herdr_tab.lost_message:
+            TurnEndSeen(herdr_tab: chat.herdr_tab)
 }
 
 rule ReportTrouble {
-    when: ChatUnreachable(tab)
-    requires: tab.status != ended
-    -- A new chat Emacs fails to create ends the tab instead: see
+    when: ChatUnreachable(herdrTab)
+    requires: herdrTab.status != ended
+    -- A new chat Emacs fails to create ends the herdr tab instead: see
     -- GiveUpOnANewChatEmacsFailedToCreate.
-    requires: tab.status = attached or tab.wanted != null
+    requires: herdrTab.status = attached or herdrTab.wanted != null
 
-    -- The tab says why and keeps trying; the next answer ends the error.
-    -- No answer within config.emacs_timeout counts as unreachable. Finding
-    -- the chat has config.reopen_timeout more for each request it may send
-    -- ECA's servers. Reported while starting too, so trouble shows: the
-    -- core then types a first message it held, which waits for the chat
-    -- as any message does, and is lost loudly if it is not found.
-    ensures: tab.report = error
+    -- The herdr tab says why and keeps trying; the next answer ends the
+    -- error. No answer within config.emacs_timeout counts as unreachable.
+    -- Finding the chat has config.reopen_timeout more for each request it
+    -- may send ECA's servers. Reported while starting too, so trouble
+    -- shows: the core then types a first message it held, which waits for
+    -- the chat as any message does, and is lost loudly if it is not found.
+    ensures: herdrTab.report = error
 }
 
 ------------------------------------------------------------
@@ -405,17 +420,17 @@ rule ReportTrouble {
 ------------------------------------------------------------
 
 rule AcceptMessage {
-    when: MessageSent(sender, tab, text)
-    requires: tab.status != ended
-    -- A blank message is dropped without a word, whoever sent it: the tab
-    -- cannot tell a sent text from a typed one.
+    when: MessageSent(sender, herdrTab, text)
+    requires: herdrTab.status != ended
+    -- A blank message is dropped without a word, whoever sent it: the
+    -- herdr tab cannot tell a sent text from a typed one.
     requires: not is_blank(text)
 
-    -- The rule dotfiles-h1r broke: the task arrived with no sender. The core
-    -- names the sender only once the tab has reported, hence the guarantee
-    -- TaskWaitsForTheChat below.
+    -- The rule dotfiles-h1r broke: the task arrived with no sender. The
+    -- core names the sender only once the herdr tab has reported, hence the
+    -- guarantee TaskWaitsForTheChat below.
     ensures: Message.created(
-        recipient: tab,
+        recipient: herdrTab,
         sender: sender,
         text: text,
         status: waiting,
@@ -425,53 +440,53 @@ rule AcceptMessage {
     -- Reported before the chat has the text, so that a wait started by the
     -- sender follows this turn and not the idle time before it.
     ensures:
-        if tab.report = null or tab.report in {idle, error}:
-            tab.report = working
+        if herdrTab.report = null or herdrTab.report in {idle, error}:
+            herdrTab.report = working
 }
 
 rule AcceptTypedMessage {
-    when: PersonTyped(person, tab, text)
-    requires: tab.status != ended
+    when: PersonTyped(person, herdrTab, text)
+    requires: herdrTab.status != ended
     requires: not is_blank(text)
 
     ensures: Message.created(
-        recipient: tab,
+        recipient: herdrTab,
         text: text,
         status: waiting,
         names_sender: false
     )
     ensures:
-        if tab.report = null or tab.report in {idle, error}:
-            tab.report = working
+        if herdrTab.report = null or herdrTab.report in {idle, error}:
+            herdrTab.report = working
 }
 
 rule DeliverMessage {
     when: ChatReached(message)
     requires: message.status = waiting
     requires: message.recipient.status = attached
-    let tab = message.recipient
-    requires: not tab.chat.is_busy
+    let herdrTab = message.recipient
+    requires: not herdrTab.chat.is_busy
 
     -- To an idle chat, one message is one prompt.
     ensures: message.status = delivered
     ensures:
-        let prompt = Prompt.created(chat: tab.chat, queued: false)
+        let prompt = Prompt.created(chat: herdrTab.chat, queued: false)
         message.prompt = prompt
-    ensures: tab.lost_message = false
+    ensures: herdrTab.lost_message = false
 }
 
 rule QueueMessageForBusyChat {
     when: ChatReached(message)
     requires: message.status = waiting
     requires: message.recipient.status = attached
-    let tab = message.recipient
-    requires: tab.chat.is_busy
+    let herdrTab = message.recipient
+    requires: herdrTab.chat.is_busy
 
     -- ECA queues it, and sends it when the turn ends: see
     -- SendQueueAsOnePrompt.
     ensures: message.status = delivered
-    ensures: message.queued_in = tab.chat
-    ensures: tab.lost_message = false
+    ensures: message.queued_in = herdrTab.chat
+    ensures: herdrTab.lost_message = false
 }
 
 rule SendQueueAsOnePrompt {
@@ -494,73 +509,78 @@ rule LoseMessageLoudly {
 
     -- The chat was not found within config.attach_timeout, or Emacs failed
     -- or did not answer within config.emacs_timeout. Emacs may still get a
-    -- text it did not answer for in time: the tab never sends it again.
-    -- Finding the chat may take longer than config.attach_timeout: a
-    -- message that waited that long is lost loudly, even though the tab
-    -- may then attach. A launcher's task is not lost this way, since the
-    -- core holds it until the first report (TaskWaitsForTheChat), unless
-    -- ReportTrouble made that report.
-    -- The error stays until a message gets through, so that no one waiting
-    -- on the tab takes the lost message for finished work. The sender
-    -- (an agent, through hc send) still has the text and sends it again;
-    -- the tab keeps no copy, and the lost text is in no prompt, not even
-    -- joined to the next message.
+    -- text it did not answer for in time: the herdr tab never sends it
+    -- again. Finding the chat may take longer than config.attach_timeout: a
+    -- message that waited that long is lost loudly, even though the
+    -- herdr tab may then attach. A launcher's task is not lost this way, since
+    -- the core holds it until the first report (TaskWaitsForTheChat),
+    -- unless ReportTrouble made that report. The error stays until a
+    -- message gets through, so that no one waiting on the herdr tab takes
+    -- the lost message for finished work. The sender (an agent, through hc
+    -- send) still has the text and sends it again; the herdr tab keeps no
+    -- copy, and the lost text is in no prompt, not even joined to the next
+    -- message.
     ensures: message.status = undelivered
     ensures: message.recipient.lost_message = true
     ensures: message.recipient.report = error
 }
 
-rule LoseMessagesOfARefusedTab {
-    when: tab: Tab.status transitions_to ended
-    requires: tab.outcome = refused
+rule LoseMessagesOfARefusedHerdrTab {
+    when: herdrTab: HerdrTab.status transitions_to ended
+    requires: herdrTab.outcome = refused
 
-    -- A tab refused while a message waits for its chat ends at once, not
-    -- after config.attach_timeout: each waiting message is lost loudly, and
-    -- the tab prints both the refusal and that the message was not
-    -- delivered.
+    -- A herdr tab refused while a message waits for its chat ends at once,
+    -- not after config.attach_timeout: each waiting message is lost loudly,
+    -- and the herdr tab prints both the refusal and that the message was
+    -- not delivered.
     ensures:
-        for message in tab.messages:
+        for message in herdrTab.messages:
             if message.status = waiting:
                 message.status = undelivered
-    ensures: tab.lost_message = true
+    ensures: herdrTab.lost_message = true
 }
 
 ------------------------------------------------------------
 -- Rules: messages from the chat
 ------------------------------------------------------------
 
-rule ChatSendsAsItsTab {
+rule ChatSendsAsItsHerdrTab {
     when: ChatMessages(chat, recipient, text)
-    let tab = chat.tab
-    requires: tab != null
+    let herdrTab = chat.herdr_tab
+    requires: herdrTab != null
 
     -- Never as the terminal Emacs was started from.
-    ensures: TerminalMessaged(sender: tab.terminal, recipient: recipient, text: text)
+    ensures: TerminalMessaged(
+        sender: herdrTab.terminal,
+        recipient: recipient,
+        text: text
+    )
 }
 
-rule ChatWithNoTabSendsAsNobody {
+rule ChatWithNoHerdrTabSendsAsNobody {
     when: ChatMessages(chat, recipient, text)
-    requires: chat.tab = null
+    requires: chat.herdr_tab = null
 
     ensures: TerminalMessaged(sender: null, recipient: recipient, text: text)
 }
 
--- Not knowing whether the chat has a tab is not the same as it having none.
-rule RefuseToSendWhenTheTabIsUnknown {
-    when: TabLookupFailed(chat, recipient, text)
+-- Not knowing whether the chat has a herdr tab is not the same as it having
+-- none.
+rule RefuseToSendWhenTheHerdrTabIsUnknown {
+    when: HerdrTabLookupFailed(chat, recipient, text)
 
     -- Only the chat's use of the core fails; its other commands still run.
-    ensures: CommandFailed(chat: chat, about: tab_lookup)
+    ensures: CommandFailed(chat: chat, about: herdr_tab_lookup)
 }
 
-rule WhatTheChatStartsIsTheTabsChild {
+rule WhatTheChatStartsIsTheHerdrTabsChild {
     when: ChatStartsTerminal(chat, child)
-    let tab = chat.tab
-    requires: tab != null
+    let herdrTab = chat.herdr_tab
+    requires: herdrTab != null
 
-    -- So the core's note of the child's end comes to this tab, and becomes
-    -- the chat's next prompt.
-    ensures: ParentRecorded(child: child, parent: tab.terminal)
+    -- So the core's note of the child's end comes to this herdr tab, and
+    -- becomes the chat's next prompt.
+    ensures: ParentRecorded(child: child, parent: herdrTab.terminal)
 }
 
 ------------------------------------------------------------
@@ -568,85 +588,89 @@ rule WhatTheChatStartsIsTheTabsChild {
 ------------------------------------------------------------
 
 rule InterruptStopsTheTurn {
-    when: TabInterrupted(tab)
-    requires: tab.status = attached
-    requires: tab.chat.is_busy
+    when: HerdrTabInterrupted(herdrTab)
+    requires: herdrTab.status = attached
+    requires: herdrTab.chat.is_busy
 
     -- Also cancels the questions the turn waits on. The draft stays.
-    ensures: tab.chat.activity = stopping
+    ensures: herdrTab.chat.activity = stopping
 }
 
 rule KillClosesTheChat {
-    when: TabKilled(tab)
-    requires: tab.status = attached
-    let chat = tab.chat
+    when: HerdrTabKilled(herdrTab)
+    requires: herdrTab.status = attached
+    let chat = herdrTab.chat
 
-    -- Closed, not deleted: ReopenSavedChat must find it again. Also
-    -- when Emacs is busy as the tab is killed: it closes the chat once
-    -- it is free, however the tab ended.
+    -- Closed, not deleted: ReopenSavedChat must find it again. Also when
+    -- Emacs is busy as the herdr tab is killed: it closes the chat once it
+    -- is free, however the herdr tab ended.
     ensures: chat.presence = saved
     ensures: chat.activity = idle
-    ensures: tab.status = ended
-    ensures: tab.outcome = finished
-    ensures: tab.chat = null
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = finished
+    ensures: herdrTab.chat = null
 }
 
 rule KillBeforeAttach {
-    when: TabKilled(tab)
-    requires: tab.status = starting
+    when: HerdrTabKilled(herdrTab)
+    requires: herdrTab.status = starting
 
-    -- The core force-kills the tab about a second after the hangup, before
-    -- a slow reopening ends: Emacs closes a chat it opened for a tab that is
-    -- gone by then, or within a moment after. A chat that was open before
-    -- the tab came stays open, also when the tab is killed while it checks
-    -- for another tab. A chat the tab reopened itself stays open too, with
-    -- no tab, when the tab is killed later, while it checks: Emacs has
-    -- already let it be.
-    ensures: tab.status = ended
-    ensures: tab.outcome = finished
+    -- The core force-kills the herdr tab about a second after the hangup,
+    -- before a slow reopening ends: Emacs closes a chat it opened for a
+    -- herdr tab that is gone by then, or within a moment after. A chat that
+    -- was open before the herdr tab came stays open, also when the
+    -- herdr tab is killed while it checks for another herdr tab. A chat the
+    -- herdr tab reopened itself stays open too, with no herdr tab, when the
+    -- herdr tab is killed later, while it checks: Emacs has already let it be.
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = finished
 }
 
 -- Ctrl-D on an empty line. The chat stays open in Emacs and a running turn
--- goes on, with no tab. A message handed to Emacs when Ctrl-D came is
--- handed over first: delivered, or said lost as the tab ends.
+-- goes on, with no herdr tab. A message handed to Emacs when Ctrl-D came is
+-- handed over first: delivered, or said lost as the herdr tab ends.
 rule LeaveKeepsTheChat {
-    when: TabLeft(tab)
-    requires: tab.status = attached
+    when: HerdrTabLeft(herdrTab)
+    requires: herdrTab.status = attached
 
-    ensures: tab.status = ended
-    ensures: tab.outcome = finished
-    ensures: tab.chat = null
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = finished
+    ensures: herdrTab.chat = null
 }
 
 rule LeaveBeforeAttach {
-    when: TabLeft(tab)
-    requires: tab.status = starting
+    when: HerdrTabLeft(herdrTab)
+    requires: herdrTab.status = starting
 
-    -- As in KillBeforeAttach, Emacs closes a chat it opened for a tab that
-    -- is gone by then.
-    ensures: tab.status = ended
-    ensures: tab.outcome = finished
+    -- As in KillBeforeAttach, Emacs closes a chat it opened for a herdr tab
+    -- that is gone by then.
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = finished
 }
 
-rule ClosingTheChatEndsItsTab {
+rule ClosingTheChatEndsItsHerdrTab {
     when: ChatClosed(chat)
     requires: chat.presence = open
-    let tab = chat.tab
+    let herdrTab = chat.herdr_tab
 
     ensures: chat.presence = saved
     ensures: chat.activity = idle
     ensures:
-        if tab != null:
-            tab.status = ended
-            tab.outcome = finished
-            tab.chat = null
+        if herdrTab != null:
+            herdrTab.status = ended
+            herdrTab.outcome = finished
+            herdrTab.chat = null
 }
 
 rule TellTheParent {
-    when: tab: Tab.status transitions_to ended
-    requires: tab.parent != null
+    when: herdrTab: HerdrTab.status transitions_to ended
+    requires: herdrTab.parent != null
 
-    ensures: ParentTold(parent: tab.parent, tab: tab, outcome: tab.outcome)
+    ensures: ParentTold(
+        parent: herdrTab.parent,
+        herdr_tab: herdrTab,
+        outcome: herdrTab.outcome
+    )
 }
 
 ------------------------------------------------------------
@@ -665,9 +689,9 @@ invariant NoChatIsTitledWithAnId {
         chat.title != null implies not is_chat_id(chat.title)
 }
 
-invariant AttachedTabHasAnOpenChat {
-    for tab in Tab:
-        tab.status = attached implies tab.chat.presence = open
+invariant AttachedHerdrTabHasAnOpenChat {
+    for herdrTab in HerdrTab:
+        herdrTab.status = attached implies herdrTab.chat.presence = open
 }
 
 -- dotfiles-h1r: a message from an agent says who sent it.
@@ -692,21 +716,26 @@ actor EcaServer {
 -- Surfaces
 ------------------------------------------------------------
 
-surface TabForAgents {
+surface HerdrTabForAgents {
     facing agent: Agent
-    context tab: Tab
+    context herdrTab: HerdrTab
 
     exposes:
-        tab.terminal.address
-        tab.status
-        tab.report
-        tab.outcome when tab.status = ended
+        herdrTab.terminal.address
+        herdrTab.status
+        herdrTab.report
+        herdrTab.outcome when herdrTab.status = ended
 
     provides:
-        TabRequested(agent, tab.cwd, tab.wanted, tab.parent)
-        MessageSent(agent, tab, text) when tab.status != ended
-        TabInterrupted(tab) when tab.status = attached
-        TabKilled(tab) when tab.status != ended
+        HerdrTabRequested(
+            agent,
+            herdrTab.cwd,
+            herdrTab.wanted,
+            herdrTab.parent
+        )
+        MessageSent(agent, herdrTab, text) when herdrTab.status != ended
+        HerdrTabInterrupted(herdrTab) when herdrTab.status = attached
+        HerdrTabKilled(herdrTab) when herdrTab.status != ended
 
     @guarantee TextArrivesUnchanged
         -- The chat gets exactly the text sent, newlines and sender
@@ -721,61 +750,63 @@ surface TabForAgents {
         -- the send fails.
 
     @guarantee TaskWaitsForTheChat
-        -- A launcher gives the task as the template's first message, in
-        -- the same `hc run`. The core holds it until the tab's first
-        -- report, and gives up when the tab ends first or has not
-        -- reported within 60 s. A tab on a new chat reports, or ends,
+        -- A launcher gives the task as the template's first message, in the
+        -- same `hc run`. The core holds it until the herdr tab's first
+        -- report, and gives up when the herdr tab ends first or has not
+        -- reported within 60 s. A herdr tab on a new chat reports, or ends,
         -- within two answers of Emacs and one of hc, which labels the
-        -- tab (twice config.emacs_timeout plus config.hc_timeout), well
-        -- inside those 60 s. When the
-        -- core gives up, `hc run` still exits 0 and says so only in
-        -- first_message.sent: the launcher reports the task unsent.
+        -- herdr tab (twice config.emacs_timeout plus config.hc_timeout), well
+        -- inside those 60 s. When the core gives up, `hc run` still exits 0
+        -- and says so only in first_message.sent: the launcher reports the
+        -- task unsent.
 
     @guarantee WaitFollowsTheTurn
-        -- Waiting on a send to an idle tab ends when the turn it started
-        -- ends. For a busy tab it ends with the turn already running.
+        -- Waiting on a send to an idle herdr tab ends when the turn it
+        -- started ends. For a busy herdr tab it ends with the turn already
+        -- running.
 
     @guarantee NoTranscript
-        -- The tab shows a status line, not the chat. An agent that wants
-        -- the result asks the chat to send it.
+        -- The herdr tab shows a status line, not the chat. An agent that
+        -- wants the result asks the chat to send it.
 
     @guarantee TitledWithTheChat
-        -- The tab's terminal title (OSC 2) is the chat's title once
+        -- The herdr tab's terminal title (OSC 2) is the chat's title once
         -- attached, following a rename, and the id or title asked for
         -- before (for a new chat, "a new chat"). Control characters
         -- become spaces, and a title left blank is "ECA chat": a picker
-        -- that labels a tab with no name by its title never shows an
+        -- that labels a herdr tab with no name by its title never shows an
         -- empty choice. Titling is no report: TaskWaitsForTheChat holds.
 }
 
-surface TabForPeople {
-    -- Someone attached to the tab, as `hc attach`. herdr.el does not
-    -- attach it: visiting the tab there shows the chat's own Emacs
-    -- buffer, found by the id in the tab's eca.chat label, and refuses
-    -- when that label or that buffer is missing.
+surface HerdrTabForPeople {
+    -- Someone attached to the herdr tab, as `hc attach`. herdr.el does not
+    -- attach it: visiting the herdr tab there shows the chat's own Emacs
+    -- buffer, found by the id in the herdr tab's eca.chat label, and
+    -- refuses when that label or that buffer is missing.
     facing person: Terminal
-    context tab: Tab
+    context herdrTab: HerdrTab
 
     exposes:
-        tab.chat.title when tab.status = attached
-        tab.report
+        herdrTab.chat.title when herdrTab.status = attached
+        herdrTab.report
 
     provides:
-        PersonTyped(person, tab, text) when tab.status != ended
-        TabInterrupted(tab) when tab.status = attached
-        TabLeft(tab) when tab.status != ended
+        PersonTyped(person, herdrTab, text) when herdrTab.status != ended
+        HerdrTabInterrupted(herdrTab) when herdrTab.status = attached
+        HerdrTabLeft(herdrTab) when herdrTab.status != ended
 
     @guarantee SaysHowToLeave
         -- Ctrl-C stops the chat's turn, as Esc does. With no turn to stop,
-        -- the tab says that Ctrl-D on an empty line leaves it.
+        -- the herdr tab says that Ctrl-D on an empty line leaves it.
 
-    @guarantee ALeftShellIsNoTab
-        -- Run by hand in a shell that lives on, the tab, once ended by
-        -- TabLeft or ChatClosed, takes off its eca.chat and eca.socket
-        -- labels: hc no longer lists that shell as a tab of the chat, nor
-        -- (the core clears a status once its program ends) as an ECA
-        -- agent, so the chat can get a new tab at once. A kill ends the
-        -- shell too; a refused tab takes its labels off as it is refused.
+    @guarantee ALeftShellIsNoHerdrTab
+        -- Run by hand in a shell that lives on, the herdr tab, once ended
+        -- by HerdrTabLeft or ChatClosed, takes off its eca.chat and
+        -- eca.socket labels: hc no longer lists that shell as a herdr tab
+        -- of the chat, nor (the core clears a status once its program ends)
+        -- as an ECA agent, so the chat can get a new herdr tab at once. A
+        -- kill ends the shell too; a refused herdr tab takes its labels off
+        -- as it is refused.
 }
 
 -- herdr.el's resume picker for the goatbetween harness: the dashboard's
@@ -783,28 +814,28 @@ surface TabForPeople {
 -- from the dashboard, the other worktrees of its repository.
 surface ResumeInHerdr {
     facing person: Terminal
-    context chat: Chat where tab = null
+    context chat: Chat where herdr_tab = null
 
     exposes:
         chat.id
         chat.title
 
-    @guarantee OffersOnlyChatsWithoutATab
-        -- Offered: the chats of the sessions whose folders hold one of
-        -- the directories, open in Emacs or saved (a server's chat/list,
-        -- which leaves out ECA's own subagent chats and keeps only its
+    @guarantee OffersOnlyChatsWithoutAHerdrTab
+        -- Offered: the chats of the sessions whose folders hold one of the
+        -- directories, open in Emacs or saved (a server's chat/list, which
+        -- leaves out ECA's own subagent chats and keeps only its
         -- workspace's), each once, newest first, less each chat a live
-        -- tab's eca.chat label names. Picking a saved chat reopens it
+        -- herdr tab's eca.chat label names. Picking a saved chat reopens it
         -- with its history (ReopenSavedChat). Only the servers of those
         -- sessions are asked, once per pick, each waited for at most
-        -- config.reopen_timeout; one that fails or does not answer in
-        -- time makes the picker fail with its name, rather than offer a
-        -- shorter list. RefuseChatThatHasATab stays the guard for a tab
-        -- that came since. When the directories have chats but each has
-        -- a tab, the picker says there is none to resume rather than
+        -- config.reopen_timeout; one that fails or does not answer in time
+        -- makes the picker fail with its name, rather than offer a shorter
+        -- list. RefuseChatThatHasAHerdrTab stays the guard for a herdr tab
+        -- that came since. When the directories have chats but each has a
+        -- herdr tab, the picker says there is none to resume rather than
         -- ask for an id; with no chat at all it asks for an id. When the
-        -- core cannot list its tabs, the picker fails rather than offer
-        -- every chat.
+        -- core cannot list its herdr tabs, the picker fails rather than
+        -- offer every chat.
 }
 
 surface ChatInEca {
@@ -823,10 +854,10 @@ surface ChatInEca {
         ChatClosed(chat) when chat.presence = open
         ChatMessages(chat, recipient, text) when chat.presence = open
         ChatStartsTerminal(chat, child) when chat.presence = open
-        TabLookupFailed(chat, recipient, text) when chat.presence = open
-        SavedChatUnavailable(tab)
-        NewChatFailed(tab)
-        ChatUnreachable(tab)
+        HerdrTabLookupFailed(chat, recipient, text) when chat.presence = open
+        SavedChatUnavailable(herdrTab)
+        NewChatFailed(herdrTab)
+        ChatUnreachable(herdrTab)
         ChatReached(message)
         MessageFailed(message)
 }

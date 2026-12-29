@@ -62,7 +62,7 @@ def saved_chat(emacs: Emacs, title: str) -> str:
 def test_a_title_given_to_a_new_chat_survives_its_closing(emacs_daemon: Emacs) -> None:
     # obligation: rule-success.CreateChatForNewTitle
     # obligation: rule-success.ReopenSavedChat
-    # obligation: when-set.CreateChatForNewTitle.Tab.chat
+    # obligation: when-set.CreateChatForNewTitle.HerdrTab.chat
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chats = Chats(emacs_daemon)
     chat_id = chats.attach("Given title", "/w")

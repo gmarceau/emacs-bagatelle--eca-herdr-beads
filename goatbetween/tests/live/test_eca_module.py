@@ -51,8 +51,8 @@ def eca_server(hc_core: HcCore, tmp_path: Path) -> Iterator[EcaServer]:
 def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, eca_server: EcaServer,
 ) -> None:
-    # obligation: rule-success.ChatSendsAsItsTab
-    # obligation: rule-failure.ChatWithNoTabSendsAsNobody.1
+    # obligation: rule-success.ChatSendsAsItsHerdrTab
+    # obligation: rule-failure.ChatWithNoHerdrTabSendsAsNobody.1
     address = open_tab(hc_core, fake_emacsclient, "idle")
     # The tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(address).get("labels", {}), timeout=10)
@@ -63,9 +63,9 @@ def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
 def test_a_chat_without_a_tab_runs_its_commands_as_no_tab(
     hc_core: HcCore, eca_server: EcaServer,
 ) -> None:
-    # obligation: rule-success.ChatWithNoTabSendsAsNobody
-    # obligation: rule-failure.ChatSendsAsItsTab.1
-    # obligation: rule-failure.WhatTheChatStartsIsTheTabsChild.1
+    # obligation: rule-success.ChatWithNoHerdrTabSendsAsNobody
+    # obligation: rule-failure.ChatSendsAsItsHerdrTab.1
+    # obligation: rule-failure.WhatTheChatStartsIsTheHerdrTabsChild.1
     assert eca_server.command("c2", "/hc-tab") == "HC_TERMINAL_ID= HC_TERMINAL_SOCKET="
 
 
@@ -86,7 +86,7 @@ def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
 def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
     tmp_path: Path, fake_hc: str, why: str,
 ) -> None:
-    # obligation: rule-success.RefuseToSendWhenTheTabIsUnknown
+    # obligation: rule-success.RefuseToSendWhenTheHerdrTabIsUnknown
     """Its hc commands fail and say why; its other commands still run."""
     require_eca()
     fake = tmp_path / "bin" / "hc"

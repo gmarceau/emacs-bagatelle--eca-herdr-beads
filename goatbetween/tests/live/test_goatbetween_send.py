@@ -47,8 +47,8 @@ def turns_ended(hc_core: HcCore, address: str) -> int:
 def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
-    # obligation: surface-guarantee.TabForAgents.WaitFollowsTheTurn
+    # obligation: surface-guarantee.HerdrTabForAgents.TextArrivesUnchanged
+    # obligation: surface-guarantee.HerdrTabForAgents.WaitFollowsTheTurn
     # obligation: rule-success.DeliverMessage
     chat_id, address = open_chat(hc_core, emacs_daemon, "Fix the tests")
     text = '<hc from="t9 lead">Run «the» tests,\nthen "report" \\ back</hc>'

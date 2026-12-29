@@ -133,7 +133,7 @@ def test_a_lost_message_is_said_as_the_tab_leaves(fake_emacsclient: FakeEmacscli
 
 
 def test_the_chat_closing_takes_the_labels_off(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: rule-success.ClosingTheChatEndsItsTab
+    # obligation: rule-success.ClosingTheChatEndsItsHerdrTab
     fake_emacsclient.answer_chat("Fix", "idle")
     own = own_tab()
 

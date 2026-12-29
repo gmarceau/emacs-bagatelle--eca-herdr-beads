@@ -27,7 +27,7 @@ TASK = "dotfiles-x: run the tests"
 def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(
     hc_core: HcCore, emacs_daemon: Emacs, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: rule-success.AttachToNewChat
     # obligation: rule-entity-creation.AcceptMessage.1
     assert emacs_daemon.socket is not None

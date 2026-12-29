@@ -48,7 +48,7 @@ def run_subagent_eca(as_lead: HcCore, cwd: Path) -> dict[str, Any]:
 def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_caller(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: rule-success.AttachToNewChat
     # obligation: rule-success.ReportOnAttach
     # obligation: rule-entity-creation.AcceptMessage.1
@@ -75,8 +75,8 @@ def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_call
 def test_nothing_is_reported_while_the_chat_is_created(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: rule-entity-creation.StartTab.1
-    # obligation: entity-optional.Tab.report
+    # obligation: rule-entity-creation.StartHerdrTab.1
+    # obligation: entity-optional.HerdrTab.report
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"}, sleep=SLOW_CREATE)
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "Empty chat", "status": "idle"})
@@ -103,7 +103,7 @@ def test_a_chat_that_is_not_created_leaves_the_task_unsent_and_says_so(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
     refuse: dict[str, str] | None, said: str,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: rule-success.RefuseNewChatOutsideEverySession
     # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
     if refuse is not None:

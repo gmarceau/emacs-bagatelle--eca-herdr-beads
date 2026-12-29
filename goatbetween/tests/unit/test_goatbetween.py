@@ -88,8 +88,8 @@ def make(fake: FakeEmacsclient, timeout: float = 10.0) -> tuple[Goatbetween, lis
 def test_reports_only_on_change_and_stops_when_the_chat_dies(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: transition-rejected.Tab.status
-    # obligation: surface-exposure.TabForPeople
+    # obligation: transition-rejected.HerdrTab.status
+    # obligation: surface-exposure.HerdrTabForPeople
     goat, reports = make(fake_emacsclient)
     assert "looking for it" in goat.line()
     fake_emacsclient.answer_chat("Fix", "idle")
@@ -141,7 +141,7 @@ def test_an_error_while_polling_shows_and_keeps_trying(
 
 
 def test_attach_refused_raises(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: rule-failure.RefuseChatThatHasATab.2
+    # obligation: rule-failure.RefuseChatThatHasAHerdrTab.2
     asked: list[str] = []
 
     def others(chat_id: str) -> list[str]:
@@ -234,8 +234,8 @@ def test_a_poll_that_began_before_a_submit_does_not_end_its_turn() -> None:
 
 
 def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> None:
-    # obligation: rule-entity-creation.StartTab.1
-    # obligation: entity-optional.Tab.report
+    # obligation: rule-entity-creation.StartHerdrTab.1
+    # obligation: entity-optional.HerdrTab.report
     # obligation: rule-success.ReportOnAttach
     """herdr-core holds a template's first message until the tab's first
     report: that report must say the chat is there."""
@@ -472,7 +472,7 @@ def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclie
 def test_the_tab_is_labelled_once_with_the_chat_before_it_reports(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: when-set.AttachToOpenChat.Tab.chat
+    # obligation: when-set.AttachToOpenChat.HerdrTab.chat
     labels: list[tuple[str | None, int]] = []
     reports: list[str] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
@@ -507,9 +507,9 @@ def test_a_failed_label_shows_and_is_tried_again(fake_emacsclient: FakeEmacsclie
 def test_a_chat_with_a_tab_already_is_refused_and_left_open(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: rule-success.RefuseChatThatHasATab
-    # obligation: when-presence.Tab.chat
-    # obligation: entity-optional.Tab.chat
+    # obligation: rule-success.RefuseChatThatHasAHerdrTab
+    # obligation: when-presence.HerdrTab.chat
+    # obligation: entity-optional.HerdrTab.chat
     labels: list[str | None] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=labels.append, others=lambda c: ["t5"])
@@ -535,7 +535,7 @@ def test_a_chat_whose_tabs_hc_cannot_list_is_refused(fake_emacsclient: FakeEmacs
 
 
 def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: rule-failure.RefuseChatThatHasATab.3
+    # obligation: rule-failure.RefuseChatThatHasAHerdrTab.3
     asked: list[str] = []
     labels: list[str | None] = []
 
@@ -552,10 +552,10 @@ def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclien
 
 def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.AttachToNewChat
-    # obligation: when-set.AttachToNewChat.Tab.chat
-    # obligation: when-presence.Tab.chat
-    # obligation: entity-optional.Tab.chat
-    # obligation: entity-optional.Tab.wanted
+    # obligation: when-set.AttachToNewChat.HerdrTab.chat
+    # obligation: when-presence.HerdrTab.chat
+    # obligation: entity-optional.HerdrTab.chat
+    # obligation: entity-optional.HerdrTab.wanted
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "Empty chat", "status": "idle"})
@@ -570,7 +570,7 @@ def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacscl
 
 
 def test_a_new_chat_is_not_refused_for_another_tab(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: rule-failure.RefuseChatThatHasATab.1
+    # obligation: rule-failure.RefuseChatThatHasAHerdrTab.1
     # A chat made for this tab has no other: hc is not asked.
     asked: list[str] = []
 

@@ -100,7 +100,7 @@ def hcs(hc_core: HcCore, cwd: Path, *args: str, exit: int = 0) -> str:
 def test_a_launched_task_names_its_sender(
     goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: invariant.AgentMessagesNameTheirSender
     # obligation: rule-entity-creation.AcceptMessage.1
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
@@ -120,7 +120,7 @@ def test_a_launched_task_names_its_sender(
 def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_sent(
     goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     fake_emacsclient.answer_json("goatbetween-create", {"error": "No ECA session holds /w"})
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     _, as_lead = lead_tab(goat_core, tmp_path / "lead.log")

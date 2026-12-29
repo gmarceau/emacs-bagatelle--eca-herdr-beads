@@ -75,8 +75,8 @@ def test_hc_interrupt_stops_the_turn(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.InterruptStopsTheTurn
-    # obligation: surface-provides.TabForAgents
-    # obligation: entity-optional.Tab.parent
+    # obligation: surface-provides.HerdrTabForAgents
+    # obligation: entity-optional.HerdrTab.parent
     address = open_tab(hc_core, fake_emacsclient)
     # A tab started by no terminal has no parent.
     assert hc_core.get(address)["parent"] is None
@@ -109,15 +109,15 @@ def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
 def test_the_end_of_the_chat_reaches_the_parent(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: rule-success.ClosingTheChatEndsItsTab
+    # obligation: rule-success.ClosingTheChatEndsItsHerdrTab
     # obligation: rule-success.TellTheParent
-    # obligation: entity-optional.Tab.parent
-    # obligation: surface-exposure.TabForAgents
-    # obligation: when-presence.Tab.outcome
+    # obligation: entity-optional.HerdrTab.parent
+    # obligation: surface-exposure.HerdrTabForAgents
+    # obligation: when-presence.HerdrTab.outcome
     # obligation: rule-failure.AcceptMessage.1
     # obligation: rule-failure.AcceptTypedMessage.1
-    # obligation: surface-provides.TabForAgents
-    # obligation: transition-terminal.Tab.status
+    # obligation: surface-provides.HerdrTabForAgents
+    # obligation: transition-terminal.HerdrTab.status
     log = tmp_path / "lead.log"
     lead = parent(hc_core, log)
     address = open_tab(lead, fake_emacsclient)

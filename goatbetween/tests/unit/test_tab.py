@@ -61,7 +61,7 @@ def typist(fake: FakeEmacsclient, *keys: str) -> Callable[[PipeInput], None]:
 
 
 def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
+    # obligation: surface-guarantee.HerdrTabForAgents.TextArrivesUnchanged
     fake_emacsclient.answer_chat("Fix", "idle")
     text = '<hc from="t3 lead">line one\nline «two»</hc>'
     code, out = run_tab(fake_emacsclient,
@@ -76,7 +76,7 @@ def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclien
     # obligation: rule-failure.AcceptTypedMessage.2
     # obligation: rule-failure.AcceptMessage.2
     # obligation: rule-entity-creation.AcceptTypedMessage.1
-    # obligation: surface-provides.TabForPeople
+    # obligation: surface-provides.HerdrTabForPeople
     fake_emacsclient.answer_chat("Fix", "idle")
     # A blank line is not sent. hc send pastes into the tab and presses
     # Enter, so a blank send is dropped too: the tab cannot tell them apart.
@@ -122,13 +122,13 @@ def test_a_refused_attach_exits_1_and_says_why(
     fake_emacsclient: FakeEmacsclient, chat: str | None,
     refuse: Callable[[FakeEmacsclient], None], said: str,
 ) -> None:
-    # obligation: transition-edge.Tab.starting.ended
+    # obligation: transition-edge.HerdrTab.starting.ended
     # obligation: rule-success.RefuseAmbiguousTitle
-    # obligation: when-set.RefuseAmbiguousTitle.Tab.outcome
-    # obligation: when-set.RefuseUnknownId.Tab.outcome
-    # obligation: when-set.RefuseWhenSavedChatsCannotBeSearched.Tab.outcome
-    # obligation: when-set.RefuseNewChatOutsideEverySession.Tab.outcome
-    # obligation: when-set.GiveUpOnANewChatEmacsFailedToCreate.Tab.outcome
+    # obligation: when-set.RefuseAmbiguousTitle.HerdrTab.outcome
+    # obligation: when-set.RefuseUnknownId.HerdrTab.outcome
+    # obligation: when-set.RefuseWhenSavedChatsCannotBeSearched.HerdrTab.outcome
+    # obligation: when-set.RefuseNewChatOutsideEverySession.HerdrTab.outcome
+    # obligation: when-set.GiveUpOnANewChatEmacsFailedToCreate.HerdrTab.outcome
     refuse(fake_emacsclient)
     code, out = run_tab(fake_emacsclient, lambda pipe: None, chat)
     assert code == 1
@@ -140,8 +140,8 @@ def test_a_refused_attach_exits_1_and_says_why(
 def test_trouble_finding_the_chat_is_the_first_report(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: rule-success.StartTab
-    # obligation: rule-entity-creation.StartTab.1
+    # obligation: rule-success.StartHerdrTab
+    # obligation: rule-entity-creation.StartHerdrTab.1
     # obligation: rule-success.ReportTrouble
     """The tab reports nothing until it has its chat, but an Emacs it cannot
     reach shows at once, as an error."""
@@ -177,7 +177,7 @@ def test_esc_and_ctrl_c_stop_the_turn_and_keep_the_draft(
     fake_emacsclient: FakeEmacsclient, stop_key: str,
 ) -> None:
     # obligation: rule-success.InterruptStopsTheTurn
-    # obligation: surface-provides.TabForPeople
+    # obligation: surface-provides.HerdrTabForPeople
     fake_emacsclient.answer_chat("Fix", "running")
     code, _ = run_tab(fake_emacsclient, stopper(fake_emacsclient, stop_key))
     assert code == 0
@@ -216,7 +216,7 @@ def test_a_hangup_closes_the_chat_and_ends_the_tab(
 def test_a_hangup_before_the_chat_is_found_ends_the_tab_and_closes_nothing(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: when-set.KillBeforeAttach.Tab.outcome
+    # obligation: when-set.KillBeforeAttach.HerdrTab.outcome
     # The tab ends as a finished one once Emacs answers; Emacs closes the
     # chat it opened for a tab gone by then (the ERT and live tests).
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=0.5)

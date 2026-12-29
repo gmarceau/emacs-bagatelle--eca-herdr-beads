@@ -97,7 +97,7 @@ buffer-local variables the fake buffers get (an untitled chat is
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
   ;; obligation: rule-success.CreateChatForNewTitle
-  ;; obligation: when-set.CreateChatForNewTitle.Tab.chat
+  ;; obligation: when-set.CreateChatForNewTitle.HerdrTab.chat
   ;; obligation: entity-optional.Chat.title
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (let ((refreshed nil))
@@ -631,7 +631,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
 
 ;; chat/list's :updatedAt and :createdAt are milliseconds since the epoch.
 (ert-deftest gm/bagatelle-eca-herdr-saved-chats-in/the-holding-servers-chats-newest-first ()
-  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutAHerdrTab
   (gm/bagatelle-eca-herdr-test-with-server
       '(("/w" (:id "old" :title "Old one" :updatedAt 100000)
               (:id "new" :title "New one" :updatedAt 300000)
@@ -652,7 +652,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
         (should-not (gm/bagatelle-eca-herdr-saved-chats-in "/w"))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-saved-chats-in/a-failing-server-is-a-user-error ()
-  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutAHerdrTab
   (gm/bagatelle-eca-herdr-test-with-server '(("/w" "c1"))
     (let ((gm/bagatelle-eca-herdr-test--down '("/w"))
           (gm/bagatelle-eca-herdr-open-timeout 3))
@@ -764,7 +764,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
   (buffer-substring gm/bagatelle-eca-herdr-test--field (point-max)))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/sends-the-text-unchanged ()
-  ;; obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
+  ;; obligation: surface-guarantee.HerdrTabForAgents.TextArrivesUnchanged
   ;; obligation: rule-failure.QueueMessageForBusyChat.3
   ;; obligation: entity-fields.Prompt
   ;; obligation: surface-exposure.ChatInEca
@@ -811,7 +811,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
                    "an earlier turn\n"))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-when-idle ()
-  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  ;; obligation: surface-guarantee.HerdrTabForAgents.DraftStays
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (gm/bagatelle-eca-herdr-test-with-prompts
       (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers)))
@@ -826,7 +826,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
         (should (= (window-point window) (with-current-buffer (car buffers) (point))))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-when-busy ()
-  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  ;; obligation: surface-guarantee.HerdrTabForAgents.DraftStays
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
     (gm/bagatelle-eca-herdr-test-with-prompts
       (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers))))
@@ -856,7 +856,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
         (should (equal (gm/bagatelle-eca-herdr-test-field-text) ""))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-on-error ()
-  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  ;; obligation: surface-guarantee.HerdrTabForAgents.DraftStays
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (gm/bagatelle-eca-herdr-test-with-prompts
       (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers))))
@@ -917,7 +917,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
       (should (equal (gm/bagatelle-eca-herdr--chat-title (current-buffer)) "Fix the tests")))))
 
 (ert-deftest gm/bagatelle-eca-herdr--submit-text/keeps-the-draft-in-ecas-own-chat ()
-  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  ;; obligation: surface-guarantee.HerdrTabForAgents.DraftStays
   :tags '(live)
   (unless (equal (getenv "BAGATELLE_LIVE") "1")
     (ert-skip "Runs only with BAGATELLE_LIVE=1 (task integration-test): it loads ECA"))
@@ -1057,7 +1057,7 @@ killed under."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-close/stops-then-kills-the-buffer ()
   ;; obligation: rule-success.KillClosesTheChat
-  ;; obligation: rule-failure.ClosingTheChatEndsItsTab.1
+  ;; obligation: rule-failure.ClosingTheChatEndsItsHerdrTab.1
   ;; obligation: transition-rejected.Chat.presence
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
     (gm/bagatelle-eca-herdr-test-with-stops

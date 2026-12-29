@@ -92,7 +92,7 @@ class RefusingChats(HeldChats):
 
 
 def test_a_refusal_loses_a_waiting_message_at_once() -> None:
-    # obligation: rule-success.LoseMessagesOfARefusedTab
+    # obligation: rule-success.LoseMessagesOfARefusedHerdrTab
     reports: list[str] = []
     chats = RefusingChats()
     goat = Goatbetween(chats, "Fix", "/w", reports.append, attach_timeout=30)
@@ -126,7 +126,7 @@ def test_a_refusal_loses_a_waiting_message_at_once() -> None:
 def test_a_refused_tab_with_a_waiting_line_ends_at_once_and_says_both(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # obligation: rule-success.LoseMessagesOfARefusedTab
+    # obligation: rule-success.LoseMessagesOfARefusedHerdrTab
     """The real tab, on the fake emacsclient: a line typed before Emacs
     refuses the attach does not keep the tab up for attach_timeout."""
     fake_emacsclient.answer_json(

@@ -47,7 +47,7 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
     hc_core: HcCore, emacs_daemon: Emacs, tmp_path: Path,
 ) -> None:
     # obligation: rule-success.KillBeforeAttach
-    # obligation: when-set.KillBeforeAttach.Tab.outcome
+    # obligation: when-set.KillBeforeAttach.HerdrTab.outcome
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = saved_chat(emacs_daemon, "Reopening")
     # A file tells that it is reopening: Emacs may answer nothing meanwhile.

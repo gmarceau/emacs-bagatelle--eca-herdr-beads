@@ -26,8 +26,8 @@ def test_the_tab_follows_the_chat_until_its_buffer_dies(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
     # obligation: rule-success.ReportActivity
-    # obligation: rule-success.ClosingTheChatEndsItsTab
-    # obligation: invariant.AttachedTabHasAnOpenChat
+    # obligation: rule-success.ClosingTheChatEndsItsHerdrTab
+    # obligation: invariant.AttachedHerdrTabHasAnOpenChat
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = json.loads(emacs_daemon.eval('(fake-eca-add-chat "Fix the tests")'))
     address = start(hc_core, emacs_daemon, "Fix the tests")
@@ -47,10 +47,10 @@ def test_the_tab_follows_the_chat_until_its_buffer_dies(
 
 
 def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.RefuseChatThatHasATab
+    # obligation: rule-success.RefuseChatThatHasAHerdrTab
     # obligation: rule-failure.AttachToOpenChat.4
-    # obligation: entity-relationship.Chat.tab
-    # obligation: when-set.RefuseChatThatHasATab.Tab.outcome
+    # obligation: entity-relationship.Chat.herdr_tab
+    # obligation: when-set.RefuseChatThatHasAHerdrTab.HerdrTab.outcome
     from tests.live.test_goatbetween_send import open_chat
 
     chat_id, first = open_chat(hc_core, emacs_daemon, "One tab")
