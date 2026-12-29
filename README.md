@@ -551,7 +551,9 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   it types about exited children, reach the chat unchanged.
 - A person can type into the tab too (`hc attach fix`): Backspace
   edits, Enter sends, a blank line is not sent. Esc and Ctrl-C stop
-  the chat's turn (see below); Ctrl-D on an empty line does nothing.
+  the chat's turn, and Ctrl-D on an empty line leaves the tab (see
+  below). Ctrl-D with text on the line deletes the character under
+  the cursor.
 - `hc send --wait fix "…"` returns when the turn that send started ends.
   The tab reports `working` as soon as Enter brings the text in, before
   it hands the text to Emacs, and `idle` once the chat is idle. Until
@@ -608,7 +610,22 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   questions the turn waits on), and keeps the draft in the editor. The
   chat goes `stopping` (`working`), then `idle`, and `hc interrupt`
   answers `{"key":"esc","outcome":"stopped"}`. A chat with no turn
-  running is left alone.
+  running is left alone; after a Ctrl-C, the tab then says that
+  Ctrl-D leaves it.
+- Ctrl-D on an empty line leaves: the goatbetween exits 0, and the
+  chat stays open in Emacs, a running turn going on, with no tab. A
+  message the tab was handing to Emacs when Ctrl-D came is handed over
+  first; if it did not get through, the goatbetween says so as it
+  exits. Ctrl-D before the chat is found leaves too, once Emacs
+  answers; Emacs closes a chat it opened for it (see below). This is
+  how to leave a goatbetween run by hand in a shell.
+- Run by hand in a shell that lives on, the goatbetween, once it exits
+  after Ctrl-D or because its chat was closed, takes the `eca.chat`
+  and `eca.socket` labels off that shell first, and hc stops listing
+  the shell as an `eca` agent (hc clears the status itself), so the
+  chat can get a new tab at once.
+- With no terminal on stdin, the goatbetween reads no keys: it only
+  polls the chat, until the chat is closed or a hangup.
 - `hc kill fix` hangs the tab up, sends SIGTERM half a second later,
   and SIGKILL after a second. On the hangup (or the SIGTERM) the
   goatbetween stops the chat's turn, closes the chat and exits 0. It
@@ -627,8 +644,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
 - Closing a chat does not delete it. As when you kill a chat buffer
   yourself, ECA keeps the chat on its server, where it can be resumed.
   To delete it, use `eca-chat-delete` in Emacs.
-- However the tab ends (its chat buffer killed in Emacs, or `hc
-  kill`), hc marks it `finished` and, when it was started by another
+- However the tab ends (its chat buffer killed in Emacs, `hc kill`,
+  or Ctrl-D), hc marks it `finished` and, when it was started by another
   terminal (`hc run` from inside one), types a note into that parent:
   `<hc>t2 fix exited (exit 0). Read: hc read t2</hc>`. After `hc kill`
   the tab's `reason` is `killed`, else `exited`.

@@ -378,6 +378,20 @@ class Goatbetween:
                 self.show_error(err)
                 return False
 
+    def unlabel(self) -> None:
+        """Take the labels off the tab, if it put them on.
+
+        Raise `HcError` when hc fails: the labels then stay, naming the chat.
+        """
+        with self.lock:
+            if self.label is None or not self.labelled or self.found is None:
+                return
+            try:
+                self.label(None)
+            except HcError as err:
+                raise HcError(f"the label eca.chat={self.found} stays on this tab: {err}") from err
+            self.labelled = False
+
     def close(self) -> bool:
         """Stop the chat and kill its buffer; return whether it was closed.
 

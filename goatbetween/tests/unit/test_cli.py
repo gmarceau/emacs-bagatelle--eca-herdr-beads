@@ -1,8 +1,12 @@
 """Layer 1: the command line of eca-herdr-goatbetween."""
 
+import os
+import subprocess
+
 import pytest
 
 from eca_herdr_goatbetween.cli import GoatbetweenApp
+from tests.support import GOATBETWEEN, FakeEmacsclient
 
 
 @pytest.mark.parametrize("argv", [[], ["--new", "Fix the tests"]], ids=["neither", "both"])
@@ -33,3 +37,23 @@ def test_the_help_says_a_title_matches_without_regard_to_case(
     assert 'A title matches the open and the saved chats without regard to case: "qa twin" finds "QA Twin".' in help_text
     assert "An id is matched exactly." in help_text
     assert "create one titled CHAT, exactly as typed," in help_text
+
+
+def test_a_refused_tab_with_no_terminal_on_stdin_prints_only_why(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    """The editor once left a stray 'Future exception was never retrieved' trace."""
+    fake_emacsclient.answer_json("goatbetween-attach", {"error": "no such chat"})
+    with open(os.devnull) as devnull:
+        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "Fix"],
+                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    assert done.returncode == 1
+    assert "Future" not in done.stderr and "Closed" not in done.stderr
+    assert done.stdout.endswith("eca-herdr-goatbetween: no such chat\n")
+
+
+def test_the_help_lists_the_keys(capsys: pytest.CaptureFixture[str]) -> None:
+    GoatbetweenApp.run(["eca-herdr-goatbetween", "--help"], exit=False)
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert ("Ctrl-D on an empty line leaves: it exits 0 and the chat stays open in Emacs,"
+            " its turn going on.") in help_text

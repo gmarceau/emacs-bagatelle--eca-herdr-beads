@@ -18,6 +18,7 @@ from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween import goatbetween as gb
 from eca_herdr_goatbetween.goatbetween import View
+from eca_herdr_goatbetween.hc import OwnTab
 from eca_herdr_goatbetween.osc import title
 from tests.support import FakeEmacsclient, wait_until
 
@@ -25,8 +26,10 @@ PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
 
 def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
-            chat: str | None = "Fix") -> tuple[int, str]:
+            chat: str | None = "Fix", own: OwnTab | None = None) -> tuple[int, str]:
     """Run the tab of `chat` (None: a new chat) on piped keys; `drive` types on another thread.
+
+    `own` is the herdr-core tab it runs in, if any.
 
     Return the exit code and what went to `out`.
     """
@@ -35,7 +38,7 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
     async def main(pipe: PipeInput) -> int:
         with create_app_session(input=pipe, output=DummyOutput()):
             return await tab.run(Chats(Emacs(client=fake.path)), chat, "/w", out,
-                                 interval=0.05)
+                                 interval=0.05, own=own)
 
     with create_pipe_input() as pipe:
         driver = threading.Thread(target=drive, args=(pipe,))

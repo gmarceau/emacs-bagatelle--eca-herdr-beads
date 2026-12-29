@@ -546,6 +546,28 @@ rule KillBeforeAttach {
     ensures: tab.outcome = finished
 }
 
+-- Ctrl-D on an empty line. The chat stays open in Emacs and a running turn
+-- goes on, with no tab. A message handed to Emacs when Ctrl-D came is
+-- handed over first: delivered, or said lost as the tab ends.
+rule LeaveKeepsTheChat {
+    when: TabLeft(tab)
+    requires: tab.status = attached
+
+    ensures: tab.status = ended
+    ensures: tab.outcome = finished
+    ensures: tab.chat = null
+}
+
+rule LeaveBeforeAttach {
+    when: TabLeft(tab)
+    requires: tab.status = starting
+
+    -- As in KillBeforeAttach, Emacs closes a chat it opened for a tab that
+    -- is gone by then.
+    ensures: tab.status = ended
+    ensures: tab.outcome = finished
+}
+
 rule ClosingTheChatEndsItsTab {
     when: ChatClosed(chat)
     requires: chat.presence = open
@@ -681,6 +703,19 @@ surface TabForPeople {
     provides:
         PersonTyped(person, tab, text) when tab.status != ended
         TabInterrupted(tab) when tab.status = attached
+        TabLeft(tab) when tab.status != ended
+
+    @guarantee SaysHowToLeave
+        -- Ctrl-C stops the chat's turn, as Esc does. With no turn to stop,
+        -- the tab says that Ctrl-D on an empty line leaves it.
+
+    @guarantee ALeftShellIsNoTab
+        -- Run by hand in a shell that lives on, the tab, once ended by
+        -- TabLeft or ChatClosed, takes off its eca.chat and eca.socket
+        -- labels: hc no longer lists that shell as a tab of the chat, nor
+        -- (the core clears a status once its program ends) as an ECA
+        -- agent, so the chat can get a new tab at once. A kill ends the
+        -- shell too; a refused tab takes its labels off as it is refused.
 }
 
 -- herdr.el's resume picker for the goatbetween harness: the dashboard's

@@ -33,8 +33,12 @@ class GoatbetweenApp(cli.Application):
     Exits when the chat buffer is killed.  Text pasted (as `hc send`
     does) or typed into the tab goes to the chat as its next prompt when
     Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
-    turn; a hangup (`hc kill`) or SIGTERM stops it, kills its buffer and
-    exits 0.
+    turn; with no turn running, Ctrl-C says how to leave.  Ctrl-D on an
+    empty line leaves: it exits 0 and the chat stays open in Emacs, its
+    turn going on.  A hangup (`hc kill`) or SIGTERM stops the chat,
+    kills its buffer and exits 0.  When it ends in a shell that lives
+    on, it takes its labels off that shell first, so the chat can get
+    another tab at once.  With no terminal on stdin it reads nothing.
 
     A chat that has a live tab already gets no second one: this exits 1,
     naming that tab, and leaves the chat open.
