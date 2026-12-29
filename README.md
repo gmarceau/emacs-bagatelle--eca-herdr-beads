@@ -766,7 +766,10 @@ ECA chats through their goatbetween tabs, like any other agent:
   Emacs gave it its chat, so the two would wait on each other: the
   package advises `herdr-agent-start-session` to start the goatbetween
   harness with `:wait nil` (as herdr.el's dashboards start agents), and
-  herdr.el takes up the tab's status once it comes.
+  herdr.el takes up the tab's status once it comes. The same advice
+  passes `:attach nil`: the chat is already an Emacs buffer, so start
+  and resume (`herdr-agent-start`, `herdr-agent-resume`, the dashboard)
+  show no terminal and load no terminal backend.
 - For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
   `PATH` (the core's own environment, as the core was started).
   `task install:goatbetween` installs it with `uv tool install

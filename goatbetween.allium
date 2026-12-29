@@ -151,7 +151,8 @@ rule StartTab {
     -- '<task>'` waits for the chat, and arrives naming its sender: see
     -- TaskWaitsForTheChat. herdr.el starts the tab from the chat's own
     -- Emacs, which the tab needs to find its chat: it must not hold that
-    -- Emacs until the first report.
+    -- Emacs until the first report. Nor does it show the tab in an Emacs
+    -- terminal: the chat is already an Emacs buffer.
     ensures: Tab.created(
         terminal: terminal,
         parent: parent,

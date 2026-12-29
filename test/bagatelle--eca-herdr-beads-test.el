@@ -122,9 +122,11 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
   (should (equal (cdr (assoc "eca" herdr-agent-app-kinds)) "eca-herdr-goatbetween")))
 
 (ert-deftest gm/bagatelle-herdr-goatbetween-harness/started-without-waiting ()
-  "herdr.el starts a goatbetween with :wait nil, and other harnesses as asked.
-The goatbetween reports nothing until this Emacs gave it its chat, so
-herdr.el must not hold Emacs until the first report."
+  "herdr.el starts a goatbetween with :wait nil and :attach nil.
+Other harnesses start as asked.  The goatbetween reports nothing until
+this Emacs gave it its chat, so herdr.el must not hold Emacs until the
+first report; and the chat is already an Emacs buffer, so no terminal
+shows the tab."
   (let (calls)
     ;; Innermost (depth 100), so this package's advice runs around it.
     (advice-add 'herdr-agent-start-session :override
@@ -133,11 +135,11 @@ herdr.el must not hold Emacs until the first report."
     (unwind-protect
         (progn
           (herdr-agent-start-session "eca-herdr-goatbetween" nil :args '("--new"))
-          (herdr-agent-start-session "claude" nil :args '("x") :wait t))
+          (herdr-agent-start-session "claude" nil :args '("x") :wait t :attach t))
       (advice-remove 'herdr-agent-start-session 'gm/bagatelle-herdr-test-record))
     (should (equal (reverse calls)
-                   '(("eca-herdr-goatbetween" (:args ("--new") :wait nil))
-                     ("claude" (:args ("x") :wait t)))))))
+                   '(("eca-herdr-goatbetween" (:args ("--new") :wait nil :attach nil))
+                     ("claude" (:args ("x") :wait t :attach t)))))))
 
 (ert-deftest gm/bagatelle-herdr-send/prompts-the-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
