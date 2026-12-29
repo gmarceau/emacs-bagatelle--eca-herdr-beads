@@ -624,6 +624,10 @@ surface TabForAgents {
 }
 
 surface TabForPeople {
+    -- Someone attached to the tab, as `hc attach`. herdr.el does not
+    -- attach it: visiting the tab there shows the chat's own Emacs
+    -- buffer, found by the id in the tab's eca.chat label, and refuses
+    -- when that label or that buffer is missing.
     facing person: Terminal
     context tab: Tab
 

@@ -756,10 +756,17 @@ ECA chats through their goatbetween tabs, like any other agent:
   by running its name. The tab still shows as agent `eca` in `hc ls`.
 - herdr.el's lists, pickers and dashboard show ECA chats; `C-c e h`
   and herdr.el's own send commands send to them (the harness has no
-  stash key: a draft typed in the tab's editor goes out with the text),
-  and herdr.el can attach
-  their tab. Its harness column shows `eca-herdr-goatbetween`, since
-  herdr.el shows the kind there, not the label.
+  stash key: a draft typed in the tab's editor goes out with the text).
+  Its harness column shows `eca-herdr-goatbetween`, since herdr.el
+  shows the kind there, not the label.
+- Visiting an ECA chat from herdr.el (`RET`, `o` or a click on its
+  dashboard row, and `herdr-toggle-agent`, `herdr-switch-agent`,
+  `herdr-attach-agent`) shows the chat's own Emacs buffer, not its tab
+  in a terminal. The chat is the one whose id the tab's `eca.chat` label
+  names (`gm/bagatelle-herdr--show-chat`, on herdr.el's
+  `herdr-attach-functions`). A tab with no `eca.chat` label yet, or
+  whose chat has no open buffer, is a `user-error`; there is no fallback
+  to a terminal. Other harnesses still attach their terminal.
 - Starting the harness from herdr.el ("Start harness: eca-herdr-goatbetween")
   runs `eca-herdr-goatbetween --new` in the project: a new chat, in the
   ECA session whose workspace holds it; with no such session it fails.

@@ -39,8 +39,8 @@
 ;; registers the goatbetween as a herdr.el harness, named after its
 ;; program `eca-herdr-goatbetween' (herdr.el runs a harness's name as
 ;; its program), and maps the app "eca" to it in
-;; `herdr-agent-app-kinds'.  herdr.el then lists, picks, sends to and
-;; attaches ECA chats like any agent; starting the harness runs
+;; `herdr-agent-app-kinds'.  herdr.el then lists, picks and sends to
+;; ECA chats like any agent; starting the harness runs
 ;; `eca-herdr-goatbetween --new' (a new chat), and resuming it runs
 ;; `eca-herdr-goatbetween CHAT', offering the live ECA chats of the
 ;; directory (`gm/bagatelle-eca-herdr-chats-in').  The program must be
@@ -49,6 +49,10 @@
 ;; `herdr-agent-start-session'): the goatbetween reports nothing until
 ;; this Emacs gave it its chat.  The same advice starts it unattached:
 ;; the chat is already an Emacs buffer, so no terminal shows the tab.
+;; Visiting an ECA chat (the dashboard's RET, o and mouse,
+;; `herdr-toggle-agent', `herdr-switch-agent') shows that buffer too,
+;; found by the id in the tab's eca.chat label: this file puts
+;; `gm/bagatelle-herdr--show-chat' on `herdr-attach-functions'.
 ;;
 ;; herdr.el's pickers all read through `herdr-read-entry', which must
 ;; match and gives no default.  ido-completing-read+ then offers an
@@ -105,6 +109,33 @@ ECA chat is already an Emacs buffer, so no terminal shows the tab."
 
 (advice-add 'herdr-agent-start-session :around
             #'gm/bagatelle-herdr--start-goatbetween-without-waiting)
+
+(defun gm/bagatelle-herdr--show-chat (entry)
+  "Show the ECA chat of goatbetween ENTRY and return its buffer.
+Return nil for an entry of any other harness.  On `herdr-attach-functions',
+ahead of `herdr-agent-attach-entry', so that herdr.el's dashboard (RET,
+o, a click), `herdr-toggle-agent' and `herdr-switch-agent' show an ECA
+chat's own buffer rather than attach its tab in a terminal.  The chat
+is the one whose id the tab's eca.chat label names.  A display action
+herdr.el binds, `herdr-display-buffer-action', places the buffer;
+without one it goes through `pop-to-buffer'.  Signal `user-error' when
+the tab has no eca.chat label yet, or no chat of that id is open."
+  (when (equal (alist-get 'agent entry) gm/bagatelle-herdr-goatbetween-harness)
+    (let* ((chat-id (alist-get 'eca.chat (alist-get 'tokens entry)))
+           (buffer (and chat-id (featurep 'eca-chat)
+                         (gm/bagatelle-eca-herdr--chat-by-id chat-id))))
+      (cond
+       ((not chat-id)
+        (user-error "ECA tab %s has no eca.chat label yet"
+                    (alist-get 'terminal_id entry)))
+       ((not buffer)
+        (user-error "ECA chat %s has no open buffer" chat-id)))
+      (if herdr-display-buffer-action
+          (display-buffer buffer herdr-display-buffer-action)
+        (pop-to-buffer buffer))
+      buffer)))
+
+(add-hook 'herdr-attach-functions #'gm/bagatelle-herdr--show-chat)
 
 ;;;; Listing, picking and sending
 

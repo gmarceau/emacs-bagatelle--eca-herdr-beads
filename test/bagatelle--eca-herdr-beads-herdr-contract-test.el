@@ -18,7 +18,8 @@
 ;;   t3 pi-one   pi, live             t4 shell    zsh, live
 ;;   t5 done     claude, exited       box/t1 far  claude on machine "box"
 ;;   t6 chat     a fake goatbetween: a program named goat that reports
-;;               its status as app "eca", as an ECA chat's tab does
+;;               its status as app "eca" and is labelled eca.chat=c1,
+;;               as an ECA chat's tab does
 ;; terminal-list.json is the default answer (live terminals only),
 ;; terminal-list-all.json the answer to `:all t'.
 ;;
@@ -463,6 +464,94 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
   (gm/bagatelle-herdr-contract-starting
     (should-error (herdr-agent-start "claude" nil :project-root "/w" :wait nil))
     (should (equal attached '("t9")))))
+
+;;;; Visiting an ECA chat from the dashboard, on the real herdr.el
+
+(defmacro gm/bagatelle-herdr-contract-dashboard (&rest body)
+  "Run BODY in a real herdr.el dashboard drawn from the fixture `terminal-list'.
+Its rows come from the fixture's terminals, t6 the goatbetween tab
+labelled eca.chat=c1.  ECA counts as loaded, and its open chats are a buffer of id c1, bound
+to `chat'.  `herdr-attach-terminal' attaches nothing and signals an
+error; within BODY, `attached' lists the terminals herdr.el tried to
+attach."
+  (declare (indent 0) (debug t))
+  `(progn
+     (require 'herdr-status)
+     (let ((attached nil)
+           (chat (generate-new-buffer " *eca chat c1*"))
+           (dashboard (generate-new-buffer " *herdr-status contract*")))
+       (unwind-protect
+           (gm/bagatelle-herdr-contract-with-core "terminal-list"
+             (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                       ((symbol-function 'herdr-available-p) (lambda () t))
+                       ((symbol-function 'herdr-agent-status) #'ignore)
+                       ((symbol-function 'herdr-api-terminal-read)
+                        (lambda (&rest _) '((text . ""))))
+                       ((symbol-function 'gm/bagatelle-eca-herdr--chat-buffers)
+                        (lambda () (list chat)))
+                       ((symbol-function 'herdr-attach-terminal)
+                        (lambda (terminal &rest _)
+                          (push terminal attached)
+                          (error "No terminal should be attached"))))
+               (with-current-buffer chat (setq-local eca-chat--id "c1"))
+               (save-window-excursion
+                 (with-current-buffer dashboard
+                   (herdr-status-mode)
+                   (herdr-status-refresh)
+                   (switch-to-buffer dashboard)
+                   ,@body))))
+         (kill-buffer dashboard)
+         (kill-buffer chat)))))
+
+(defun gm/bagatelle-herdr-contract-goto-row (name)
+  "Put point on the dashboard row of the agent NAME and return point."
+  (goto-char (point-min))
+  (should (re-search-forward (concat " " (regexp-quote name) "\\_>") nil t))
+  (point))
+
+(defun gm/bagatelle-herdr-contract-click (position)
+  "Return a middle-button click event at POSITION in the selected window."
+  (list 'mouse-2 (posn-at-point position)))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-shows-the-chat-buffer ()
+  "RET, o and a click on an ECA chat's row show the chat's buffer.
+The chat is found by the id of the tab's eca.chat label, and no
+terminal is attached."
+  (dolist (visit (list (lambda (_point) (herdr-status-visit))
+                       (lambda (_point) (herdr-status-visit-other-window))
+                       (lambda (point)
+                         (herdr-status-mouse-visit
+                          (gm/bagatelle-herdr-contract-click point)))))
+    (gm/bagatelle-herdr-contract-dashboard
+      (delete-other-windows)
+      (funcall visit (gm/bagatelle-herdr-contract-goto-row "chat"))
+      (should (get-buffer-window chat))
+      (should (eq (window-buffer (selected-window)) chat))
+      (should-not attached))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-other-window-keeps-the-dashboard ()
+  "Visiting in another window keeps the dashboard on screen."
+  (gm/bagatelle-herdr-contract-dashboard
+    (delete-other-windows)
+    (gm/bagatelle-herdr-contract-goto-row "chat")
+    (herdr-status-visit-other-window)
+    (should (get-buffer-window dashboard))
+    (should (eq (window-buffer (selected-window)) chat))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-chat-without-buffer-is-user-error ()
+  "A chat with no open buffer is a user-error, and no terminal is attached."
+  (gm/bagatelle-herdr-contract-dashboard
+    (with-current-buffer chat (setq-local eca-chat--id "c2"))
+    (gm/bagatelle-herdr-contract-goto-row "chat")
+    (should-error (herdr-status-visit) :type 'user-error)
+    (should-not attached)))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-claude-still-attaches ()
+  "RET on a Claude row still attaches its terminal."
+  (gm/bagatelle-herdr-contract-dashboard
+    (gm/bagatelle-herdr-contract-goto-row "author")
+    (should-error (herdr-status-visit))
+    (should (equal attached '("t1")))))
 
 (provide 'bagatelle--eca-herdr-beads-herdr-contract-test)
 ;;; bagatelle--eca-herdr-beads-herdr-contract-test.el ends here

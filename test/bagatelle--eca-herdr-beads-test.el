@@ -141,6 +141,82 @@ shows the tab."
                    '(("eca-herdr-goatbetween" (:args ("--new") :wait nil :attach nil))
                      ("claude" (:args ("x") :wait t :attach t)))))))
 
+(defun gm/bagatelle-herdr-test-chat-entry (&optional chat-id)
+  "Return the entry of a goatbetween tab labelled eca.chat=CHAT-ID.
+With CHAT-ID nil, the tab has no eca.chat label."
+  `((terminal_id . "t6") (server_key . "/s.sock") (agent . "eca-herdr-goatbetween")
+    (name . "chat")
+    (tokens . ,(and chat-id `((eca.chat . ,chat-id))))))
+
+(ert-deftest gm/bagatelle-herdr-show-chat/hooked-before-herdr-agent ()
+  "herdr.el asks this package first how to show an entry.
+`herdr-agent-attach-entry' would otherwise claim a goatbetween tab
+and attach it as a terminal."
+  (let ((hook (default-value 'herdr-attach-functions)))
+    (should (memq #'gm/bagatelle-herdr--show-chat hook))
+    (should (< (seq-position hook #'gm/bagatelle-herdr--show-chat)
+               (seq-position hook #'herdr-agent-attach-entry)))))
+
+(ert-deftest gm/bagatelle-herdr-show-chat/shows-the-chat-by-id ()
+  "An ECA entry shows the chat buffer its eca.chat label names."
+  (let ((chat (generate-new-buffer " *chat c1*"))
+        asked)
+    (unwind-protect
+        (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                   (lambda (id) (push id asked) (and (equal id "c1") chat))))
+          (save-window-excursion
+            (should (eq (gm/bagatelle-herdr--show-chat
+                         (gm/bagatelle-herdr-test-chat-entry "c1"))
+                        chat))
+            (should (eq (window-buffer (selected-window)) chat)))
+          (should (equal asked '("c1"))))
+      (kill-buffer chat))))
+
+(ert-deftest gm/bagatelle-herdr-show-chat/keeps-herdr-display-action ()
+  "A display action herdr.el binds decides where the chat goes.
+`herdr-toggle-agent' binds one that shows nothing, then shows the
+buffer itself."
+  (let ((chat (generate-new-buffer " *chat c1*")))
+    (unwind-protect
+        (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                   (lambda (_id) chat)))
+          (save-window-excursion
+            (let ((herdr-display-buffer-action
+                   '(display-buffer-no-window (allow-no-window . t))))
+              (should (eq (gm/bagatelle-herdr--show-chat
+                           (gm/bagatelle-herdr-test-chat-entry "c1"))
+                          chat)))
+            (should-not (get-buffer-window chat t))))
+      (kill-buffer chat))))
+
+(ert-deftest gm/bagatelle-herdr-show-chat/no-label-or-buffer-is-user-error ()
+  "With no eca.chat label, or no open chat of that id, nothing is shown.
+Nor with ECA not loaded.  No terminal is attached instead: the error
+says why."
+  (cl-letf (((default-value 'features) (cons 'eca-chat features))
+                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id) #'ignore))
+    (should (string-match-p
+             "no eca\\.chat label"
+             (cadr (should-error (gm/bagatelle-herdr--show-chat
+                                  (gm/bagatelle-herdr-test-chat-entry))
+                                 :type 'user-error))))
+    (should (string-match-p
+             "c9.*no open buffer"
+             (cadr (should-error (gm/bagatelle-herdr--show-chat
+                                  (gm/bagatelle-herdr-test-chat-entry "c9"))
+                                 :type 'user-error)))))
+  (cl-letf (((default-value 'features) (remq 'eca-chat features)))
+    (should-error (gm/bagatelle-herdr--show-chat (gm/bagatelle-herdr-test-chat-entry "c1"))
+                  :type 'user-error)))
+
+(ert-deftest gm/bagatelle-herdr-show-chat/other-harnesses-are-left-alone ()
+  "Any other entry is left to herdr.el."
+  (should-not (gm/bagatelle-herdr--show-chat
+               '((terminal_id . "t1") (agent . "claude")
+                 (tokens . ((eca.chat . "c1")))))))
+
 (ert-deftest gm/bagatelle-herdr-send/prompts-the-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (let ((entry (nth 4 gm/bagatelle-herdr-test-sessions)))
