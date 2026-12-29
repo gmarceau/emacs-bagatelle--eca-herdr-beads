@@ -282,6 +282,18 @@ rule RefuseNewChatOutsideEverySession {
     ensures: tab.outcome = refused
 }
 
+rule GiveUpOnANewChatEmacsFailedToCreate {
+    when: NewChatFailed(tab)
+    requires: tab.status = starting
+    requires: tab.wanted = null
+
+    -- Emacs failed, could not be reached, or gave no answer within
+    -- config.emacs_timeout. It may still create the chat: asking again
+    -- could make a second one, so the tab does not try again.
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
 -- Black box functions:
 --   session_for(cwd): the session with a folder that is cwd or a parent of
 --     it, or null. Paths are compared a whole folder name at a time, so
@@ -326,6 +338,9 @@ rule ReportTurnEndBeforeQueuedTurn {
 rule ReportTrouble {
     when: ChatUnreachable(tab)
     requires: tab.status != ended
+    -- A new chat Emacs fails to create ends the tab instead: see
+    -- GiveUpOnANewChatEmacsFailedToCreate.
+    requires: tab.status = attached or tab.wanted != null
 
     -- The tab says why and keeps trying; the next answer ends the error.
     -- No answer within config.emacs_timeout counts as unreachable. Finding
@@ -610,6 +625,7 @@ surface ChatInEca {
         ChatStartsTerminal(chat, child) when chat.presence = open
         TabLookupFailed(chat, recipient, text) when chat.presence = open
         SavedChatUnavailable(tab)
+        NewChatFailed(tab)
         ChatUnreachable(tab)
         ChatReached(message)
         MessageFailed(message)

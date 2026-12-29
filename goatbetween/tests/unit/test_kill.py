@@ -28,6 +28,7 @@ def test_close_before_the_chat_is_found_returns_at_once(
 def test_a_create_emacs_does_not_answer_fails_and_is_not_tried_again(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
     # Emacs may create the chat all the same: a second try could make another.
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"}, sleep=1)
     goat = new_chat(fake_emacsclient, timeout=0.3)
@@ -37,6 +38,7 @@ def test_a_create_emacs_does_not_answer_fails_and_is_not_tried_again(
 
 
 def test_a_create_emacs_cannot_be_reached_for_fails(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
     fake_emacsclient.answer("goatbetween-create", "", exit=1, stderr="can't find socket")
     with pytest.raises(ChatError, match="can't find socket"):
         new_chat(fake_emacsclient).step()
