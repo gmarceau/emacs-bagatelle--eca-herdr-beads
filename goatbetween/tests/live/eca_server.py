@@ -3,9 +3,10 @@
 It runs with only the module under test added, its own config and its
 own XDG directories, and its one model is a fake provider on a closed
 local port: a prompt that reached a model would fail at once, never
-call a real one.  Module commands (`/name`) answer without a model.
-ECA reads its home from the system, not from $HOME, so the XDG
-directories are what keep it off your own config and logins.
+call a real one.  Module commands (`/name`) answer without a model,
+and so do hooks (`hooks`, in ECA's config format): a chatStart hook is
+how a test runs a shell command of the chat's own.  ECA reads its home
+from the system, not from $HOME, so the XDG directories are what keep it off your own config and logins.
 """
 
 import json
@@ -27,12 +28,14 @@ CONFIG = {
 
 
 class EcaServer:
-    """`eca server` on workspace `root`, with the module `module` and the environment `env`."""
+    """`eca server` on workspace `root`, with the module `module`, the environment
+    `env` and the hooks `hooks`."""
 
-    def __init__(self, root: Path, module: Path, env: dict[str, str]) -> None:
+    def __init__(self, root: Path, module: Path, env: dict[str, str],
+                 hooks: dict[str, Any] | None = None) -> None:
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
-        (root / "config.json").write_text(json.dumps(CONFIG))
+        (root / "config.json").write_text(json.dumps({**CONFIG, "hooks": hooks or {}}))
         full = {"PATH": os.environ.get("PATH", ""), **env}
         for name in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                      "XDG_STATE_HOME"):

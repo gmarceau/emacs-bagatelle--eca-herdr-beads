@@ -507,7 +507,15 @@ file between them:
    `HC_TERMINAL_ID` is not taken as the sender. A command of a chat
    with no tab, or of no chat, gets both empty, which hc reads as
    unset; otherwise it would send as the terminal Emacs was started
-   from. `/hc-tab` in a chat shows what its commands get.
+   from. When the lookup fails (hc missing, failing, timing out or
+   printing no JSON, or a tab with no `eca.socket`), the module cannot
+   tell whether the chat has a tab, so the chat's `hc` commands fail
+   and print why (`gm/eca-herdr: hc refused: …`, exit 1). The module
+   does this by running the command after an exported bash function
+   `hc`, so the chat's other commands run as usual even when the core
+   is down. An `hc` called by its full path is not caught, and sends
+   as nobody. `/hc-tab` in a chat shows what its commands get, or why
+   its `hc` fails.
 
 Install the module with `task install:eca-module`, which links it into
 `~/.config/eca/modules/` (or `$XDG_CONFIG_HOME/eca/modules/`); ECA
@@ -590,7 +598,9 @@ Its tests come in three layers, in `goatbetween/tests/`:
   from `$HOME`, so these keep it off your config and logins). Its one
   model is a fake provider on a closed local port, so a prompt that
   reached a model would fail at once rather than call a real one;
-  `/hc-tab` answers without a model.
+  `/hc-tab` answers without a model. A `chatStart` hook in that config
+  runs a shell command of the chat's own, and a fake `hc` on its
+  `PATH` makes the tab lookup fail.
 
 #### ECA chats in herdr.el
 

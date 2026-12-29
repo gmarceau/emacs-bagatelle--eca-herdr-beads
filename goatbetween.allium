@@ -437,7 +437,6 @@ rule RefuseToSendWhenTheTabIsUnknown {
     when: TabLookupFailed(chat, recipient, text)
 
     -- Only the chat's use of the core fails; its other commands still run.
-    -- GAP (decided): the message goes out with no sender.
     ensures: CommandFailed(chat: chat, about: tab_lookup)
 }
 
