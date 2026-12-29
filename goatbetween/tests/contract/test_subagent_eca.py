@@ -8,8 +8,7 @@ reaches the chat in hc's <hc from> envelope, naming the caller.
 import json
 from pathlib import Path
 
-from tests.support import (GOATBETWEEN, FakeEmacsclient, HcCore, lead_tab, wait_for,
-                           wait_until)
+from tests.support import GOATBETWEEN, FakeEmacsclient, HcCore, lead_tab, wait_until
 
 
 def add_subagent_eca(hc_core: HcCore, fake: FakeEmacsclient) -> None:
@@ -33,7 +32,8 @@ def test_the_template_starts_a_tab_on_a_new_chat_and_the_task_comes_as_a_send(
     worker = json.loads(as_lead.hc("run", "--bg", "--json", "--name", "w1", "--cwd",
                                    str(tmp_path), "subagent-eca"))
     assert (worker["parent"], worker["template"]) == (lead, "subagent-eca")
-    wait_for(lambda: hc_core.find("w1", "idle"), timeout=10)
+    # Idle comes before the chat is there; the label comes once it is.
+    wait_until(lambda: "eca.chat" in hc_core.get("w1")["labels"], timeout=10)
     assert fake_emacsclient.called("create") == 1
     assert fake_emacsclient.called("attach") == 0
     assert hc_core.get("w1")["labels"]["eca.chat"] == "c1"

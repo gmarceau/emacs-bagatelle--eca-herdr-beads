@@ -33,7 +33,8 @@ def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(
 
     worker = str(json.loads(as_lead.hc("run", "--bg", "--json", "--name", "w1",
                                        "--cwd", str(tmp_path), "subagent-eca"))["address"])
-    wait_for(lambda: hc_core.find("w1", "idle"), timeout=15)
+    # Idle comes before the chat is there; the label comes once it is.
+    wait_until(lambda: "eca.chat" in hc_core.get(worker)["labels"], timeout=15)
     chat_id = hc_core.get(worker)["labels"]["eca.chat"]
     assert json.loads(emacs_daemon.eval("(fake-eca-titles)")) == "Empty chat"
 

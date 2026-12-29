@@ -526,10 +526,13 @@ runs it, through a thin entry point in `~/skills/skills/eca-herdr/`
 (`goatbetween`, which runs this repo's main checkout with `uv run
 --project`). The template has no body, because hc types a template's
 first message as a plain paste, without the `<hc from>` envelope that
-tells the chat who asked. So a subagent starts in two steps, from the
+tells the chat who asked. hc adds that envelope only once the tab has
+reported its status, so the caller waits for the tab's `eca.chat` label
+before it sends (`hcs launch --agent eca` does all this). From the
 caller's own tab:
 
     hc run --bg --name w1 --cwd <repo> subagent-eca
+    # wait until `hc get w1` shows "reported": true and the eca.chat label
     hc send w1 '<protocol>
 
     <bead id>: <title>'
