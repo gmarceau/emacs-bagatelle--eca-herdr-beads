@@ -40,5 +40,8 @@ def test_a_create_emacs_does_not_answer_fails_and_is_not_tried_again(
 def test_a_create_emacs_cannot_be_reached_for_fails(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
     fake_emacsclient.answer("goatbetween-create", "", exit=1, stderr="can't find socket")
-    with pytest.raises(ChatError, match="can't find socket"):
+    with pytest.raises(ChatError, match="could not create a new chat: emacsclient exited 1") as err:
         new_chat(fake_emacsclient).step()
+    # Emacs never got the request: it did not create the chat.
+    assert "may have created" not in str(err.value)
+    assert fake_emacsclient.called("create") == 1

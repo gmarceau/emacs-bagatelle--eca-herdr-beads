@@ -443,8 +443,10 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   take (`gm/bagatelle-eca-herdr-open-timeout` each) and waits that much
   more. Only a refused attach (such as two chats with the title
   asked for, or an id no chat has) makes it exit, with status 1. So
-  does a new chat (`--new`) that Emacs does not create in time: Emacs
-  may create it all the same, and asking again could make a second one.
+  does a new chat (`--new`) that Emacs does not create, at once when
+  Emacs cannot be reached, and when it gives no answer in time: Emacs
+  may then create it all the same, and asking again could make a
+  second one.
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 

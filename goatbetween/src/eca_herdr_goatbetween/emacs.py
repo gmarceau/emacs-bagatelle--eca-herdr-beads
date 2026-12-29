@@ -15,6 +15,10 @@ class EmacsError(Exception):
     """emacsclient failed, or Emacs did not answer in time."""
 
 
+class EmacsTimeout(EmacsError):
+    """Emacs did not answer in time: it may still evaluate the expression."""
+
+
 @dataclass(frozen=True)
 class Emacs:
     """An Emacs server, reached by running `client` (an emacsclient) on `socket`.
@@ -31,14 +35,14 @@ class Emacs:
         """Evaluate `expr` in Emacs and return what emacsclient prints, stripped.
 
         Emacs has `timeout` seconds to answer (by default `self.timeout`);
-        past that, emacsclient is killed and `EmacsError` raised.  Emacs
+        past that, emacsclient is killed and `EmacsTimeout` raised.  Emacs
         may still evaluate `expr` later.
         """
         limit = self.timeout if timeout is None else timeout
         try:
             code, out, err = local[self.client][self.args(expr)].run(retcode=None, timeout=limit)
         except ProcessTimedOut as timed_out:
-            raise EmacsError(f"Emacs gave no answer within {limit:g} s") from timed_out
+            raise EmacsTimeout(f"Emacs gave no answer within {limit:g} s") from timed_out
         if code != 0:
             raise EmacsError(f"emacsclient exited {code}: {err.strip()}")
         return str(out).strip()

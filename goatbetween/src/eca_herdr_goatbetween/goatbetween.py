@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
-from eca_herdr_goatbetween.emacs import EmacsError
+from eca_herdr_goatbetween.emacs import EmacsError, EmacsTimeout
 from eca_herdr_goatbetween.hc import HcError
 from eca_herdr_goatbetween.osc import Kind, State, report
 
@@ -187,9 +187,9 @@ class Goatbetween:
         this tab leaves the chat open for the first.  When hc cannot
         tell, refuse too.  A chat open in Emacs with no tab gets this one.
 
-        A new chat that Emacs did not create in time raises `ChatError`:
-        Emacs may create it all the same, and asking again could make a
-        second one.
+        A new chat that Emacs did not create raises `ChatError`: when
+        Emacs did not answer in time it may create it all the same, and
+        asking again could make a second one.
         """
         if self.chat_id is None:
             self.chat_id = self.create() if self.chat is None else self.chats.attach(self.chat, self.cwd)
@@ -202,12 +202,18 @@ class Goatbetween:
         return self.chats.state(self.chat_id)
 
     def create(self) -> str:
-        """Create the new chat; return its id.  Raise `ChatError` when Emacs fails."""
+        """Create the new chat; return its id.  Raise `ChatError` when Emacs fails.
+
+        Emacs that gives no answer in time may create the chat all the
+        same: the error says so.
+        """
         try:
             return self.chats.create(self.cwd)
-        except EmacsError as err:
+        except EmacsTimeout as err:
             raise ChatError(f"could not create a new chat, and will not try again"
                             f" (Emacs may have created it): {err}") from err
+        except EmacsError as err:
+            raise ChatError(f"could not create a new chat: {err}") from err
 
     def refuse_if_taken(self, chat_id: str, others: Callable[[str], list[str]]) -> None:
         """Raise `ChatError`, forgetting the chat, when `others` names a tab of `chat_id`."""
