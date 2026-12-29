@@ -41,11 +41,11 @@ def test_attach_sends_chat_and_cwd(fake_emacsclient: FakeEmacsclient) -> None:
 def test_attach_has_the_time_ecas_servers_may_take(fake_emacsclient: FakeEmacsclient) -> None:
     # Reopening a saved chat asks each ECA server: Emacs answers late, not hung.
     fake_emacsclient.answer_json("goatbetween-open-limit", {"seconds": 3})
-    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=1)
-    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c2"}, sleep=1)
-    slow = Chats(Emacs(client=fake_emacsclient.path, timeout=0.5))
+    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=0.4)
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c2"}, sleep=0.4)
+    slow = Chats(Emacs(client=fake_emacsclient.path, timeout=0.2))
     assert slow.attach("Fix", "/w") == "c1"
-    with pytest.raises(EmacsError, match="no answer within 0.5 s"):
+    with pytest.raises(EmacsError, match="no answer within 0.2 s"):
         slow.create("/w")
 
 
