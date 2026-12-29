@@ -30,15 +30,19 @@ class GoatbetweenApp(cli.Application):
     it exits 1 and makes no chat.  The subagent-eca template runs
     this: the herdr tab reports no status until it has its chat, and
     herdr-core holds the template's first message (the task) until then.
-    Exits when the chat buffer is killed.  Text pasted (as `hc send`
-    does) or typed into the herdr tab goes to the chat as its next prompt
-    when Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
-    turn; with no turn running, Ctrl-C says how to leave.  Ctrl-D on an
+
+    Text pasted (as `hc send` does) or typed into the herdr tab goes to
+    the chat as its next prompt when Enter is pressed.  Esc (`hc
+    interrupt`) or Ctrl-C stops the chat's turn; with no turn running,
+    Ctrl-C says how to leave.  With no terminal on stdin it reads
+    nothing.
+
+    Exits when the chat buffer is killed.  Ctrl-D on an
     empty line leaves: it exits 0 and the chat stays open in Emacs, its
     turn going on.  A hangup (`hc kill`) or SIGTERM stops the chat,
     kills its buffer and exits 0.  When it ends in a shell that lives
     on, it takes its labels off that shell first, so the chat can get
-    another herdr tab at once.  With no terminal on stdin it reads nothing.
+    another herdr tab at once.
 
     A chat that has a live herdr tab already gets no second one: this
     exits 1, naming that tab, and leaves the chat open.
@@ -51,6 +55,7 @@ class GoatbetweenApp(cli.Application):
     """
 
     PROGNAME = "eca-herdr-goatbetween"
+    USAGE = "    {progname} [SWITCHES] CHAT\n    {progname} [SWITCHES] --new\n"
 
     socket = cli.SwitchAttr("--socket", str, help="the Emacs server socket")
     emacsclient = cli.SwitchAttr("--emacsclient", str, default="emacsclient",
