@@ -1,10 +1,9 @@
 """Layer 2: hc send into a goatbetween tab on a real core, on the fake emacsclient.
 
-Pins what the goatbetween assumes of hc: a send arrives as one
-bracketed paste then Enter, with the core's <hc from> envelope, which
-the goatbetween passes on unchanged; `hc send --wait` returns at the end
-of the turn the send started; and a send to a busy tab belongs to the
-turn already running.
+Pins what the goatbetween assumes of hc: a send to a busy tab belongs
+to the turn already running.  The send-and-wait journey is in
+tests/live/test_goatbetween_send.py; the <hc from> envelope is pinned
+in test_subagent_eca.py.
 """
 
 import json
@@ -71,28 +70,6 @@ def sender(hc_core: HcCore) -> HcCore:
 def turns_ended(hc_core: HcCore, address: str) -> int:
     """Return hc's turn of `address`: how many of its turns ended."""
     return int(hc_core.get(address)["turn"])
-
-
-def test_a_send_goes_to_the_chat_in_its_envelope_and_wait_follows_the_turn(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
-) -> None:
-    address = open_tab(hc_core, fake_emacsclient, "idle")
-    lead = sender(hc_core)
-
-    send = Background(lambda: lead.send("--wait", address, 'Run the tests,\nthen "report"'))
-    wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
-    # The chat works on it for a few polls, then ends its turn.
-    time.sleep(0.5)
-    assert send.running()
-    set_chat(fake_emacsclient, "idle", turns=1)
-    result = send.result()
-
-    lead_address = lead.env["HC_TERMINAL_ID"]
-    assert fake_emacsclient.submitted() == [
-        f'<hc from="{lead_address} lead">Run the tests,\nthen "report"</hc>']
-    assert result["started"] is True
-    assert (result["wait"]["reason"], result["wait"]["status"]) == ("status", "idle")
-    assert send.took >= 0.5
 
 
 def test_the_screen_is_the_status_line_and_the_draft(

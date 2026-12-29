@@ -58,8 +58,9 @@ def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
     assert send.running()
 
     finish_turn(emacs_daemon, chat_id)
-    wait = send.result()["wait"]
-    assert (wait["reason"], wait["status"]) == ("status", "idle")
+    result = send.result()
+    assert result["started"] is True
+    assert (result["wait"]["reason"], result["wait"]["status"]) == ("status", "idle")
 
 
 def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
