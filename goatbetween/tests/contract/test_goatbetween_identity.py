@@ -11,12 +11,10 @@ HC_TERMINAL_ID, and empty variables read as unset.
 """
 
 import json
-import sys
 from pathlib import Path
 
-from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_send import open_tab
-from tests.support import LOGGER, FakeEmacsclient, HcCore, wait_for, wait_until
+from tests.support import FakeEmacsclient, HcCore, lead_tab, wait_for, wait_until
 
 
 def as_the_chat(hc_core: HcCore, chat_id: str) -> HcCore:
@@ -32,8 +30,7 @@ def test_the_tab_is_labelled_with_its_chat_and_the_cores_socket(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
     address = open_tab(hc_core, fake_emacsclient, "idle")
-    labels = wait_for(lambda: hc_core.get(address).get("labels") or None, timeout=10)
-    assert labels == {"eca.chat": "c1", "eca.socket": hc_core.socket}
+    assert hc_core.get(address)["labels"] == {"eca.chat": "c1", "eca.socket": hc_core.socket}
     assert as_the_chat(hc_core, "c1").env["HC_TERMINAL_ID"] == address
 
 
@@ -41,7 +38,6 @@ def test_what_the_chat_runs_is_the_tabs_child_and_its_exit_note_reaches_the_chat
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
     address = open_tab(hc_core, fake_emacsclient, "idle")
-    wait_until(lambda: bool(hc_core.get(address).get("labels")), timeout=10)
     chat = as_the_chat(hc_core, "c1")
 
     child = json.loads(chat.hc("run", "--bg", "--json", "--name", "kid", "sh", "-c",
@@ -57,14 +53,11 @@ def test_a_send_from_the_chat_is_tagged_with_the_tab(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
     address = open_tab(hc_core, fake_emacsclient, "idle")
-    wait_until(lambda: bool(hc_core.get(address).get("labels")), timeout=10)
     chat = as_the_chat(hc_core, "c1")
     log = tmp_path / "typed"
-    receiver = str(json.loads(hc_core.hc(
-        "run", "--bg", "--json", "--name", "receiver", sys.executable, "-c", LOGGER,
-        report("idle", app="claude"), str(log)))["address"])
-    # hc tags a send only to a tab that has reported its status.
-    wait_until(lambda: bool(hc_core.get(receiver).get("status")), timeout=10)
+    # A receiver that reports working: a send to an idle tab waits 5 s
+    # for its turn to start.
+    receiver, _ = lead_tab(hc_core, log)
 
     chat.send(receiver, "hello")
     # (hc does not tag a send a tab makes to itself.)

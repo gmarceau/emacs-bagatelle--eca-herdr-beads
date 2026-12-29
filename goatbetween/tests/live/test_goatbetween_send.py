@@ -10,10 +10,14 @@ from tests.support import Background, HcCore, wait_for, wait_until
 
 
 def open_chat(hc_core: HcCore, emacs: Emacs, title: str) -> tuple[str, str]:
-    """Add a fake chat `title` and its tab; return the chat id and the tab's address."""
+    """Add a fake chat `title` and its tab; return the chat id and the tab's address.
+
+    Return once the tab has the chat: it reports idle before, so wait for its label.
+    """
     emacs.eval('(fake-eca-add-session "/w")')
     chat_id = str(json.loads(emacs.eval(f'(fake-eca-add-chat "{title}")')))
     address = start(hc_core, emacs, title)
+    wait_until(lambda: hc_core.get(address)["labels"].get("eca.chat") == chat_id, timeout=15)
     wait_for(lambda: hc_core.find("goat", "idle"), timeout=15)
     return chat_id, address
 
@@ -50,7 +54,7 @@ def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
     wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
     assert prompts(emacs_daemon, chat_id) == [text]
     assert hc_core.find("goat", "working")
-    time.sleep(1)
+    time.sleep(0.5)  # a few polls: the wait does not end before the turn
     assert send.running()
 
     finish_turn(emacs_daemon, chat_id)
@@ -80,47 +84,3 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
     finish_turn(emacs_daemon, chat_id)
     wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)
     assert turns_ended(hc_core, address) == ended + 2
-
-
-def lose_a_message(hc_core: HcCore, emacs: Emacs) -> tuple[str, str]:
-    """Send "first" to a chat while Emacs cannot pass it on; return chat id and tab."""
-    chat_id, address = open_chat(hc_core, emacs, "Lossy")
-    emacs.eval("(advice-add 'eca-chat--send-prompt :override"
-               " (lambda (&rest _) (error \"cannot send\")) '((name . broken)))")
-    hc_core.send(address, "first")
-    time.sleep(2)  # several polls
-    emacs.eval("(advice-remove 'eca-chat--send-prompt 'broken)")
-    return chat_id, address
-
-
-def test_a_lost_message_keeps_the_tab_in_error(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.LoseMessageLoudly
-    # obligation: transition-edge.Message.waiting.undelivered
-    _, address = lose_a_message(hc_core, emacs_daemon)
-    assert hc_core.get(address)["status"]["state"] == "error"
-
-
-def test_a_lost_message_is_not_joined_to_the_next(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-entity-creation.DeliverMessage.1
-    # obligation: transition-terminal.Message.status
-    chat_id, address = lose_a_message(hc_core, emacs_daemon)
-    hc_core.send(address, "second")
-    wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
-    assert prompts(emacs_daemon, chat_id) == ["second"]
-
-
-def test_a_hung_emacs_is_an_error_within_seconds(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.ReportTrouble
-    # obligation: config-default.emacs_timeout
-    _, address = open_chat(hc_core, emacs_daemon, "Hung")
-    # The tab reports idle before it has its chat: wait for its label.
-    wait_until(lambda: "eca.chat" in hc_core.get(address)["labels"], timeout=15)
-    hang = Background(lambda: emacs_daemon.eval(
-        "(let ((start (float-time))) (while (< (- (float-time) start) 16)) t)", timeout=30))
-    states: set[str] = set()
-    while hang.running() and "error" not in states:
-        states.add(str(hc_core.get(address)["status"]["state"]))
-        time.sleep(0.5)
-    hang.result(timeout=20)
-    assert "error" in states
-    wait_until(lambda: hc_core.get(address)["status"]["state"] == "idle", timeout=15)

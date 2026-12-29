@@ -43,9 +43,13 @@ def set_chat(fake: FakeEmacsclient, status: str, turns: int = 0) -> None:
 
 
 def open_tab(hc_core: HcCore, fake: FakeEmacsclient, status: str) -> str:
-    """Start the goatbetween on a chat with `status`; return its address once it reports."""
+    """Start the goatbetween on a chat with `status`; return its address once it reports it.
+
+    The tab reports idle before it has its chat: wait for its label first.
+    """
     set_chat(fake, status)
     address = start(hc_core, fake)
+    wait_until(lambda: "eca.chat" in hc_core.get(address)["labels"], timeout=10)
     wait_for(lambda: hc_core.find("goat", "idle" if status == "idle" else "working"),
              timeout=10)
     return address
@@ -77,8 +81,8 @@ def test_a_send_goes_to_the_chat_in_its_envelope_and_wait_follows_the_turn(
 
     send = Background(lambda: lead.send("--wait", address, 'Run the tests,\nthen "report"'))
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
-    # The chat works on it for a while, then ends its turn.
-    time.sleep(1.5)
+    # The chat works on it for a few polls, then ends its turn.
+    time.sleep(0.5)
     assert send.running()
     set_chat(fake_emacsclient, "idle", turns=1)
     result = send.result()
@@ -88,7 +92,7 @@ def test_a_send_goes_to_the_chat_in_its_envelope_and_wait_follows_the_turn(
         f'<hc from="{lead_address} lead">Run the tests,\nthen "report"</hc>']
     assert result["started"] is True
     assert (result["wait"]["reason"], result["wait"]["status"]) == ("status", "idle")
-    assert send.took >= 1.5
+    assert send.took >= 0.5
 
 
 def test_the_screen_is_the_status_line_and_the_draft(
@@ -96,12 +100,12 @@ def test_the_screen_is_the_status_line_and_the_draft(
 ) -> None:
     address = open_tab(hc_core, fake_emacsclient, "idle")
     hc_core.hc("keys", address, "h", "i")
-    wait_until(lambda: "> hi" in hc_core.hc("read", address), timeout=10)
-    assert hc_core.hc("read", address).splitlines()[:2] == [
+    screen = [
         'ECA chat "Fix the tests" · idle · no transcript here: '
         "instead of hc read, ask it to hc send you its result",
         "> hi",
     ]
+    wait_until(lambda: hc_core.hc("read", address).splitlines()[:2] == screen, timeout=10)
 
 
 def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
@@ -128,7 +132,7 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     # prompt's turn.  (The same caller's wait would follow its send's turn.)
     other = sender(hc_core)
     later = Background(lambda: json.loads(other.hc("wait", "--json", address)))
-    time.sleep(1)
+    time.sleep(0.5)
     assert later.running()
     set_chat(fake_emacsclient, "idle", turns=2)
     assert (later.result()["status"], later.result()["turn"]) == ("idle", ended + 2)

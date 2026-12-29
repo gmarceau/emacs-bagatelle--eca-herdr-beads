@@ -239,6 +239,8 @@ def test_a_lost_message_is_reported_until_one_gets_through(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # goatbetween.allium, LoseMessageLoudly and DeliverMessage.
+    # obligation: rule-success.LoseMessageLoudly
+    # obligation: transition-edge.Message.waiting.undelivered
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
@@ -255,6 +257,26 @@ def test_a_lost_message_is_reported_until_one_gets_through(
     assert goat.submit("again")
     assert reports[-1] == osc("Fix", "running")
     goat.step()
+    assert reports[-1] == osc("Fix", "idle")
+
+
+def test_a_lost_message_is_not_joined_to_the_next(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-entity-creation.DeliverMessage.1
+    # obligation: transition-terminal.Message.status
+    goat, reports = make(fake_emacsclient)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    # Emacs answers so when ECA cannot pass the prompt on.
+    fake_emacsclient.reset()
+    fake_emacsclient.answer_json("goatbetween-submit", {"error": "cannot send"})
+    assert not goat.submit("first")
+    assert reports[-1] == View.lost("Fix", "cannot send").osc()
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    assert goat.submit("second")
+    goat.step()
+    # One message, one prompt: the lost one is never sent again.
+    assert fake_emacsclient.submitted() == ["first", "second"]
     assert reports[-1] == osc("Fix", "idle")
 
 
@@ -315,6 +337,8 @@ def test_stop_with_emacs_down_shows_the_error(fake_emacsclient: FakeEmacsclient)
 
 def test_a_hung_emacs_is_an_error_until_it_answers(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.ReportTrouble
+    # obligation: config-default.emacs_timeout
+    assert Emacs().timeout == 10
     goat, reports = make(fake_emacsclient, timeout=0.3)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
