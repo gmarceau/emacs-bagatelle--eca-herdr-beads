@@ -402,11 +402,15 @@ an error.  Else CHAT is a title: see
 
 (defun gm/bagatelle-eca-herdr--close-if-orphaned (buffer pid)
   "Close chat BUFFER when the goatbetween PID is gone; return non-nil if closed.
-A chat that another goatbetween attached to since is left alone."
+A chat that another goatbetween attached to since is left alone.
+Say in *Messages* which chat was closed, and why."
   (when (and (buffer-live-p buffer)
              (eql (buffer-local-value 'gm/bagatelle-eca-herdr--pid buffer) pid)
              (not (gm/bagatelle-eca-herdr--pid-alive-p pid)))
-    (gm/bagatelle-eca-herdr--close-chat buffer)
+    (let ((title (gm/bagatelle-eca-herdr--chat-title buffer)))
+      (gm/bagatelle-eca-herdr--close-chat buffer)
+      (message "eca-herdr: closed chat \"%s\": its goatbetween (pid %d) is gone, killed before it got the chat"
+               title pid))
     t))
 
 (defun gm/bagatelle-eca-herdr--attached (open pid)

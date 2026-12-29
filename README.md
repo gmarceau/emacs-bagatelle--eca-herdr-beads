@@ -521,7 +521,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   chat (reopening a saved one can take seconds) is gone before Emacs
   answers: the goatbetween gives Emacs its pid, and Emacs closes a chat
   it opened for a goatbetween that no longer runs, as the attach ends
-  and again `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later. A
+  and again `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later,
+  and says so in `*Messages*`. A
   chat that was open before the tab came stays open. The chat is not
   deleted: as when you kill a chat buffer yourself, ECA keeps it on its
   server, where it can be resumed. (To delete it, use `eca-chat-delete` in Emacs.)

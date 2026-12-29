@@ -33,7 +33,8 @@
 (defmacro gm/bagatelle-eca-herdr-test-with-chats (specs &rest body)
   "Run BODY with fake chat buffers, one per (ID TITLE STATUS) in SPECS.
 ECA is stubbed: `eca-chat-title' and `eca-chat-status' read the
-buffer-local variables the fake buffers get.  The new chats that
+buffer-local variables the fake buffers get (an untitled chat is
+\"Empty chat\", as in ECA).  The new chats that
 `eca-chat--new-chat' would make are pushed to `created' (bound in BODY)."
   (declare (indent 1) (debug t))
   `(let* ((buffers (mapcar (lambda (spec)
@@ -52,7 +53,8 @@ buffer-local variables the fake buffers get.  The new chats that
                     (lambda () (seq-filter #'buffer-live-p (append buffers created))))
                    ((symbol-function 'gm/bagatelle-eca-herdr--session-for)
                     (lambda (_cwd) 'session))
-                   ((symbol-function 'eca-chat-title) (lambda () eca-chat--custom-title))
+                   ((symbol-function 'eca-chat-title)
+                    (lambda () (or (bound-and-true-p eca-chat--custom-title) "Empty chat")))
                    ((symbol-function 'eca-chat-status)
                     (lambda (buffer)
                       (buffer-local-value 'gm/bagatelle-eca-herdr-test--status buffer)))
@@ -143,7 +145,6 @@ list of its method, its params and its success callback."
     (should-not requests)
     (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))))
 
-;; (The fake `eca-chat-title' returns the custom title, nil when unset.)
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/always-a-new-untitled-chat ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (let ((refreshed nil))
@@ -172,6 +173,18 @@ list of its method, its params and its success callback."
                                 "/w" gm/bagatelle-eca-herdr-test--dead-pid)))
                    "The goatbetween (pid 99999999) is gone: closed the chat it opened"))
     (should-not (buffer-live-p (car created)))))
+
+(ert-deftest gm/bagatelle-eca-herdr--close-if-orphaned/says-which-chat-and-why ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (let ((said nil)
+          (pid (string-to-number gm/bagatelle-eca-herdr-test--dead-pid)))
+      (with-current-buffer (car buffers)
+        (setq gm/bagatelle-eca-herdr--pid pid))
+      (cl-letf (((symbol-function 'message)
+                 (lambda (format &rest args) (push (apply #'format format args) said))))
+        (should (gm/bagatelle-eca-herdr--close-if-orphaned (car buffers) pid)))
+      (should (equal (seq-filter (lambda (m) (string-prefix-p "eca-herdr: closed" m)) said)
+                     '("eca-herdr: closed chat \"Fix the tests\": its goatbetween (pid 99999999) is gone, killed before it got the chat"))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/keeps-a-chat-open-before ()
   ;; A chat open before the tab came stays open, its goatbetween gone or not.
