@@ -1,6 +1,6 @@
 ---
 name: eca-herdr
-description: Launch and steer AI subagents through Herdr (`hc`), one visible herdr tab per bead, with the `hcs` helper — Claude Code children (a template per model) and ECA chats (each through a goatbetween, its herdr tab), led from a herdr tab or from an ECA chat. Use for ANY subagent launch (planning, review waves, parallel implementation) instead of in-process or print-mode agents; the user watches each subagent. If `hc machine ls` shows a VM (herdr-smolvm), subagents must run in it, never on the host.
+description: Launch and steer subagents with `hcs`, one visible herdr tab per bead — Claude Code children or ECA chats, led from a herdr tab or an ECA chat. Use for ANY subagent launch, instead of in-process or print-mode agents. If `hc machine ls` shows a VM (herdr-smolvm), subagents must run in it, never on the host.
 ---
 
 # Subagents run in herdr tabs, one per bead, launched with `hcs`
