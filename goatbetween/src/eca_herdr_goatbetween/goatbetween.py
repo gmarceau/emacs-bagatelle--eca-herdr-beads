@@ -134,10 +134,11 @@ class Goatbetween:
     def show(self, view: View) -> None:
         """Report `view` unless the tab reported it last.
 
-        While a submit waits for Emacs, an idle view is not reported.
+        While a submit waits for Emacs, neither an idle view nor the loss
+        of an earlier message is reported.
         """
         with self.show_lock:
-            if self.submitting and view.state == "idle":
+            if self.submitting and (view.state == "idle" or view == self.lost):
                 return
             if view != self.shown:
                 self.emit(view.osc())
@@ -186,8 +187,7 @@ class Goatbetween:
         turn_ended = self.turns is not None and chat.turns > self.turns
         self.turns = chat.turns
         if self.lost is not None:
-            if not self.submitting:
-                self.show(self.lost)
+            self.show(self.lost)
             return
         if turn_ended and view.state != "idle":
             self.show_status("idle")

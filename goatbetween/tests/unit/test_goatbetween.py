@@ -254,6 +254,17 @@ def test_a_lost_message_is_reported_until_one_gets_through(
     assert reports[-1] == osc("Fix", "idle")
 
 
+def test_a_poll_does_not_report_an_old_loss_over_a_resend(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    goat, reports = make(fake_emacsclient)
+    goat.lost = View.lost("Fix", "Emacs was down")
+    goat.submitting = 1  # a submit waits for Emacs, and reported working
+    goat.show_status("running")
+    goat.show(goat.lost)
+    assert reports == [osc("Fix", "running")]
+
+
 def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
