@@ -73,20 +73,15 @@ README](https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads) has
 the details of the goatbetween.
 
 - **Leading from an ECA chat.** In a herdr tab you already have an address
-  (`$HC_TERMINAL_ID`). In an ECA chat you get one with a goatbetween: open
-  it by your chat's title, or by its ECA chat id when two chats share the
-  title:
-
-  ```sh
-  hc run --bg --name lead --cwd <repo> \
-    --label herdr.space="$(jq -r .active ~/.config/herdr-app/view.json)" \
-    eca-herdr-goatbetween '<this chat title>'
-  ```
+  (`$HC_TERMINAL_ID`). In an ECA chat you get one with a goatbetween: run
+  `hcs tab` once, from the project. It opens the goatbetween as a herdr tab
+  named `orchestrator` (or `orchestrator-2`, ... when taken; `--name` to choose) and
+  returns once your next shell command has `$HC_TERMINAL_ID`.
 
   To collect, end your turn: reports arrive as new prompts, and `hc wait`
   does not wake on a message in an ECA chat.
 - **An ECA child** (`--agent eca`, never in a VM). Its goatbetween shows no
   transcript: ask the child to `hc send` you what you need. A busy chat
   queues a send until its turn ends. Killing the goatbetween closes the
-  chat's buffer, but ECA keeps the chat: the command above, with `--name
-  <bead>`, gives it a herdr tab again.
+  chat's buffer, but ECA keeps the chat: `hc run --bg --name <bead>
+  eca-herdr-goatbetween <its chat id>` gives it a herdr tab again.

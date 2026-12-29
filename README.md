@@ -306,8 +306,9 @@ Prerequisites:
    ```
 
    `hcs launch` links its templates into
-   `~/.config/herdr-core/templates/` itself. `hcs --skill` prints how
-   agents are meant to use it.
+   `~/.config/herdr-core/templates/` itself. `hcs tab`, run from an ECA
+   chat, gives the chat its herdr tab, so it can lead children. `hcs
+   --skill` prints how agents are meant to use it.
 
 ## Commands and keys
 
@@ -505,8 +506,8 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   Of two herdr tabs attaching to one chat at once, at least one sees the
   other, so both may be refused, never both kept: start one again.
   Killed before that check, it leaves the chat alone. A chat open
-  in Emacs with no herdr tab (such as a lead chat giving itself a tab) gets
-  this one.
+  in Emacs with no herdr tab (such as a lead chat giving itself a tab
+  with `hcs tab`) gets this one.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
 - About once a second (`--interval`) it asks Emacs for the chat's state

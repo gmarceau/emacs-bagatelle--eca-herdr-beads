@@ -7,6 +7,10 @@
                      starts nothing without it; exits 1 when one did not
                      start or did not get its task.
   hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
+  hcs tab [--name NAME] [--cwd DIR]
+                     run from an ECA chat: give the chat a herdr tab, a
+                     goatbetween, so it can launch children and get their
+                     REPORTs; its next shell command has HC_TERMINAL_ID.
 
 --on runs the children on another hc machine (see `hc machine ls`), such as a
 herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
@@ -26,6 +30,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 # agent -> hc template (a .md file beside this script)
 TEMPLATES = {"claude": "subagent", "claude-opus": "subagent-opus",
@@ -175,7 +180,7 @@ def missing_goatbetween():
     found = hc("exec", "which", GOATBETWEEN)
     if "error" in found or found.get("code") == 0:
         return None
-    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so the herdr tab could not start it: "
+    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so no herdr tab can start it: "
             f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
             "or restart the core from a shell that finds it")
 
@@ -191,9 +196,8 @@ def launch(beads, cwd, agent, on=None):
         print("no ECA children on a machine: use a claude agent")
         return False
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
-        print("no HC_TERMINAL_ID: run hcs from a herdr tab, or give this ECA chat "
-              "one, a goatbetween (hcs --skill), so children can hc send you "
-              "their REPORT")
+        print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
+              "run `hcs tab` first, so children can hc send you their REPORT")
         return False
     if on:
         push_template(template, on)
@@ -209,6 +213,88 @@ def launch(beads, cwd, agent, on=None):
     if not all_sent and agent == "eca" and (hint := missing_goatbetween()):
         print(hint)
     return all_sent
+
+
+# Seconds `hcs tab` waits for the goatbetween to find its chat and label
+# its herdr tab with it: Emacs may wait 10 s for each ECA server.
+TAB_TIMEOUT = 30
+
+
+def free_name(wanted):
+    """`wanted` when no live terminal has that name, else the first of
+    wanted-2, wanted-3, ... that none has. Crashes when hc ls fails."""
+    listed = hc("ls")
+    if "error" in listed:
+        raise RuntimeError(f"hc ls failed: {err_text(listed)}")
+    taken = {terminal.get("name") for terminal in listed["terminals"]}
+    return next(name for n in range(1, len(taken) + 2)
+                if (name := wanted if n == 1 else f"{wanted}-{n}") not in taken)
+
+
+def chat_tabs(chat):
+    """The addresses of the live herdr tabs labelled with ECA chat `chat`."""
+    listed = hc("ls", "--label", f"eca.chat={chat}")
+    if "error" in listed:
+        raise RuntimeError(f"hc ls failed: {err_text(listed)}")
+    return [terminal["address"] for terminal in listed["terminals"]]
+
+
+def last_lines(terminal, count=5):
+    """The last `count` non-blank lines of `terminal`'s screen, for a message."""
+    out = subprocess.run(["hc", "read", terminal], capture_output=True, text=True)
+    lines = [line for line in (out.stdout or out.stderr).splitlines() if line.strip()]
+    return "\n".join("  " + line for line in lines[-count:])
+
+
+def give_tab(name, cwd, timeout=TAB_TIMEOUT):
+    """Give the ECA chat running this ($ECA_CHAT_ID) a herdr tab: a
+    goatbetween named `name` (or the first free name after it, see
+    free_name), with no parent, in the Herdr space of cwd's project (see
+    space). Waits until the goatbetween has labelled its tab with the
+    chat, as ECA's module gm/eca-herdr looks it up for the chat's next
+    shell command. One printed line or more; returns whether the chat
+    has its tab."""
+    chat = os.environ.get("ECA_CHAT_ID")
+    if not chat:
+        print("not an ECA chat (no ECA_CHAT_ID): run `hcs tab` from an ECA chat's shell "
+              "command; a herdr tab has its HC_TERMINAL_ID already")
+        return False
+    if tabs := chat_tabs(chat):
+        print(f"this chat already has herdr tab {tabs[0]}: its shell commands send as it")
+        return False
+    if hint := missing_goatbetween():
+        print(hint.strip())
+        return False
+    inherited = os.environ.get("HC_TERMINAL_ID")
+    name = free_name(name)
+    run = hc("run", "--bg", "--no-parent", "--name", name, "--cwd", cwd,
+             "--label", f"herdr.space={space(cwd, None)}", "--label", f"herdr.tab=tab-{name}",
+             GOATBETWEEN, "--cwd", cwd, chat)
+    if "error" in run:
+        print(f"herdr tab {name}: launch failed: {err_text(run)}")
+        return False
+    terminal = run["address"]
+    deadline = time.monotonic() + timeout
+    while True:
+        got = hc("get", terminal)
+        if "error" in got or got.get("state") != "live":
+            print(f"herdr tab {terminal} ({name}) ended before it found this chat:\n"
+                  + last_lines(terminal))
+            return False
+        if (got.get("labels") or {}).get("eca.chat") == chat:
+            break
+        if time.monotonic() > deadline:
+            print(f"herdr tab {terminal} ({name}) has not found this chat within {timeout} s; "
+                  f"see `hc read {terminal}`, and `hc kill {terminal}` to give up")
+            return False
+        time.sleep(0.2)
+    print(f"this chat's herdr tab: {terminal} ({name}); from your next shell command on, "
+          "hc sends as it")
+    if inherited:  # the module would have set it empty for a chat with no tab
+        print(f"but this command had HC_TERMINAL_ID={inherited}, not set by ECA's module "
+              "gm/eca-herdr: install it (task install:eca-module in the bagatelle repo), "
+              "or the chat's hc commands will not send as this tab")
+    return True
 
 
 def err_text(hc_json):
@@ -299,12 +385,23 @@ def parse_args(argv):
         "--force", action="store_true",
         help="close the focused herdr tab too")
     done_parser.add_argument("beads", metavar="BEAD", nargs="+", help="beads to finish")
+    tab_parser = subparsers.add_parser(
+        "tab", help="run from an ECA chat: give the chat its herdr tab, a goatbetween")
+    tab_parser.add_argument(
+        "--name", metavar="NAME", default="orchestrator",
+        help="the herdr tab's name (default orchestrator); when a live terminal has it, "
+             "NAME-2, NAME-3, ...")
+    tab_parser.add_argument(
+        "--cwd", metavar="DIR", default=".", type=os.path.abspath,
+        help="the chat's project: picks the Herdr space (default: here)")
     return parser.parse_args(argv)
 
 
 def main(argv):
     sys.stdout.reconfigure(line_buffering=True)  # a caller's timeout can kill us any time
     args = parse_args(argv[1:])
+    if args.cmd == "tab":
+        return 0 if give_tab(args.name, args.cwd) else 1
     beads = list(dict.fromkeys(args.beads))
     if args.cmd == "launch":
         return 0 if launch(beads, args.cwd, args.agent, args.on) else 1
