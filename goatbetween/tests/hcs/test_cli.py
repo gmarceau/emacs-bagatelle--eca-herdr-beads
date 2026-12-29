@@ -10,8 +10,11 @@ with recording stubs. hc error JSON always has the shape
 
 import subprocess
 import sys
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -27,20 +30,37 @@ class FakeHC:
     Every call is recorded as the ``(*args)`` tuple it received.
     """
 
-    def __init__(self, replies=()):
-        self.calls = []
-        self._fifo = None if isinstance(replies, dict) else list(replies)
-        self._by_cmd = replies if isinstance(replies, dict) else None
+    def __init__(self, replies: Iterable[dict[str, Any]] | Mapping[str, dict[str, Any]] = ()
+                 ) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self._fifo = None if isinstance(replies, Mapping) else list(replies)
+        self._by_cmd = replies if isinstance(replies, Mapping) else {}
 
-    def __call__(self, *args):
+    def __call__(self, *args: str) -> dict[str, Any]:
         self.calls.append(args)
         if self._fifo is not None:
             return self._fifo.pop(0)
         return self._by_cmd.get(args[0], {})
 
 
-def run_launch(hcs, monkeypatch, capsys, *, agent, replies, beads=("bd-1",),
-               cwd="/tmp/proj", space="s1", on=None, missing=None):
+@dataclass
+class Launched:
+    """What run_launch saw: see its docstring."""
+
+    hc: FakeHC
+    templates: list[str] = field(default_factory=list)
+    pushed: list[tuple[str, str]] = field(default_factory=list)
+    spaces_asked: list[tuple[str, str | None]] = field(default_factory=list)
+    returned: bool | None = None
+    out: str = ""
+    err: str = ""
+
+
+def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+               capsys: pytest.CaptureFixture[str], *, agent: str,
+               replies: Iterable[dict[str, Any]], beads: Iterable[str] = ("bd-1",),
+               cwd: str = "/tmp/proj", space: str = "s1", on: str | None = None,
+               missing: str | None = None) -> Launched:
     """Run hcs.launch from caller t9 ($HC_TERMINAL_ID) with every hc
     touchpoint stubbed.
 
@@ -51,26 +71,26 @@ def run_launch(hcs, monkeypatch, capsys, *, agent, replies, beads=("bd-1",),
     missing_goatbetween() answers (None: the goatbetween is on the core's PATH).
     """
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    fake_hc = FakeHC(replies)
-    monkeypatch.setattr(hcs, "hc", fake_hc)
-    templates, pushed = [], []
-    monkeypatch.setattr(hcs, "ensure_template", lambda name: templates.append(name))
-    monkeypatch.setattr(hcs, "push_template", lambda name, on_: pushed.append((name, on_)))
+    run = Launched(FakeHC(replies))
+    monkeypatch.setattr(hcs, "hc", run.hc)
+    monkeypatch.setattr(hcs, "ensure_template", run.templates.append)
+    monkeypatch.setattr(hcs, "push_template", lambda name, on_: run.pushed.append((name, on_)))
     monkeypatch.setattr(hcs, "missing_goatbetween", lambda: missing)
-    spaces_asked = []
-    monkeypatch.setattr(hcs, "space",
-                        lambda cwd_, on_: spaces_asked.append((cwd_, on_)) or space)
-    returned = hcs.launch(list(beads), cwd, agent, on)
-    captured = capsys.readouterr()
-    return SimpleNamespace(hc=fake_hc, templates=templates, pushed=pushed,
-                           spaces_asked=spaces_asked, returned=returned,
-                           out=captured.out, err=captured.err)
+
+    def ask_space(cwd_: str, on_: str | None) -> str:
+        run.spaces_asked.append((cwd_, on_))
+        return space
+
+    monkeypatch.setattr(hcs, "space", ask_space)
+    run.returned = hcs.launch(list(beads), cwd, agent, on)
+    run.out, run.err = capsys.readouterr()
+    return run
 
 
 # ------------------------------ main / argparse ------------------------------
 
 
-def test_help_exits_zero(hcs, capsys):
+def test_help_exits_zero(hcs: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     """``-h`` prints help built from the docstring and exits 0."""
     with pytest.raises(SystemExit) as exc:
         hcs.main(["hcs", "-h"])
@@ -80,7 +100,9 @@ def test_help_exits_zero(hcs, capsys):
     assert out.rstrip().endswith("Agent? Run: hcs --skill")
 
 
-def test_skill_prints_skill_md_without_frontmatter(hcs, capsys):
+def test_skill_prints_skill_md_without_frontmatter(
+    hcs: ModuleType, capsys: pytest.CaptureFixture[str],
+) -> None:
     """``--skill`` prints SKILL.md beside the script, minus its frontmatter,
     and exits 0 without a subcommand."""
     with pytest.raises(SystemExit) as exc:
@@ -93,7 +115,7 @@ def test_skill_prints_skill_md_without_frontmatter(hcs, capsys):
     assert skill_md.endswith(out)
 
 
-def test_skill_through_a_symlink(tmp_path):
+def test_skill_through_a_symlink(tmp_path: Path) -> None:
     """Run as a symlink (as on PATH), hcs still finds the SKILL.md beside its real file."""
     link = tmp_path / "hcs"
     link.symlink_to(HCS_PATH)
@@ -118,7 +140,9 @@ BAD_ARGV = [
 
 
 @pytest.mark.parametrize("argv", BAD_ARGV, ids=lambda argv: " ".join(argv) or "<empty>")
-def test_bad_argv_exits_two(hcs, argv, capsys):
+def test_bad_argv_exits_two(
+    hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
     """Parser errors raise SystemExit(2) with usage text on stderr."""
     with pytest.raises(SystemExit) as exc:
         hcs.main(["hcs", *argv])
@@ -126,35 +150,45 @@ def test_bad_argv_exits_two(hcs, argv, capsys):
     assert "usage: hcs" in capsys.readouterr().err
 
 
-def test_main_launch_routes_deduped_beads(hcs, monkeypatch):
+def test_main_launch_routes_deduped_beads(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """main dedupes beads (first occurrence kept) before calling launch."""
-    got = []
-    monkeypatch.setattr(hcs, "launch",
-                        lambda beads, cwd, agent, on: got.append((list(beads), cwd, agent, on)) or True)
+    got: list[tuple[list[str], str, str, str | None]] = []
+
+    def launch(beads: list[str], cwd: str, agent: str, on: str | None) -> bool:
+        got.append((list(beads), cwd, agent, on))
+        return True
+
+    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--cwd", "/tmp/x", "b2", "b1", "b2"]) == 0
     assert got == [(["b2", "b1"], "/tmp/x", "claude", None)]
 
 
-def test_main_launch_passes_machine(hcs, monkeypatch):
+def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """--on reaches launch as its machine."""
-    got = []
-    monkeypatch.setattr(hcs, "launch",
-                        lambda beads, cwd, agent, on: got.append((list(beads), on)) or True)
+    got: list[tuple[list[str], str | None]] = []
+
+    def launch(beads: list[str], cwd: str, agent: str, on: str | None) -> bool:
+        got.append((list(beads), on))
+        return True
+
+    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--on", "vm", "b1"]) == 0
     assert got == [(["b1"], "vm")]
 
 
-def test_main_done_addresses_beads_on_machine(hcs, monkeypatch):
+def test_main_done_addresses_beads_on_machine(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """With --on, done gets MACHINE/bead addresses, deduped, in order: hc
     finds a machine's terminals only by that form."""
-    finished = []
+    finished: list[tuple[list[str], bool]] = []
     monkeypatch.setattr(hcs, "finish", lambda beads, force=False: finished.append((list(beads), force)))
     assert hcs.main(["hcs", "done", "--on", "vm", "b2", "b1", "b2"]) == 0
     assert hcs.main(["hcs", "done", "--force", "b1"]) == 0
     assert finished == [(["vm/b2", "vm/b1"], False), (["b1"], True)]
 
 
-def test_address_is_bare_name_without_machine(hcs):
+def test_address_is_bare_name_without_machine(hcs: ModuleType) -> None:
     assert hcs.address("b1", None) == "b1"
     assert hcs.address("b1", "vm") == "vm/b1"
 
@@ -163,16 +197,18 @@ class FakeRun:
     """Stand-in for subprocess.run that records its call and replies with a
     fixed CompletedProcess-like object."""
 
-    def __init__(self, returncode=0, stderr=""):
-        self.calls = []
+    def __init__(self, returncode: int = 0, stderr: str = "") -> None:
+        self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self._reply = SimpleNamespace(returncode=returncode, stdout="{}", stderr=stderr)
 
-    def __call__(self, args, **kwargs):
+    def __call__(self, args: list[str], **kwargs: Any) -> SimpleNamespace:
         self.calls.append((args, kwargs))
         return self._reply
 
 
-def test_push_template_writes_file_on_machine(hcs, monkeypatch):
+def test_push_template_writes_file_on_machine(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The template's own text goes to the machine's templates folder, by a
     path relative to its home, through hc file write's stdin."""
     run = FakeRun()
@@ -185,15 +221,15 @@ def test_push_template_writes_file_on_machine(hcs, monkeypatch):
         assert kwargs["input"] == f.read()
 
 
-def test_push_template_crashes_on_failure(hcs, monkeypatch):
+def test_push_template_crashes_on_failure(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hcs.subprocess, "run", FakeRun(returncode=1, stderr="no machine"))
     with pytest.raises(RuntimeError, match="no machine"):
         hcs.push_template("subagent", "vm")
 
 
-def test_main_done_calls_finish(hcs, monkeypatch):
+def test_main_done_calls_finish(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """done routes to finish, again with an order-preserving dedupe."""
-    got = []
+    got: list[list[str]] = []
     monkeypatch.setattr(hcs, "finish", lambda beads, force=False: got.append(list(beads)))
     assert hcs.main(["hcs", "done", "x", "x", "y"]) == 0
     assert got == [["x", "y"]]
@@ -207,7 +243,10 @@ RUN_CALL = ("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
             "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1", "subagent", TASK)
 
 
-def test_launch_hc_error_prints_failed(hcs, monkeypatch, capsys, tmp_path):
+def test_launch_hc_error_prints_failed(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
     """A hc run error reports 'launch failed'; no files are written anywhere."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
                      replies=[{"error": {"kind": "unknown", "message": "herdr says no"}}])
@@ -217,7 +256,10 @@ def test_launch_hc_error_prints_failed(hcs, monkeypatch, capsys, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_launch_claude_sent_prints_started(hcs, monkeypatch, capsys, tmp_path):
+def test_launch_claude_sent_prints_started(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
     """A sent message means plain 'started', with hc run the only hc call and
     no state kept on disk (the tab's name and template are its state)."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
@@ -228,7 +270,9 @@ def test_launch_claude_sent_prints_started(hcs, monkeypatch, capsys, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_launch_not_sent_prints_reason(hcs, monkeypatch, capsys):
+def test_launch_not_sent_prints_reason(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """hcs never sends a task itself; hc's first_message reason is shown as-is."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
                      replies=[{"address": "a1",
@@ -238,14 +282,18 @@ def test_launch_not_sent_prints_reason(hcs, monkeypatch, capsys):
     assert run.returned is False
 
 
-def test_launch_labels_tab_with_space(hcs, monkeypatch, capsys):
+def test_launch_labels_tab_with_space(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """The Herdr space and tab --label args come before the template."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.hc.calls == [RUN_CALL]
 
 
-def test_launch_on_machine_pushes_template_and_runs_there(hcs, monkeypatch, capsys):
+def test_launch_on_machine_pushes_template_and_runs_there(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """--on copies the template to the machine (never links it locally) and
     passes --on to hc run; the terminal is still named after the bead."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude", on="vm",
@@ -258,13 +306,17 @@ def test_launch_on_machine_pushes_template_and_runs_there(hcs, monkeypatch, caps
     assert run.out == "bd-1: started vm/t3\n"
 
 
-def test_launch_without_machine_never_pushes(hcs, monkeypatch, capsys):
+def test_launch_without_machine_never_pushes(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.pushed == []
 
 
-def test_launch_on_machine_addresses_follow_ups_by_machine(hcs, monkeypatch, capsys):
+def test_launch_on_machine_addresses_follow_ups_by_machine(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """The 'task NOT sent' hint names MACHINE/bead, which is the only form hc
     resolves for a machine's terminals."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude", on="vm",
@@ -274,20 +326,22 @@ def test_launch_on_machine_addresses_follow_ups_by_machine(hcs, monkeypatch, cap
                        "check `hc read vm/bd-1` before resending\n")
 
 
-def test_launch_asks_space_once_for_its_cwd_and_machine(hcs, monkeypatch, capsys):
+def test_launch_asks_space_once_for_its_cwd_and_machine(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """Every bead of one launch goes to the space of --cwd on --on, asked once."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude", beads=("bd-1", "bd-2"), on="vm",
                      replies=[{"address": "vm/t3", "first_message": {"sent": True}}] * 2)
     assert run.spaces_asked == [("/tmp/proj", "vm")]
 
 
-def test_main_line_buffers_stdout(hcs, monkeypatch):
+def test_main_line_buffers_stdout(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """main switches stdout to line buffering, so every command's lines reach
     a piped caller as they're printed."""
-    got = []
+    got: list[dict[str, Any]] = []
 
     class Out:
-        def reconfigure(self, **kwargs):
+        def reconfigure(self, **kwargs: Any) -> None:
             got.append(kwargs)
 
     monkeypatch.setattr(hcs.sys, "stdout", Out())
@@ -305,11 +359,13 @@ def test_main_line_buffers_stdout(hcs, monkeypatch):
     (None, "no such tab", "bd-1: rm: no such tab"),
     ("the tab is dead", "no such tab", "bd-1: kill: the tab is dead; rm: no such tab"),
 ], ids=["clean", "kill-error", "rm-error", "both-errors"])
-def test_finish_reports_kill_and_rm_errors(hcs, monkeypatch, capsys,
-                                           kill_err, rm_err, expected):
+def test_finish_reports_kill_and_rm_errors(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    kill_err: str | None, rm_err: str | None, expected: str,
+) -> None:
     """finish looks the tab up, then runs kill then rm even when kill fails,
     and reports their errors joined with '; '."""
-    replies = {}
+    replies: dict[str, dict[str, Any]] = {}
     if kill_err:
         replies["kill"] = {"error": {"kind": "runtime", "message": kill_err}}
     if rm_err:
@@ -321,7 +377,9 @@ def test_finish_reports_kill_and_rm_errors(hcs, monkeypatch, capsys,
     assert fake_hc.calls == [("get", "bd-1"), ("kill", "bd-1"), ("rm", "bd-1")]
 
 
-def test_finish_handles_each_bead(hcs, monkeypatch, capsys):
+def test_finish_handles_each_bead(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """One get+kill+rm per bead and one line each, in order, with no wait
     before closing."""
     fake_hc = FakeHC({"kill": {}, "rm": {}})
@@ -332,7 +390,9 @@ def test_finish_handles_each_bead(hcs, monkeypatch, capsys):
                              ("get", "bd-3"), ("kill", "bd-3"), ("rm", "bd-3")]
 
 
-def test_finish_skips_the_focused_tab_unless_forced(hcs, monkeypatch, capsys):
+def test_finish_skips_the_focused_tab_unless_forced(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """The live tab the user is looking at stays open; --force closes it too.
     Another tab is closed either way."""
     monkeypatch.setattr(hcs, "focused_terminal", lambda: "t1")
@@ -346,7 +406,9 @@ def test_finish_skips_the_focused_tab_unless_forced(hcs, monkeypatch, capsys):
     assert capsys.readouterr().out == "bd-1: removed\n"
 
 
-def test_finish_a_machine_tab_matches_the_views_machine_prefix(hcs, monkeypatch, capsys):
+def test_finish_a_machine_tab_matches_the_views_machine_prefix(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     monkeypatch.setattr(hcs, "focused_terminal", lambda: "vm/t3")
     monkeypatch.setattr(hcs, "hc", lambda command, terminal:
                         {"state": "live", "address": "t3"} if command == "get" else {})
@@ -357,7 +419,9 @@ def test_finish_a_machine_tab_matches_the_views_machine_prefix(hcs, monkeypatch,
 # ------------------------------ reports by hc send ---------------------------
 
 
-def test_launch_adds_nothing_to_the_task(hcs, monkeypatch, capsys):
+def test_launch_adds_nothing_to_the_task(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """The task is the bead line alone: the template asks for the REPORT by
     hc send, and hc's envelope names the caller."""
     run = run_launch(hcs, monkeypatch, capsys, agent="claude",
@@ -365,11 +429,11 @@ def test_launch_adds_nothing_to_the_task(hcs, monkeypatch, capsys):
     assert run.hc.calls[0][-1] == TASK
 
 
-def template_body(path):
+def template_body(path: Path) -> str:
     return path.read_text().split("\n---\n", 1)[1]
 
 
-def test_every_template_has_the_same_protocol(hcs):
+def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
     """One protocol for every agent: the report note on the bead (appended,
     never --notes) and the REPORT line sent to the parent by hc send."""
     here = Path(hcs.HERE)
@@ -382,7 +446,9 @@ def test_every_template_has_the_same_protocol(hcs):
     assert body.endswith("Bead:")
 
 
-def test_launch_without_address_fails_before_any_tab(hcs, monkeypatch, capsys):
+def test_launch_without_address_fails_before_any_tab(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """No HC_TERMINAL_ID: nothing could collect a report, so launch starts
     nothing and exits 1."""
     started = []
@@ -393,12 +459,16 @@ def test_launch_without_address_fails_before_any_tab(hcs, monkeypatch, capsys):
     assert "no HC_TERMINAL_ID" in capsys.readouterr().out
 
 
-def run_eca_launch(hcs, monkeypatch, capsys, replies, on=None, missing=None):
+def run_eca_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+                   capsys: pytest.CaptureFixture[str], replies: Iterable[dict[str, Any]],
+                   on: str | None = None, missing: str | None = None) -> Launched:
     return run_launch(hcs, monkeypatch, capsys, agent="eca", replies=replies, on=on,
                       missing=missing)
 
 
-def test_launch_eca_gives_the_task_to_hc_run_in_one_step(hcs, monkeypatch, capsys):
+def test_launch_eca_gives_the_task_to_hc_run_in_one_step(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """subagent-eca's body is the protocol: hc run carries the task, and hc
     holds it until the goatbetween has its chat. Nothing is sent after it."""
     run = run_eca_launch(hcs, monkeypatch, capsys,
@@ -414,7 +484,10 @@ def test_launch_eca_gives_the_task_to_hc_run_in_one_step(hcs, monkeypatch, capsy
     "it exited before it was ready",
     "it never reported its status, so it may be showing a dialog; check its screen",
 ])
-def test_launch_eca_says_when_hc_did_not_send_the_task(hcs, monkeypatch, capsys, reason):
+def test_launch_eca_says_when_hc_did_not_send_the_task(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    reason: str,
+) -> None:
     """hc run exits 0 even then: only first_message.sent tells."""
     run = run_eca_launch(hcs, monkeypatch, capsys,
                          [{"address": "t5", "first_message": {"sent": False, "reason": reason}}])
@@ -423,7 +496,8 @@ def test_launch_eca_says_when_hc_did_not_send_the_task(hcs, monkeypatch, capsys,
 
 
 def test_launch_eca_whose_goatbetween_is_missing_says_how_to_install_it(
-        hcs, monkeypatch, capsys):
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """The tab's shell can't find the goatbetween: hc says the task was not
     sent, and hcs adds why and how to fix it."""
     run = run_eca_launch(hcs, monkeypatch, capsys,
@@ -435,7 +509,8 @@ def test_launch_eca_whose_goatbetween_is_missing_says_how_to_install_it(
 
 
 def test_a_launch_that_sent_every_task_never_looks_for_the_goatbetween(
-        hcs, monkeypatch, capsys):
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     run = run_eca_launch(hcs, monkeypatch, capsys,
                          [{"address": "t5", "first_message": {"sent": True}}],
                          missing="never printed")
@@ -447,7 +522,9 @@ def test_a_launch_that_sent_every_task_never_looks_for_the_goatbetween(
     ({"code": 1, "stdout": ""}, False),
     ({"error": {"kind": "usage", "message": "no core"}}, True),  # can't tell: no hint
 ])
-def test_missing_goatbetween_asks_the_core_with_hc_exec(hcs, monkeypatch, reply, found):
+def test_missing_goatbetween_asks_the_core_with_hc_exec(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any], found: bool,
+) -> None:
     """hc exec runs `which` with the core's PATH, the one the template's
     command gets; the hint names the program and how to install it."""
     fake_hc = FakeHC([reply])
@@ -461,14 +538,16 @@ def test_missing_goatbetween_asks_the_core_with_hc_exec(hcs, monkeypatch, reply,
         assert "uv tool install" in hint and "#subdirectory=goatbetween" in hint
 
 
-def test_launch_eca_refuses_a_machine(hcs, monkeypatch, capsys):
+def test_launch_eca_refuses_a_machine(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
     """A goatbetween needs the host's Emacs: nothing is started or pushed."""
     run = run_eca_launch(hcs, monkeypatch, capsys, [], on="vm")
     assert run.hc.calls == [] and run.pushed == []
     assert "no ECA children on a machine" in run.out
 
 
-def test_templates_sit_beside_hcs(hcs):
+def test_templates_sit_beside_hcs(hcs: ModuleType) -> None:
     assert hcs.template_src("subagent-eca").endswith("/eca-herdr/subagent-eca.md")
     assert hcs.template_src("subagent").endswith("/eca-herdr/subagent.md")
 
@@ -478,7 +557,10 @@ def test_templates_sit_beside_hcs(hcs):
     (["b1: launch failed: no", "b2: started t2"], 1),
     (["b1: started t1", "b2: started t2 but task NOT sent (gone); check"], 1),
 ])
-def test_launch_exits_1_when_a_bead_did_not_get_its_task(hcs, monkeypatch, capsys, outcomes, code):
+def test_launch_exits_1_when_a_bead_did_not_get_its_task(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    outcomes: list[str], code: int,
+) -> None:
     """The other beads are still launched, and every outcome is printed."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     monkeypatch.setattr(hcs, "ensure_template", lambda _name: None)
@@ -489,5 +571,5 @@ def test_launch_exits_1_when_a_bead_did_not_get_its_task(hcs, monkeypatch, capsy
     assert capsys.readouterr().out.splitlines() == outcomes
 
 
-def test_launch_eca_on_a_machine_exits_1(hcs):
+def test_launch_eca_on_a_machine_exits_1(hcs: ModuleType) -> None:
     assert hcs.main(["hcs", "launch", "--on", "vm", "--agent", "eca", "b1"]) == 1

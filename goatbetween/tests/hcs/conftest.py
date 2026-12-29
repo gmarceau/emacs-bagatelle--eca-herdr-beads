@@ -10,28 +10,32 @@ touch the real ``~/.config`` (Herdr view, hc templates), and unsets
 import importlib.util
 import sys
 from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from types import ModuleType
+
 import pytest
 
 from tests.support import HCS
 
 
 @pytest.fixture
-def hcs():
+def hcs() -> ModuleType:
     """A freshly executed hcs module per test, named 'hcs' so main() doesn't run."""
     loader = SourceFileLoader("hcs", str(HCS))
     spec = importlib.util.spec_from_loader("hcs", loader)
+    assert spec is not None
     module = importlib.util.module_from_spec(spec)
     cached = sys.dont_write_bytecode  # don't drop __pycache__/ beside the script
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        loader.exec_module(module)
     finally:
         sys.dont_write_bytecode = cached
     return module
 
 
 @pytest.fixture(autouse=True)
-def isolated_home(monkeypatch, tmp_path):
+def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Isolate hcs from the real home and the caller's hc address: $HOME is
     tmp_path, and $HC_TERMINAL_ID is unset (tests that need it set it)."""
     monkeypatch.setenv("HOME", str(tmp_path))
