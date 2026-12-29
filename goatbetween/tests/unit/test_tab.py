@@ -16,7 +16,7 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import STARTING, View
+from eca_herdr_goatbetween.goatbetween import View
 from tests.support import FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
@@ -125,19 +125,18 @@ def test_a_refused_attach_exits_1_and_says_why(
     refuse(fake_emacsclient)
     code, out = run_tab(fake_emacsclient, lambda pipe: None, chat)
     assert code == 1
-    # The tab reported idle as it started, before it looked for the chat.
-    title = "a new chat" if chat is None else chat
-    assert out == (View(title, "idle", None, STARTING).osc()
-                   + f"eca-herdr-goatbetween: {said}\n")
+    # The tab reported nothing: herdr-core then gives up on the task it holds.
+    assert out == f"eca-herdr-goatbetween: {said}\n"
 
 
-def test_the_tab_reports_before_it_asks_emacs_for_its_chat(
+def test_trouble_finding_the_chat_is_the_first_report(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.StartTab
     # obligation: rule-entity-creation.StartTab.1
-    """herdr.el starts the tab from the chat's Emacs and waits for its first
-    report, so the tab reports idle before Emacs answers it."""
+    # obligation: rule-success.ReportTrouble
+    """The tab reports nothing until it has its chat, but an Emacs it cannot
+    reach shows at once, as an error."""
     fake_emacsclient.answer("goatbetween-attach", "", exit=1, stderr="can't find socket")
 
     def emacs_comes_back(pipe: PipeInput) -> None:
@@ -146,8 +145,7 @@ def test_the_tab_reports_before_it_asks_emacs_for_its_chat(
 
     code, out = run_tab(fake_emacsclient, emacs_comes_back)
     assert code == 0
-    assert out.startswith(View("Fix", "idle", None, STARTING).osc()
-                          + View.error("Fix", "emacsclient exited 1: can't find socket").osc())
+    assert out.startswith(View.error("Fix", "emacsclient exited 1: can't find socket").osc())
 
 
 def stopper(fake: FakeEmacsclient, stop_key: str) -> Callable[[PipeInput], None]:

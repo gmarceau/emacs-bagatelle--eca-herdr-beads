@@ -45,6 +45,9 @@
 ;; `eca-herdr-goatbetween CHAT', offering the live ECA chats of the
 ;; directory (`gm/bagatelle-eca-herdr-chats-in').  The program must be
 ;; on herdr-core's PATH: `task install:goatbetween' puts it there.
+;; herdr.el starts it without waiting for its first report (advice on
+;; `herdr-agent-start-session'): the goatbetween reports nothing until
+;; this Emacs gave it its chat.
 ;;
 ;; herdr.el's pickers all read through `herdr-read-entry', which must
 ;; match and gives no default.  ido-completing-read+ then offers an
@@ -80,6 +83,24 @@ is the goatbetween's program name.")
 
 (add-to-list 'herdr-agent-app-kinds
              (cons "eca" gm/bagatelle-herdr-goatbetween-harness))
+
+(defun gm/bagatelle-herdr--start-goatbetween-without-waiting
+    (start kind name &rest args)
+  "Call START with KIND, NAME and ARGS; never wait for a goatbetween.
+Around advice for `herdr-agent-start-session', through which herdr.el
+starts and resumes every agent.  By default herdr.el then holds Emacs
+until the new tab reports its status, but a goatbetween reports
+nothing until it has its chat, which it asks this Emacs for: the two
+would wait on each other.  So the goatbetween harness starts with
+:wait nil, as herdr.el's dashboards start agents, and herdr.el takes up
+the tab's status once it comes."
+  (apply start kind name
+         (if (equal kind gm/bagatelle-herdr-goatbetween-harness)
+             (plist-put (copy-sequence args) :wait nil)
+           args)))
+
+(advice-add 'herdr-agent-start-session :around
+            #'gm/bagatelle-herdr--start-goatbetween-without-waiting)
 
 ;;;; Listing, picking and sending
 

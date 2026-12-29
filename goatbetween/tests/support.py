@@ -23,6 +23,10 @@ from eca_herdr_goatbetween.osc import report
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
+# The skills repo's skills: hcs (hc-subagents) and the subagent-eca template
+# (eca-herdr).  Point $SKILLS_DIR at a worktree to test one.
+SKILLS = Path(os.environ.get("SKILLS_DIR", "~/skills/skills")).expanduser()
+SUBAGENT_ECA = SKILLS / "eca-herdr" / "subagent-eca.md"
 # The console script, installed next to the Python that runs the tests.
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
 
@@ -187,8 +191,8 @@ class HcCore:
         obj: dict[str, Any] = json.loads(self.hc("get", "--json", terminal))
         return obj
 
-    def add_template(self, name: str, *command: str) -> None:
-        """Give this core the template `name`, with no body, that runs `command`.
+    def add_template(self, name: str, *command: str, body: str = "") -> None:
+        """Give this core the template `name`, with `body`, that runs `command`.
 
         The core runs a template's command with a shell, so each word is quoted.
         """
@@ -196,7 +200,7 @@ class HcCore:
         templates.mkdir(parents=True, exist_ok=True)
         (templates / f"{name}.md").write_text(
             f"---\nname: {name}\ndescription: test template {name}\n"
-            f"command: {shlex.join(command)}\n---\n")
+            f"command: {shlex.join(command)}\n---\n{body}")
 
     def as_terminal(self, address: str) -> "HcCore":
         """Return hc as run from inside the terminal `address`."""
@@ -226,6 +230,18 @@ def lead_tab(hc_core: HcCore, log: Path) -> tuple[str, HcCore]:
         report("working", app="claude"), str(log)))["address"])
     wait_until(lambda: bool(hc_core.get(address).get("status")), timeout=10)
     return address, hc_core.as_terminal(address)
+
+
+def template_body(template: Path) -> str:
+    """Return the body of the hc template file `template`: what follows its frontmatter."""
+    return template.read_text().split("\n---\n", 1)[1]
+
+
+def first_message(lead: str, body: str, task: str) -> str:
+    """Return a template's first message as hc types it for the caller `lead`:
+    the body, then the task, in hc's envelope naming the caller."""
+    return (f'<hc from="{lead} lead" reach="hc send {lead} when done or stuck">'
+            f"{body.strip()}\n\n{task}</hc>")
 
 
 def wait_for[T](probe: Callable[[], T | None], timeout: float = 5.0) -> T:

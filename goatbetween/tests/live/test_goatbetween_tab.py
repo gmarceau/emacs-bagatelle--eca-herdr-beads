@@ -31,7 +31,7 @@ def test_the_tab_follows_the_chat_until_its_buffer_dies(
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = json.loads(emacs_daemon.eval('(fake-eca-add-chat "Fix the tests")'))
     address = start(hc_core, emacs_daemon, "Fix the tests")
-    # The tab reports idle before it has its chat; its screen tells them apart.
+    # The tab's first report is the chat's own state.
     wait_until(lambda: 'ECA chat "Fix the tests" · idle' in hc_core.hc("read", address),
                timeout=15)
     assert hc_core.find("goat", "idle")
@@ -54,7 +54,7 @@ def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs
     from tests.live.test_goatbetween_send import open_chat
 
     chat_id, first = open_chat(hc_core, emacs_daemon, "One tab")
-    # A tab reports idle before it has its chat: wait for its label.
+    # The tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(first)["labels"], timeout=15)
     second = start(hc_core, emacs_daemon, chat_id, name="second")
     wait_until(lambda: hc_core.get(second)["state"] == "finished"

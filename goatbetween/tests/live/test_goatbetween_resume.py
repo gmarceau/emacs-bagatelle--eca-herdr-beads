@@ -42,7 +42,7 @@ def test_a_killed_tab_resumes_by_id_with_its_history(
     assert titles(emacs_daemon) == ""
 
     again = start(hc_core, emacs_daemon, chat_id, name="again")
-    # A tab reports idle before it has its chat: wait for its label.
+    # The tab labels itself with the chat it found.
     wait_until(lambda: hc_core.get(again).get("labels", {}).get("eca.chat") == chat_id,
                timeout=15)
     wait_for(lambda: hc_core.find("again", "idle"), timeout=10)

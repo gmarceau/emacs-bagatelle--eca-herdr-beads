@@ -313,6 +313,11 @@ directory. Nothing is downloaded. Set:
 | `HERDR_EL_DIR` | `~/code/srnnkls-herdr.el` |
 | `HERDR_ELPA_DIR` | `~/.emacs.d/elpa` (the newest copy of each package) |
 
+The goatbetween's contract and live tests also run `hcs` and the
+`subagent-eca` template from the skills repo, and are skipped without
+them: set `SKILLS_DIR` (default `~/skills/skills`) to test a worktree of
+it, or `HCS` to the `hcs` script alone.
+
 ### Tests
 
 `test/bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use
@@ -489,11 +494,15 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   again.
 - For about two seconds after the tab starts, hc refuses to type into
   it ("its output has not settled"); retry.
-- The tab reports `idle` as it starts, before it asks Emacs for its
-  chat (herdr.el, starting the tab from the chat's own Emacs, waits for
-  that first report). A text sent before the chat is found reports
-  `working`, waits up to 30 seconds for the chat (and the tab's
-  labels), then goes; after that it is lost.
+- The tab reports no status until it has its chat: its first report
+  is the chat's own state, once the tab is labelled, or an error (Emacs
+  cannot be reached, or hc cannot label the tab), so trouble shows at
+  once. Until then `hc ls` lists the tab with no status, and hc holds a
+  template's first message (see [the subagent-eca
+  template](#eca-subagents-the-subagent-eca-template)). A text sent
+  before the chat is found reports `working`, waits up to 30 seconds
+  for the chat (and the tab's labels), then goes; after that it is
+  lost.
 - A lost message (the chat not found in time, Emacs unreachable, or
   Emacs failing to pass it on, or not answering within 10 seconds)
   leaves the tab in `error`, saying why,
@@ -593,26 +602,31 @@ chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
 runs it, through a thin entry point in `~/skills/skills/eca-herdr/`
 (`goatbetween`, which runs this repo's main checkout with `uv run
---project`). The template has no body, because hc types a template's
-first message as a plain paste, without the `<hc from>` envelope that
-tells the chat who asked. hc adds that envelope only once the tab has
-reported its status, so the caller waits for the tab's `eca.chat` label
-before it sends (`hcs launch --agent eca` does all this). From the
-caller's own tab:
+--project`). Its body is the subagent protocol: the same as
+hc-subagents' `subagent.md`, plus the report by `hc send`. One `hc run`
+from the caller's own tab starts the subagent and gives it its task
+(`hcs launch --agent eca` runs the same):
 
-    hc run --bg --name w1 --cwd <repo> subagent-eca
-    # wait until `hc get w1` shows "reported": true and the eca.chat label
-    hc send w1 '<protocol>
+    hc run --bg --name w1 --cwd <repo> subagent-eca '<bead id>: <title>'
 
-    <bead id>: <title>'
-
-The chat gets the task as `<hc from="t3 lead">…</hc>`, and so knows
-whom to report to: it ends with `hc send t3 'REPORT: done — …'`, which
-reaches the caller as `<hc from="t5 w1">REPORT: done — …</hc>`
-(the chat sends as its tab, above). `hc wait w1` follows the chat's
-turns as for any goatbetween tab. The protocol text (`subagent-eca-
-protocol.md` next to the template) says the same as hc-subagents'
-`subagent.md`, plus the report by `hc send`.
+- hc types a template's body and task into the tab as its first
+  message, but only once the tab has reported its status, and the
+  goatbetween reports nothing until it has its chat (and its
+  `eca.chat` label). So the task waits for the chat, and reaches it in
+  the envelope that names the caller: `<hc from="t3 lead" reach="hc
+  send t3 when done or stuck">…</hc>`. The chat then knows whom to
+  report to: it ends with `hc send t3 'REPORT: done — …'`, which
+  reaches the caller as `<hc from="t5 w1">REPORT: done — …</hc>` (the
+  chat sends as its tab, above). `hc wait w1` follows the chat's turns
+  as for any goatbetween tab.
+- When the chat is not created (no ECA session holds `--cwd`, Emacs
+  fails, or gives no answer within 10 seconds), the goatbetween exits 1
+  before it reports, and hc does not send the task: `hc run` answers
+  `"first_message": {"sent": false, "reason": "it exited before it was
+  ready"}`, and `hc read w1` shows why. A tab that has not reported
+  within 60 seconds gets the same, with another reason; a new chat's tab
+  reports or exits well before that. `hc run` exits 0 in both cases:
+  check `first_message.sent` (`hcs launch` does, and exits 1).
 
 On the Emacs side it calls seven functions of the eca-herdr file
 through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-open-limit`
@@ -688,6 +702,12 @@ ECA chats through their goatbetween tabs, like any other agent:
   live ECA chats of the directory's sessions, newest first
   (`gm/bagatelle-eca-herdr-chats-in`). Chats ECA keeps on its server
   but that are not open in Emacs are not offered.
+- herdr.el normally holds Emacs, on start and resume, until the new tab
+  reports its status. A goatbetween reports nothing until this same
+  Emacs gave it its chat, so the two would wait on each other: the
+  package advises `herdr-agent-start-session` to start the goatbetween
+  harness with `:wait nil` (as herdr.el's dashboards start agents), and
+  herdr.el takes up the tab's status once it comes.
 - For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
   `PATH` (the core's own environment, as the core was started).
   `task install:goatbetween` installs it with `uv tool install

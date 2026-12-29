@@ -1,11 +1,10 @@
 """Layer 2: the real hcs launches and resumes goatbetweens on a real core.
 
-hcs lives in the skills repo ($HCS, default ~/skills/skills/hc-subagents/hcs);
-these tests are skipped without it.  They run a copy of it and of the
-eca-herdr skill beside it, in the core's home.  The goatbetween starts slowly here:
-hc names the sender of a text only once the tab it goes to has
-reported, so a launcher that does not wait sends a task from nobody
-(dotfiles-h1r).
+hcs lives in the skills repo ($SKILLS_DIR, default ~/skills/skills, or $HCS
+for hcs alone); these tests are skipped without it.  They run a copy of it
+and of the eca-herdr skill beside it, in the core's home.  The goatbetween
+starts slowly here: the task must wait for the chat, or it would reach the
+chat from nobody (dotfiles-h1r).
 """
 
 import json
@@ -18,14 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import (GOATBETWEEN, FakeEmacsclient, HcCore, lead_tab,
-                           wait_until)
+from tests.support import (GOATBETWEEN, SKILLS, FakeEmacsclient, HcCore, first_message,
+                           lead_tab, template_body, wait_until)
 
-HCS = Path(os.environ.get("HCS", "~/skills/skills/hc-subagents/hcs")).expanduser()
+HCS = Path(os.environ.get("HCS", SKILLS / "hc-subagents" / "hcs")).expanduser()
 
-# Seconds the goatbetween takes to start. Long enough that a launcher
-# that does not wait for the chat sends its task before the tab reported
-# (checked: an hcs whose wait_for_chat returns at once fails the test).
+# Seconds the goatbetween takes to start. Long enough that a task sent
+# before the chat is there would show.
 SLOW_START = 1
 
 pytestmark = pytest.mark.skipif(not HCS.exists(), reason=f"no hcs at {HCS}")
@@ -68,7 +66,7 @@ def hcs(hc_core: HcCore, cwd: Path, *args: str, exit: int = 0) -> str:
 def test_a_launched_task_names_its_sender(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.LaunchersWaitForTheChat
+    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
     # obligation: invariant.AgentMessagesNameTheirSender
     # obligation: rule-entity-creation.AcceptMessage.1
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
@@ -79,17 +77,29 @@ def test_a_launched_task_names_its_sender(
     lead, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
 
     out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1")
-    assert "task sent" in out
+    assert out == f"w1: started {hc_core.get('w1')['address']}\n"
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
-    [task] = fake_emacsclient.submitted()
-    assert task.startswith(f'<hc from="{lead} lead">')
-    assert task.endswith("w1</hc>")
+    body = template_body(copied_hcs(hc_core).parent.parent / "eca-herdr" / "subagent-eca.md")
+    assert fake_emacsclient.submitted() == [first_message(lead, body, "w1")]
+
+
+def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_sent(
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+) -> None:
+    # obligation: surface-guarantee.TabForAgents.TaskWaitsForTheChat
+    fake_emacsclient.answer_json("goatbetween-create", {"error": "No ECA session holds /w"})
+    prepare_home(hc_core, fake_emacsclient)
+    _, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
+
+    out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1",
+              exit=1)
+    assert "but task NOT sent (it exited before it was ready)" in out
+    assert fake_emacsclient.submitted() == []
 
 
 def test_a_resume_that_finds_no_chat_says_it_failed(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    # obligation: surface-guarantee.TabForAgents.LaunchersWaitForTheChat
     # obligation: when-set.RefuseUnknownId.Tab.outcome
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "No chat has the id x"})
     prepare_home(hc_core, fake_emacsclient)

@@ -8,7 +8,8 @@ import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import STARTING, Goatbetween, View
+from eca_herdr_goatbetween.emacs import EMACS_TIMEOUT
+from eca_herdr_goatbetween.goatbetween import HC_FIRST_MESSAGE_LIMIT, Goatbetween, View
 from eca_herdr_goatbetween.hc import HcError
 from tests.support import FakeEmacsclient, wait_until
 
@@ -216,14 +217,38 @@ def test_a_poll_that_began_before_a_submit_does_not_end_its_turn() -> None:
     assert reports == [osc("Fix", "idle"), osc("Fix", "running")]
 
 
+def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> None:
+    # obligation: rule-entity-creation.StartTab.1
+    # obligation: entity-optional.Tab.report
+    # obligation: rule-success.ReportOnAttach
+    """herdr-core holds a template's first message until the tab's first
+    report: that report must say the chat is there."""
+    reports: list[str] = []
+    labels: list[str] = []
+    chats = SlowChats(reports)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append,
+                       label=lambda chat_id: labels.append(f"{chat_id} {len(reports)}"))
+    assert reports == []
+    goat.step()
+    assert labels == ["c1 0"]
+    assert reports == [osc("Fix", "idle")]
+
+
+def test_a_new_chat_reports_well_within_hcs_limit() -> None:
+    """A new chat's tab reports, or ends, within two answers of Emacs (the
+    create, then a poll): within the time hc holds the task for it."""
+    assert 2 * EMACS_TIMEOUT < HC_FIRST_MESSAGE_LIMIT / 2
+
+
 def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
+    # obligation: rule-success.AcceptMessage
+    # obligation: rule-failure.ReportOnAttach.1
     """A send right after the tab started reports working, then goes once
     the chat is found and the tab labelled."""
     reports: list[str] = []
     labels: list[str] = []
     chats = SlowChats(reports)
     goat = Goatbetween(chats, "Fix", "/w", reports.append, label=labels.append)
-    goat.announce()
     submit = threading.Thread(target=goat.submit, args=("go",))
     submit.start()
     wait_until(lambda: reports[-1] == osc("Fix", "running"))
@@ -231,8 +256,7 @@ def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
     goat.step()
     submit.join(5)
     assert labels == ["c1"]
-    assert chats.seen_at_submit == [View("Fix", "idle", None, STARTING).osc(),
-                                    osc("Fix", "running")]
+    assert chats.seen_at_submit == [osc("Fix", "running")]
     assert "looking for it in Emacs" not in goat.line()
 
 

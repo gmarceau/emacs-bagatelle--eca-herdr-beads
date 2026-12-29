@@ -22,11 +22,14 @@ from eca_herdr_goatbetween.osc import Kind, State, report
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
-# The words of the view a tab reports as it starts, before it found its chat.
-STARTING = "starting"
-
 # Seconds a send that arrives before the chat is found waits for it.
 ATTACH_TIMEOUT = 30.0
+
+# Seconds herdr-core holds a template's first message for the tab's
+# first report (hc 0.1.23; it cannot be changed).  A new chat's tab
+# reports within two answers of Emacs (the create, then a poll), each
+# at most `EMACS_TIMEOUT`, or ends: well within this.
+HC_FIRST_MESSAGE_LIMIT = 60.0
 
 # Seconds a closing tab waits for Emacs to answer the close: `hc kill`
 # sends SIGTERM half a second after the hangup and SIGKILL after a
@@ -106,12 +109,14 @@ class Goatbetween:
     tab does not take the lost message for a finished turn.  The sender
     sends it again; the tab keeps no copy.
 
-    `announce` reports the tab idle as it starts, before the chat is
-    found: herdr.el, starting the tab from the chat's own Emacs, waits
-    for a first report without serving anything else, so the tab could
-    not find its chat until it reported.  A send that arrives before
-    then waits up to `attach_timeout` seconds for the chat.  Once the chat is found, `label`
-    gets its id, to label the tab with it (nothing to do outside a tab).
+    The tab reports nothing until it found its chat, labelled the tab
+    and polled the chat once, or failed to (an error): herdr-core holds
+    a template's first message, the task of `hc run subagent-eca
+    '<task>'`, until the tab's first report, so the task waits for the
+    chat and arrives naming its sender.  A send that arrives before the
+    chat is found waits up to `attach_timeout` seconds for it.  Once the
+    chat is found, `label` gets its id, to label the tab with it
+    (nothing to do outside a tab).
     Before that, `others` gets the id too, and returns the other live
     tabs of the chat: with one, the tab is refused (see `poll`).
     A `chat` of None stands for a new chat, created on the first poll.
@@ -142,7 +147,7 @@ class Goatbetween:
 
     def line(self) -> str:
         """Return the status line, or what the tab says before it found the chat."""
-        if self.shown is None or self.shown.words == STARTING:
+        if self.shown is None:
             if self.chat is None:
                 return "ECA chat · creating a new chat in Emacs"
             return f'ECA chat "{self.title}" · looking for it in Emacs'
@@ -160,10 +165,6 @@ class Goatbetween:
             if view != self.shown:
                 self.emit(view.osc())
                 self.shown = view
-
-    def announce(self) -> None:
-        """Report the tab idle as it starts, before it looks for its chat."""
-        self.show(View(self.title, "idle", None, STARTING))
 
     def show_status(self, status: str) -> None:
         """Report the chat as having the ECA `status`, such as idle."""
@@ -269,7 +270,8 @@ class Goatbetween:
     def submit(self, text: str) -> bool:
         """Send `text`, unchanged, to the chat; return whether it went.
 
-        An idle chat is reported working at once, before Emacs is asked,
+        An idle chat, or a tab that has not reported yet, is reported
+        working at once, before Emacs is asked,
         so the core ties the turn to the send even while Emacs is busy:
         herdr.el waits for the core's answer to a send without serving
         anything else, so a send made from the chat's own Emacs would

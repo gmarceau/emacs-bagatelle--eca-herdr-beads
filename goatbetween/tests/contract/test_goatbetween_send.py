@@ -44,7 +44,7 @@ def set_chat(fake: FakeEmacsclient, status: str, turns: int = 0) -> None:
 def open_tab(hc_core: HcCore, fake: FakeEmacsclient, status: str) -> str:
     """Start the goatbetween on a chat with `status`; return its address once it reports it.
 
-    The tab reports idle before it has its chat: wait for its label first.
+    The tab labels itself as it gets its chat, before its first report.
     """
     set_chat(fake, status)
     address = start(hc_core, fake)

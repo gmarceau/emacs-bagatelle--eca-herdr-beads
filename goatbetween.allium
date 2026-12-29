@@ -76,7 +76,9 @@ entity Tab {
     wanted: String?
 
     status: starting | attached | ended
-    report: Report
+
+    -- Absent until the tab first reports: see StartTab.
+    report: Report?
 
     chat: Chat? when status = attached
     outcome: finished | refused when status = ended
@@ -143,19 +145,29 @@ config {
 rule StartTab {
     when: TabRequested(terminal, cwd, wanted?, parent?)
 
-    -- The tab reports idle before it has a chat: herdr.el, starting it from
-    -- the chat's own Emacs, blocks that Emacs until the first report. So an
-    -- idle report means "you can send", not "the chat is there"; being
-    -- attached is what says the chat is there.
+    -- The tab reports nothing until it is attached (ReportOnAttach), or in
+    -- trouble (ReportTrouble). The core holds a template's first message
+    -- until the tab's first report, so the task of `hc run subagent-eca
+    -- '<task>'` waits for the chat, and arrives naming its sender: see
+    -- TaskWaitsForTheChat. herdr.el starts the tab from the chat's own
+    -- Emacs, which the tab needs to find its chat: it must not hold that
+    -- Emacs until the first report.
     ensures: Tab.created(
         terminal: terminal,
         parent: parent,
         cwd: cwd,
         wanted: wanted,
         status: starting,
-        report: idle,
         lost_message: false
     )
+}
+
+rule ReportOnAttach {
+    when: tab: Tab.status transitions_to attached
+    requires: tab.report = null
+
+    -- The first report says the chat is there.
+    ensures: tab.report = report_of(tab.chat.activity)
 }
 
 rule AttachToNewChat {
@@ -345,7 +357,9 @@ rule ReportTrouble {
     -- The tab says why and keeps trying; the next answer ends the error.
     -- No answer within config.emacs_timeout counts as unreachable. Finding
     -- the chat has config.reopen_timeout more for each request it may send
-    -- ECA's servers.
+    -- ECA's servers. Reported while starting too, so trouble shows: the
+    -- core then types a first message it held, which waits for the chat
+    -- as any message does, and is lost loudly if it is not found.
     ensures: tab.report = error
 }
 
@@ -359,7 +373,7 @@ rule AcceptMessage {
 
     -- The rule dotfiles-h1r broke: the task arrived with no sender. The core
     -- names the sender only once the tab has reported, hence the guarantee
-    -- LaunchersWaitForTheChat below.
+    -- TaskWaitsForTheChat below.
     ensures: Message.created(
         recipient: tab,
         sender: sender,
@@ -371,7 +385,7 @@ rule AcceptMessage {
     -- Reported before the chat has the text, so that a wait started by the
     -- sender follows this turn and not the idle time before it.
     ensures:
-        if tab.report in {idle, error}:
+        if tab.report = null or tab.report in {idle, error}:
             tab.report = working
 }
 
@@ -387,7 +401,7 @@ rule AcceptTypedMessage {
         names_sender: false
     )
     ensures:
-        if tab.report in {idle, error}:
+        if tab.report = null or tab.report in {idle, error}:
             tab.report = working
 }
 
@@ -581,10 +595,15 @@ surface TabForAgents {
         -- The chat gets exactly the text sent, newlines and sender
         -- included.
 
-    @guarantee LaunchersWaitForTheChat
-        -- Whoever starts a tab sends nothing until the tab is attached,
-        -- and reports a failure if it ends or takes too long. Idle alone
-        -- does not mean attached.
+    @guarantee TaskWaitsForTheChat
+        -- A launcher gives the task as the template's first message, in
+        -- the same `hc run`. The core holds it until the tab's first
+        -- report, and gives up when the tab ends first or has not
+        -- reported within 60 s. A tab on a new chat reports, or ends,
+        -- within two answers of Emacs (twice config.emacs_timeout), well
+        -- inside those 60 s. When the
+        -- core gives up, `hc run` still exits 0 and says so only in
+        -- first_message.sent: the launcher reports the task unsent.
 
     @guarantee WaitFollowsTheTurn
         -- Waiting on a send to an idle tab ends when the turn it started

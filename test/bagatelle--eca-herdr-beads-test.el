@@ -121,6 +121,24 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
     (should (eq (plist-get harness :sessions) #'gm/bagatelle-eca-herdr-chats-in)))
   (should (equal (cdr (assoc "eca" herdr-agent-app-kinds)) "eca-herdr-goatbetween")))
 
+(ert-deftest gm/bagatelle-herdr-goatbetween-harness/started-without-waiting ()
+  "herdr.el starts a goatbetween with :wait nil, and other harnesses as asked.
+The goatbetween reports nothing until this Emacs gave it its chat, so
+herdr.el must not hold Emacs until the first report."
+  (let (calls)
+    ;; Innermost (depth 100), so this package's advice runs around it.
+    (advice-add 'herdr-agent-start-session :override
+                (lambda (kind _name &rest args) (push (list kind args) calls))
+                '((name . gm/bagatelle-herdr-test-record) (depth . 100)))
+    (unwind-protect
+        (progn
+          (herdr-agent-start-session "eca-herdr-goatbetween" nil :args '("--new"))
+          (herdr-agent-start-session "claude" nil :args '("x") :wait t))
+      (advice-remove 'herdr-agent-start-session 'gm/bagatelle-herdr-test-record))
+    (should (equal (reverse calls)
+                   '(("eca-herdr-goatbetween" (:args ("--new") :wait nil))
+                     ("claude" (:args ("x") :wait t)))))))
+
 (ert-deftest gm/bagatelle-herdr-send/prompts-the-entry ()
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (let ((entry (nth 4 gm/bagatelle-herdr-test-sessions)))

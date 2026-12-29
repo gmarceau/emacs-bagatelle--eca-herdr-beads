@@ -12,7 +12,7 @@ from tests.support import Background, HcCore, wait_for, wait_until
 def open_chat(hc_core: HcCore, emacs: Emacs, title: str) -> tuple[str, str]:
     """Add a fake chat `title` and its tab; return the chat id and the tab's address.
 
-    Return once the tab has the chat: it reports idle before, so wait for its label.
+    Return once the tab has the chat, as its label says.
     """
     emacs.eval('(fake-eca-add-session "/w")')
     chat_id = str(json.loads(emacs.eval(f'(fake-eca-add-chat "{title}")')))

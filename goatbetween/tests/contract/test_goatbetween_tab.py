@@ -27,7 +27,7 @@ def test_the_tab_shows_the_chat_and_follows_its_state(
     # obligation: surface-exposure.TabForAgents
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     address = start(hc_core, fake_emacsclient)
-    # The tab reports idle as it starts, then the chat's own state.
+    # The tab's first report is the chat's own state.
     wait_until(lambda: 'ECA chat "Fix the tests" · idle · no transcript here'
                in hc_core.hc("read", address), timeout=10)
     assert hc_core.get(address)["status"] == {

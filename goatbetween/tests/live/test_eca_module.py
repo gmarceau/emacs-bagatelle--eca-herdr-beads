@@ -54,7 +54,7 @@ def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
     # obligation: rule-success.ChatSendsAsItsTab
     # obligation: rule-failure.ChatWithNoTabSendsAsNobody.1
     address = open_tab(hc_core, fake_emacsclient, "idle")
-    # A tab reports idle before it has its chat: wait for its label.
+    # The tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(address).get("labels", {}), timeout=10)
     assert eca_server.command("c1", "/hc-tab") == (
         f"HC_TERMINAL_ID={address} HC_TERMINAL_SOCKET={hc_core.socket}")

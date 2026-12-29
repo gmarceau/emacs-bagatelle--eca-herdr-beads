@@ -23,7 +23,8 @@ class GoatbetweenApp(cli.Application):
     session whose workspace holds --cwd, else in any running session.
     With --new instead of CHAT, always create a new chat there, untitled:
     ECA titles it from its first prompt.  The subagent-eca template runs
-    this, and its caller then sends the task with `hc send`.
+    this: the tab reports no status until it has its chat, and herdr-core
+    holds the template's first message (the task) until then.
     Exits when the chat buffer is killed.  Text pasted (as `hc send`
     does) or typed into the tab goes to the chat as its next prompt when
     Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
