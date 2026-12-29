@@ -56,6 +56,10 @@ def throwaway_core(**extra_env: str) -> Iterator[HcCore]:
         "XDG_CONFIG_HOME": str(root / "config"),
         "XDG_DATA_HOME": str(root / "data"),
         "HC_SOCKET": str(root / "hc.sock"),
+        # hc types into a new tab once its output was still this long, or
+        # after 10 s. By default 800 ms, which a tab polling every 0.2 s
+        # never is: each test that sends would wait those 10 s.
+        "HC_SETTLE_MS": "100",
         **extra_env,
     }
     for name in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
