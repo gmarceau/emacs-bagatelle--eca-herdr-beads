@@ -29,12 +29,15 @@ def osc(title: str, status: str) -> str:
     ("waiting-approval", "blocked", "permission"),
     ("waiting-answer", "blocked", "question"),
     # goatbetween.allium, report_of: not idle, which reads as finished.
-    pytest.param("something-new", "error", None,
-                 marks=pytest.mark.xfail(strict=True, reason="dotfiles-smc.7")),
+    ("something-new", "error", None),
 ])
 def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
     view = View.of(ChatState("T", status))
     assert (view.state, view.kind) == (state, kind)
+
+
+def test_an_unknown_status_is_named() -> None:
+    assert "unknown ECA status: something-new" in view("T", "something-new").line()
 
 
 def test_status_line() -> None:

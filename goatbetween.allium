@@ -313,9 +313,8 @@ rule ReportActivity {
 
 -- Black box function report_of(activity): idle -> idle; running and
 -- stopping -> working; awaiting_approval -> blocked_on_permission;
--- awaiting_answer -> blocked_on_question; anything else -> error.
--- GAP (decided): an activity unknown here is reported idle, which waiting
--- agents read as finished.
+-- awaiting_answer -> blocked_on_question; anything else -> error, naming
+-- the activity: reported idle, waiting agents would read it as finished.
 
 -- A queued prompt starts a turn as the last one ends. The core must still see
 -- one turn end, or whoever waits on the tab never hears of it.

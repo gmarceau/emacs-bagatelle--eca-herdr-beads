@@ -30,7 +30,8 @@ ATTACH_TIMEOUT = 30.0
 
 # What eca-chat-status says -> the state herdr-core gets, the kind of
 # wait for a blocked chat, and how the status line words it.  A chat
-# that is stopping still works; an unknown status counts as idle.
+# that is stopping still works.  A status not listed here is an error
+# (see `View.of`): reported idle, it would read as a finished turn.
 STATES: dict[str, tuple[State, Kind | None, str]] = {
     "idle": ("idle", None, "idle"),
     "running": ("working", None, "working"),
@@ -52,8 +53,10 @@ class View:
 
     @classmethod
     def of(cls, chat: ChatState) -> "View":
-        """Return the view of `chat`."""
-        return cls(chat.title, *STATES.get(chat.status, STATES["idle"]))
+        """Return the view of `chat`; an error, naming it, for a status not in `STATES`."""
+        if chat.status not in STATES:
+            return cls(chat.title, "error", None, f"unknown ECA status: {chat.status}")
+        return cls(chat.title, *STATES[chat.status])
 
     @classmethod
     def error(cls, title: str, reason: str, by: str = "Emacs") -> "View":

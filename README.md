@@ -413,7 +413,9 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   with `app=eca`, so `hc ls` lists the tab as agent `eca`, with ECA's
   status mapped: running or stopping is `working`, waiting for a tool
   approval is `blocked` (kind `permission`), waiting for an answer is
-  `blocked` (kind `question`), anything else is `idle`.
+  `blocked` (kind `question`), and idle is `idle`. Any other status is
+  `error`, and the line names it: taken for `idle`, it would read as a
+  finished turn.
 - When the chat buffer is killed, the goatbetween exits 0 and the tab
   ends. When Emacs cannot be reached or answers a poll with an
   error, the line says why, the state is `error`, and it keeps
