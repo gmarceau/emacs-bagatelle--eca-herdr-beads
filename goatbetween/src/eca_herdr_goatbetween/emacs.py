@@ -1,5 +1,6 @@
 """Talk to Emacs through emacsclient."""
 
+import subprocess
 from dataclasses import dataclass
 
 from plumbum import local
@@ -34,11 +35,36 @@ class Emacs:
         may still evaluate `expr` later.
         """
         limit = self.timeout if timeout is None else timeout
-        args = (["-s", self.socket] if self.socket else []) + ["-e", expr]
         try:
-            code, out, err = local[self.client][args].run(retcode=None, timeout=limit)
+            code, out, err = local[self.client][self.args(expr)].run(retcode=None, timeout=limit)
         except ProcessTimedOut as timed_out:
             raise EmacsError(f"Emacs gave no answer within {limit:g} s") from timed_out
         if code != 0:
             raise EmacsError(f"emacsclient exited {code}: {err.strip()}")
         return str(out).strip()
+
+    def args(self, expr: str) -> list[str]:
+        """Return the arguments of an emacsclient that evaluates `expr`."""
+        return (["-s", self.socket] if self.socket else []) + ["-e", expr]
+
+    def eval_detached(self, expr: str, wait: float) -> str | None:
+        """Evaluate `expr` from an emacsclient in a session of its own.
+
+        Return what it prints, stripped, or None when it has not answered
+        within `wait` seconds: it then goes on waiting, also once this
+        process is gone.  Emacs drops a request whose emacsclient died
+        before Emacs read it, and `hc kill` signals the tab's whole
+        process group: this emacsclient is not in it, so a busy Emacs
+        still gets `expr` once it is free.  Raise `EmacsError` when
+        emacsclient fails within `wait`.
+        """
+        client = subprocess.Popen(
+            [self.client, *self.args(expr)], start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            out, err = client.communicate(timeout=wait)
+        except subprocess.TimeoutExpired:
+            return None
+        if client.returncode != 0:
+            raise EmacsError(f"emacsclient exited {client.returncode}: {err.strip()}")
+        return out.strip()

@@ -2,12 +2,13 @@
 
 import base64
 import os
+import time
 
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState, decode, elisp_string
 from eca_herdr_goatbetween.emacs import Emacs, EmacsError
-from tests.support import FakeEmacsclient
+from tests.support import FakeEmacsclient, wait_until
 
 
 def chats(fake: FakeEmacsclient) -> Chats:
@@ -94,8 +95,27 @@ def test_stop_and_close_name_the_chat(fake_emacsclient: FakeEmacsclient) -> None
     fake_emacsclient.answer_json("goatbetween-stop", {"stopped": True})
     fake_emacsclient.answer_json("goatbetween-close", {"closed": False})
     assert chats(fake_emacsclient).stop("c1")
-    assert not chats(fake_emacsclient).close("c1")
+    assert not chats(fake_emacsclient).close("c1", 5)
     assert [call[-1] for call in fake_emacsclient.calls()] == [
         '(gm/bagatelle-eca-herdr-goatbetween-stop "c1")',
         '(gm/bagatelle-eca-herdr-goatbetween-close "c1")',
     ]
+
+
+def test_a_close_emacs_answers_late_returns_and_still_reaches_emacs(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # obligation: rule-success.KillClosesTheChat
+    # A busy Emacs: the close returns at the wait, and its emacsclient
+    # goes on until Emacs answers, which here empties the answers.
+    fake_emacsclient.answer_json("goatbetween-close", {"closed": True}, sleep=0.6, then=[])
+    began = time.monotonic()
+    assert not chats(fake_emacsclient).close("c1", 0.1)
+    assert time.monotonic() - began < 0.5
+    wait_until(lambda: fake_emacsclient.answers_file.read_text() == "[]", timeout=5)
+
+
+def test_a_close_emacsclient_fails_raises_emacs_error(fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer("goatbetween-close", "", exit=1, stderr="can't find socket")
+    with pytest.raises(EmacsError, match="can't find socket"):
+        chats(fake_emacsclient).close("c1", 5)

@@ -49,7 +49,7 @@ def test_a_killed_tab_resumes_by_id_with_its_history(
 def saved_chat(emacs: Emacs, title: str) -> str:
     """Add a chat that ECA titled `title` and close it, so that only ECA keeps it."""
     chat_id = str(json.loads(emacs.eval(f'(fake-eca-add-chat "{title}")')))
-    assert Chats(emacs).close(chat_id)
+    assert Chats(emacs).close(chat_id, 10)
     return chat_id
 
 
@@ -63,6 +63,6 @@ def test_a_title_given_to_a_new_chat_survives_its_closing(emacs_daemon: Emacs) -
     # the title once a turn has ended.
     chats.submit(chat_id, "hi")
     emacs_daemon.eval(f'(fake-eca-finish "{chat_id}")')
-    assert chats.close(chat_id)
+    assert chats.close(chat_id, 10)
     assert chats.attach(chat_id, "/w") == chat_id
     assert titles(emacs_daemon) == "Given title"

@@ -514,7 +514,10 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   later and SIGKILL after a second. On the hangup (or a SIGTERM) the
   goatbetween stops the chat's turn, kills the chat buffer and exits 0,
   well before the SIGKILL. It does not wait for a poll or a send
-  Emacs has not answered yet. A tab killed while it is still finding its
+  Emacs has not answered yet. A busy Emacs closes the chat once it is
+  free: the goatbetween sends the close from an emacsclient in a
+  session of its own, which hc does not kill with the tab, and waits
+  at most half a second for the answer. A tab killed while it is still finding its
   chat (reopening a saved one can take seconds) is gone before Emacs
   answers: the goatbetween gives Emacs its pid, and Emacs closes a chat
   it opened for a goatbetween that no longer runs, as the attach ends

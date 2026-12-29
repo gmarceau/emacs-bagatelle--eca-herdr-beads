@@ -8,7 +8,7 @@ from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import saved_chat, titles
 from tests.live.test_goatbetween_send import open_chat
 from tests.live.test_goatbetween_tab import start
-from tests.support import HcCore, wait_for, wait_until
+from tests.support import Background, HcCore, wait_for, wait_until
 
 
 def stops(emacs: Emacs, chat_id: str) -> int:
@@ -52,3 +52,18 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
     hc_core.hc("kill", "--json", address)
     time.sleep(6)  # longer than the reopening takes
     assert titles(emacs_daemon) == ""
+
+
+def test_a_tab_killed_while_emacs_is_busy_closes_its_chat_once_emacs_is_free(
+    hc_core: HcCore, emacs_daemon: Emacs,
+) -> None:
+    # obligation: rule-success.KillClosesTheChat
+    _, address = open_chat(hc_core, emacs_daemon, "Busy")
+    # Emacs runs a busy loop for 3 s and answers nothing meanwhile: hc
+    # kills the tab (SIGTERM, then SIGKILL) before Emacs reads the close.
+    busy = Background(lambda: emacs_daemon.eval(
+        "(let ((end (+ (float-time) 3))) (while (< (float-time) end)))", timeout=15))
+    time.sleep(0.5)
+    hc_core.hc("kill", "--json", address)
+    busy.result()
+    wait_until(lambda: titles(emacs_daemon) == "", timeout=5)

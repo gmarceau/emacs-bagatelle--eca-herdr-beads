@@ -28,6 +28,11 @@ STARTING = "starting"
 # Seconds a send that arrives before the chat is found waits for it.
 ATTACH_TIMEOUT = 30.0
 
+# Seconds a closing tab waits for Emacs to answer the close: `hc kill`
+# sends SIGTERM half a second after the hangup and SIGKILL after a
+# second.  A busy Emacs gets the close later all the same.
+CLOSE_WAIT = 0.5
+
 # What eca-chat-status says -> the state herdr-core gets, the kind of
 # wait for a blocked chat, and how the status line words it.  A chat
 # that is stopping still works.  A status not listed here is an error
@@ -313,11 +318,13 @@ class Goatbetween:
         Nothing is reported: the tab is ending.  An error is ignored for
         the same reason.  The lock is not taken: `hc kill` gives the tab
         about a second, too little to wait for a poll or a submit that
-        Emacs does not answer.
+        Emacs does not answer.  For the same reason the close waits at
+        most `CLOSE_WAIT` seconds for Emacs; a busy Emacs closes the
+        chat once it is free, however the tab ends.
         """
         if self.chat_id is None:
             return False
         try:
-            return self.chats.close(self.chat_id)
+            return self.chats.close(self.chat_id, CLOSE_WAIT)
         except (EmacsError, ChatError):
             return False

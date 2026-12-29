@@ -111,9 +111,13 @@ class Chats:
         """Stop the running turn of chat `chat_id`; return False when none was running."""
         return bool(self.call("stop", chat_id)["stopped"])
 
-    def close(self, chat_id: str) -> bool:
-        """Stop chat `chat_id` and kill its buffer; return False when it was gone already.
+    def close(self, chat_id: str, wait: float) -> bool:
+        """Stop chat `chat_id` and kill its buffer; return whether Emacs says it did.
 
-        ECA keeps the chat on its server, where it can be resumed.
+        ECA keeps the chat on its server, where it can be resumed.  The
+        request is sent so that it outlives this process (see
+        `Emacs.eval_detached`); False when Emacs gave no answer within
+        `wait` seconds, or the chat was gone already.
         """
-        return bool(self.call("close", chat_id)["closed"])
+        printed = self.emacs.eval_detached(f"({PREFIX}close {elisp_string(chat_id)})", wait)
+        return printed is not None and bool(decode(printed)["closed"])

@@ -461,7 +461,9 @@ rule KillClosesTheChat {
     requires: tab.status = attached
     let chat = tab.chat
 
-    -- Closed, not deleted: ReopenSavedChat must find it again.
+    -- Closed, not deleted: ReopenSavedChat must find it again. Also
+    -- when Emacs is busy as the tab is killed: it closes the chat once
+    -- it is free, however the tab ended.
     ensures: chat.presence = saved
     ensures: chat.activity = idle
     ensures: tab.status = ended
