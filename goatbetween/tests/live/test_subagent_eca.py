@@ -17,8 +17,8 @@ from tests.contract.test_goatbetween_identity import as_the_chat
 from tests.live.test_goatbetween_send import finish_turn, prompts
 import pytest
 
-from tests.support import (GOATBETWEEN, SUBAGENT_ECA, HcCore, first_message, lead_tab,
-                           template_body, wait_for, wait_until)
+from tests.support import (GOATBETWEEN, PRELUDE, HcCore, first_message, lead_tab,
+                           wait_for, wait_until)
 
 REPORT = "REPORT: done — the tests pass"
 TASK = "dotfiles-x: run the tests"
@@ -32,7 +32,7 @@ def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(
     # obligation: rule-entity-creation.AcceptMessage.1
     assert emacs_daemon.socket is not None
     emacs_daemon.eval(f'(fake-eca-add-session "{tmp_path}")')
-    body = template_body(SUBAGENT_ECA)
+    body = PRELUDE.read_text()
     hc_core.add_template(
         "subagent-eca", GOATBETWEEN, "--new", "--interval", "0.2",
         "--emacsclient", shutil.which("emacsclient") or "emacsclient",

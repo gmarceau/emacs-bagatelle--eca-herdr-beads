@@ -23,10 +23,11 @@ from eca_herdr_goatbetween.osc import report
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
-# This checkout's eca-herdr skill: hcs and its templates.
+# This checkout's eca-herdr skill: hcs, and the prelude it writes into every
+# template, the body after its frontmatter.
 SKILL = REPO / "skills" / "eca-herdr"
 HCS = SKILL / "hcs"
-SUBAGENT_ECA = SKILL / "subagent-eca.md"
+PRELUDE = SKILL / "prelude.md"
 # The console script of this checkout, installed (editable) next to the
 # Python that runs the tests: never the one on PATH.
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
@@ -231,11 +232,6 @@ def lead_tab(hc_core: HcCore, log: Path) -> tuple[str, HcCore]:
         report("working", app="claude"), str(log)))["address"])
     wait_until(lambda: bool(hc_core.get(address).get("status")), timeout=10)
     return address, hc_core.as_terminal(address)
-
-
-def template_body(template: Path) -> str:
-    """Return the body of the hc template file `template`: what follows its frontmatter."""
-    return template.read_text().split("\n---\n", 1)[1]
 
 
 def first_message(lead: str, body: str, task: str) -> str:

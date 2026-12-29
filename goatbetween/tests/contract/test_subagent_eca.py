@@ -1,7 +1,7 @@
 """Layer 2: the subagent-eca template on a real core, on the fake emacsclient.
 
 The template's body is the subagent protocol (this repo's
-skills/eca-herdr/subagent-eca.md); its command starts a
+skills/eca-herdr/prelude.md, which hcs writes into every template); its command starts a
 goatbetween on a new chat (`--new`).  `hc run subagent-eca '<task>'`
 gives the task as the template's first message, which the core holds
 until the herdr tab's first report: the tab makes none until it has its chat,
@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from tests.support import (GOATBETWEEN, SUBAGENT_ECA, FakeEmacsclient, HcCore, first_message,
-                           lead_tab, template_body, wait_until)
+from tests.support import (GOATBETWEEN, PRELUDE, FakeEmacsclient, HcCore, first_message,
+                           lead_tab, wait_until)
 
 TASK = "dotfiles-x: do it"
 
@@ -28,9 +28,9 @@ SLOW_CREATE = 2
 def add_subagent_eca(hc_core: HcCore, fake: FakeEmacsclient) -> str:
     """Give the core the subagent-eca template, running the goatbetween on `fake`.
 
-    Its body is the real template's; return that body.
+    Its body is the real prelude, as hcs writes it; return that body.
     """
-    body = template_body(SUBAGENT_ECA)
+    body = PRELUDE.read_text()
     hc_core.add_template(
         "subagent-eca", "env", f"FAKE_EMACSCLIENT_LOG={fake.log}",
         f"FAKE_EMACSCLIENT_ANSWERS={fake.answers_file}",

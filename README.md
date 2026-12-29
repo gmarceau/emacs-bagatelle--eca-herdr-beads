@@ -305,8 +305,8 @@ Prerequisites:
    ln -sf <skill dir>/hcs ~/.local/bin/hcs
    ```
 
-   `hcs launch` links its templates into
-   `~/.config/herdr-core/templates/` itself. `hcs tab`, run from an ECA
+   `hcs launch` writes its templates into
+   `~/.config/herdr-core/templates/` itself, at each launch. `hcs tab`, run from an ECA
    chat, gives the chat its herdr tab, so it can lead children. `hcs
    --skill` prints how agents are meant to use it.
 
@@ -715,9 +715,10 @@ goatbetween does from its first poll.
 `eca-herdr-goatbetween --new` (instead of a CHAT) always creates a new
 chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
-runs it from the hc core's `PATH` (see [Install](#install)); it lives in
-this repo's `skills/eca-herdr/`. Its body is the subagent protocol, the
-same as in the Claude templates beside it (`subagent.md`). One `hc run`
+runs it from the hc core's `PATH` (see [Install](#install)); `hcs`
+(this repo's `skills/eca-herdr/`) writes it at each launch. Its body is
+the subagent protocol, `prelude.md` beside `hcs`, the same as in the
+Claude templates. One `hc run`
 from the caller's own herdr tab starts the subagent and gives it its
 task (`hcs launch --agent eca` runs the same):
 

@@ -20,8 +20,8 @@ import pytest
 from plumbum import local
 
 from tests.conftest import throwaway_core
-from tests.support import (GOATBETWEEN, HC, HCS, SUBAGENT_ECA, FakeEmacsclient, HcCore,
-                           first_message, lead_tab, template_body, wait_until)
+from tests.support import (GOATBETWEEN, HC, HCS, PRELUDE, FakeEmacsclient, HcCore,
+                           first_message, lead_tab, wait_until)
 
 # Seconds the goatbetween takes to start. Long enough that a task sent
 # before the chat is there would show.
@@ -115,7 +115,7 @@ def test_a_launched_task_names_its_sender(
     out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1")
     assert out == f"w1: started {goat_core.get('w1')['address']}\n"
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
-    body = template_body(SUBAGENT_ECA)
+    body = PRELUDE.read_text()
     assert fake_emacsclient.submitted() == [first_message(lead, body, "w1")]
 
 

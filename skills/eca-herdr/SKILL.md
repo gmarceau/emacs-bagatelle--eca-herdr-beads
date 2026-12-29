@@ -54,9 +54,10 @@ first.
 | `claude-fable-high`, `-medium`, `-low` | Fable: writing docs and prose |
 | `eca` | a new ECA chat in Emacs, with a goatbetween as its herdr tab |
 
-A bead's `Model:` line names its agent. For another CLI or model, copy
-`subagent.md` (beside `hcs`) to a new template with another `command:`, and
-add it to `TEMPLATES` in `hcs`.
+A bead's `Model:` line names its agent. For another CLI or model, add one
+entry to `AGENTS` in `hcs`: its template name, its command (interactive) and
+its description. Every agent gets the same prelude, `prelude.md` beside `hcs`;
+`hcs launch` writes the template where hc reads it.
 
 ## A VM
 
