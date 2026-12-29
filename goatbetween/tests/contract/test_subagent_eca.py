@@ -59,7 +59,7 @@ def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_call
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "Empty chat", "status": "idle"})
     body = add_subagent_eca(hc_core, fake_emacsclient)
-    assert body.strip().startswith("You are a subagent.")
+    assert body.strip().startswith("You are a subagent")
     lead, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
 
     worker = run_subagent_eca(as_lead, tmp_path)

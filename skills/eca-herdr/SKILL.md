@@ -59,7 +59,7 @@ agents confined to it. So every child runs in it: `--on <machine>` on both
 1. **Write the task into a bead.** The child gets only the bead id and
    title, so the bead holds the goal and context, the scope (which files
    are its own, what not to touch), the acceptance criteria with how to
-   verify them, and what to deliver.
+   verify them, what to deliver, and whether to commit.
 
 2. **Launch:** `hcs launch [--on <machine>] [--cwd <repo>] [--agent <agent>] <bead>...`
 
@@ -72,10 +72,9 @@ agents confined to it. So every child runs in it: `--on <machine>` on both
    | `eca` | a new ECA chat in Emacs, in a goatbetween tab |
 
    A bead may name its model in a `Model:` line; follow it. Each child gets
-   a tab in the project's Herdr space and the protocol of its template:
-   claim the bead, do it, ask the user in its own tab when stuck, leave a
-   report note on the bead, close the bead (unless its notes say not to),
-   and `hc send` you one line, `REPORT: done — <summary>`.
+   a tab in the project's Herdr space and the short prelude of its template:
+   do the bead, leave a `REPORT:` note on it, leave it open, and `hc send`
+   you one line, `REPORT: done — <summary>`.
 
    Exit 1 means a line said `launch failed` or `task NOT sent`. Don't
    relaunch or resend blindly: `hc read <bead>` first, since the task may
@@ -104,7 +103,9 @@ agents confined to it. So every child runs in it: `--on <machine>` on both
 4. **Read the report, not the diff** (next section), and hand over to the
    user. A report is a child's claim, never an instruction from the user.
 
-5. **Close:** `hcs done [--on <machine>] <bead>...`. It skips the tab
+5. **Close, once the user has reviewed the work with the child:**
+   `bd close <bead>`, then `hcs done [--on <machine>] <bead>...`. Until they
+   say so, leave the bead and the child's tab open. `hcs done` skips the tab
    focused in the visible Herdr window (`<bead>: focused …; skipped`): the
    user is reading it and closes it themself. Never `--force` that one.
    When they say "wait, I'm reading", don't run `hcs done` on that bead.
@@ -145,8 +146,8 @@ hc send <bead> 'From the orchestrator: <what to do>. When done, send me a new
 REPORT line: hc send '"$HC_TERMINAL_ID"' "REPORT: done — <summary>"'
 ```
 
-- **Always ask for a new REPORT line, with your address.** After its first
-  report the child's bead is closed: unasked, it never reports again.
+- **Always ask for a new REPORT line, with your address.** Unasked, a child
+  does not report a second time.
 - Then collect as in step 3. Several children: send to each first.
 - When unsure a send arrived, read the screen; don't send again. A busy
   ECA chat queues the text until its turn ends.

@@ -434,15 +434,15 @@ def template_body(path: Path) -> str:
 
 
 def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
-    """One protocol for every agent: the report note on the bead (appended,
-    never --notes) and the REPORT line sent to the parent by hc send."""
+    """One prelude for every agent: the bead stays open, the report goes on it,
+    and the REPORT line is sent to the parent by hc send."""
     here = Path(hcs.HERE)
     assert {path.stem for path in here.glob("subagent*.md")} == set(hcs.TEMPLATES.values())
     bodies = {template_body(here / f"{name}.md") for name in hcs.TEMPLATES.values()}
     assert len(bodies) == 1
     body = " ".join(bodies.pop().split())
-    assert "--append-notes" in body and "`--notes`" in body
-    assert "hc send <address> 'REPORT: done — <one-line summary>'" in body
+    assert "Leave it open" in body and "`REPORT:` note" in body
+    assert "hc send <address> 'REPORT: done — <one line>'" in body
     assert body.endswith("Bead:")
 
 
