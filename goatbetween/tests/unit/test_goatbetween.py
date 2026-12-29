@@ -240,7 +240,7 @@ def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> 
     """herdr-core holds a template's first message until the tab's first
     report: that report must say the chat is there."""
     reports: list[str] = []
-    labels: list[str] = []
+    labels: list[str | None] = []
     chats = SlowChats(reports)
     goat = Goatbetween(chats, "Fix", "/w", reports.append,
                        label=lambda chat_id: labels.append(f"{chat_id} {len(reports)}"))
@@ -263,7 +263,7 @@ def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
     """A send right after the tab started reports working, then goes once
     the chat is found and the tab labelled."""
     reports: list[str] = []
-    labels: list[str] = []
+    labels: list[str | None] = []
     chats = SlowChats(reports)
     goat = Goatbetween(chats, "Fix", "/w", reports.append, label=labels.append)
     submit = threading.Thread(target=goat.submit, args=("go",))
@@ -471,7 +471,7 @@ def test_the_tab_is_labelled_once_with_the_chat_before_it_reports(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: when-set.AttachToOpenChat.Tab.chat
-    labels: list[tuple[str, int]] = []
+    labels: list[tuple[str | None, int]] = []
     reports: list[str] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        reports.append, label=lambda c: labels.append((c, len(reports))))
@@ -482,9 +482,9 @@ def test_the_tab_is_labelled_once_with_the_chat_before_it_reports(
 
 
 def test_a_failed_label_shows_and_is_tried_again(fake_emacsclient: FakeEmacsclient) -> None:
-    tries: list[str] = []
+    tries: list[str | None] = []
 
-    def label(chat_id: str) -> None:
+    def label(chat_id: str | None) -> None:
         tries.append(chat_id)
         if len(tries) == 1:
             raise HcError("hc label exited 1: no such terminal")
@@ -508,13 +508,14 @@ def test_a_chat_with_a_tab_already_is_refused_and_left_open(
     # obligation: rule-success.RefuseChatThatHasATab
     # obligation: when-presence.Tab.chat
     # obligation: entity-optional.Tab.chat
-    labels: list[str] = []
+    labels: list[str | None] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=labels.append, others=lambda c: ["t5"])
     fake_emacsclient.answer_chat("Fix", "idle")
     with pytest.raises(ChatError, match="this chat already has tab t5"):
         goat.step()
-    assert labels == []
+    # Labelled before hc is asked, so a tab attaching at once sees it; then taken off.
+    assert labels == ["c1", None]
     assert not goat.close()
     assert fake_emacsclient.called("close") == 0
 
@@ -534,7 +535,7 @@ def test_a_chat_whose_tabs_hc_cannot_list_is_refused(fake_emacsclient: FakeEmacs
 def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-failure.RefuseChatThatHasATab.3
     asked: list[str] = []
-    labels: list[str] = []
+    labels: list[str | None] = []
 
     def others(chat_id: str) -> list[str]:
         asked.append(chat_id)

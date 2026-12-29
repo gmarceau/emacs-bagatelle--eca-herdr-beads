@@ -57,10 +57,11 @@ def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs
     # The tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(first)["labels"], timeout=15)
     second = start(hc_core, emacs_daemon, chat_id, name="second")
-    wait_until(lambda: hc_core.get(second)["state"] == "finished"
-               or "eca.chat" in hc_core.get(second)["labels"], timeout=15)
+    wait_until(lambda: hc_core.get(second)["state"] == "finished", timeout=15)
     got = hc_core.get(second)
     assert (got["state"], got["exit_code"]) == ("finished", 1)
+    # It labelled itself before asking hc, and took the label off again.
+    assert "eca.chat" not in got["labels"]
     assert f"this chat already has tab {first}" in hc_core.hc("read", second)
     # Ending the refused tab left the chat open, and its first tab live.
     assert hc_core.get(first)["state"] == "live"

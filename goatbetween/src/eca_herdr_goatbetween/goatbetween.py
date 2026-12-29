@@ -118,14 +118,18 @@ class Goatbetween:
     chat and arrives naming its sender.  A send that arrives before the
     chat is found waits up to `attach_timeout` seconds for it.  Once the
     chat is found, `label` gets its id, to label the tab with it
-    (nothing to do outside a tab).
-    Before that, `others` gets the id too, and returns the other live
-    tabs of the chat: with one, the tab is refused (see `poll`).
+    (nothing to do outside a tab), and None to take the label off.
+    Then `others` gets the id too, and returns the other live tabs of
+    the chat: with one, the tab is refused (see `poll`).
     A `chat` of None stands for a new chat, created on the first poll.
+
+    `chat_id` is the chat this tab has: a chat it found is its own only
+    once no other tab has it, so a stop or a close before that leaves
+    the chat alone.
     """
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
-                 label: Callable[[str], None] | None = None,
+                 label: Callable[[str | None], None] | None = None,
                  others: Callable[[str], list[str]] | None = None,
                  attach_timeout: float = ATTACH_TIMEOUT) -> None:
         self.chats = chats
@@ -135,6 +139,8 @@ class Goatbetween:
         self.label = label
         self.others = others
         self.labelled = label is None
+        # The chat found, and the chat this tab has: the same once no other tab has it.
+        self.found: str | None = None
         self.chat_id: str | None = None
         self.shown: View | None = None
         self.title = self.starting_title(chat)
@@ -198,21 +204,29 @@ class Goatbetween:
         answers with an error and `HcError` when labelling fails.
 
         A chat that has a live tab already gets no second one: raise
-        `ChatError` naming that tab, and forget the chat, so that ending
-        this tab leaves the chat open for the first.  When hc cannot
-        tell, refuse too.  A chat open in Emacs with no tab gets this one.
+        `ChatError` naming that tab, take the label off and forget the
+        chat, so that ending this tab leaves the chat open for the
+        first.  The tab labels itself before it asks hc, so of two tabs
+        attaching to one chat at once at least one sees the other: both
+        may be refused, never both kept.  When hc cannot tell, refuse
+        too.  A chat open in Emacs with no tab gets this one.
 
         A new chat that Emacs did not create raises `ChatError`: when
         Emacs did not answer in time it may create it all the same, and
         asking again could make a second one.
         """
-        if self.chat_id is None:
-            self.chat_id = self.create() if self.chat is None else self.chats.attach(self.chat, self.cwd)
-            if self.chat is not None and self.others is not None:
-                self.refuse_if_taken(self.chat_id, self.others)
+        if self.found is None:
+            if self.chat is None:
+                self.found = self.chat_id = self.create()
+            else:
+                self.found = self.chats.attach(self.chat, self.cwd)
         if not self.labelled and self.label is not None:
-            self.label(self.chat_id)
+            self.label(self.found)
             self.labelled = True
+        if self.chat_id is None:
+            if self.others is not None:
+                self.refuse_if_taken(self.found, self.others)
+            self.chat_id = self.found
         self.attached.set()
         return self.chats.state(self.chat_id)
 
@@ -231,15 +245,27 @@ class Goatbetween:
             raise ChatError(f"could not create a new chat: {err}") from err
 
     def refuse_if_taken(self, chat_id: str, others: Callable[[str], list[str]]) -> None:
-        """Raise `ChatError`, forgetting the chat, when `others` names a tab of `chat_id`."""
+        """Raise `ChatError`, forgetting the chat, when `others` names a tab of `chat_id`.
+
+        The error names that tab, and says when hc could not take this
+        tab's label off.
+        """
         try:
             taken = others(chat_id)
         except HcError as err:
-            self.chat_id = None
-            raise ChatError(f"cannot tell whether chat {chat_id} has a tab already: {err}") from err
-        if taken:
-            self.chat_id = None
-            raise ChatError(f"this chat already has tab {taken[0]}")
+            why = f"cannot tell whether chat {chat_id} has a tab already: {err}"
+        else:
+            if not taken:
+                return
+            why = (f"this chat already has tab {taken[0]}"
+                   " (if that tab was attaching too, it is refused as well)")
+        self.found = None
+        if self.labelled and self.label is not None:
+            try:
+                self.label(None)
+            except HcError as err:
+                why += f"; and the label eca.chat={chat_id} stays on this tab: {err}"
+        raise ChatError(why)
 
     def report(self, chat: ChatState) -> None:
         """Report the state of the live `chat`.

@@ -215,7 +215,9 @@ rule RefuseChatThatHasATab {
     -- The error names the tab the chat has: use that one. Only live tabs
     -- count, and when hc cannot list them, or gives no answer within
     -- config.hc_timeout, the tab is refused too. Ending
-    -- the refused tab leaves the chat open for the first.
+    -- the refused tab leaves the chat open for the first. Of two tabs
+    -- created for one chat at once, each may count the other: both may
+    -- be refused, never both attached.
     ensures: tab.status = ended
     ensures: tab.outcome = refused
 }
@@ -514,7 +516,8 @@ rule KillBeforeAttach {
 
     -- The core force-kills the tab about a second after the hangup, before
     -- a slow reopening ends: Emacs closes a chat it opened for a tab that is
-    -- gone by then. A chat that was open before the tab came stays open.
+    -- gone by then. A chat that was open before the tab came stays open,
+    -- also when the tab is killed while it checks for another tab.
     ensures: tab.status = ended
     ensures: tab.outcome = finished
 }

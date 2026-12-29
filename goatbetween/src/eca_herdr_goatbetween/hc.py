@@ -67,10 +67,16 @@ class OwnTab:
             raise HcError(f"hc {args[0]} exited {code}: {stderr.strip()}")
         return str(out)
 
-    def label(self, chat_id: str) -> None:
-        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails or hangs."""
-        self.run("label", "--json", self.terminal,
-                 f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}")
+    def label(self, chat_id: str | None) -> None:
+        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails or hangs.
+
+        A `chat_id` of None takes both labels off (`key=` removes one).
+        """
+        if chat_id is None:
+            self.run("label", "--json", self.terminal, f"{CHAT_LABEL}=", f"{SOCKET_LABEL}=")
+        else:
+            self.run("label", "--json", self.terminal,
+                     f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}")
 
     def others(self, chat_id: str) -> list[str]:
         """Return the addresses of the live tabs, other than this one, of chat `chat_id`.

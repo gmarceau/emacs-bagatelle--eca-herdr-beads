@@ -35,6 +35,12 @@ def test_label_names_the_chat_and_the_socket_on_that_core(tmp_path: Path) -> Non
         "/s/hc.sock", "label", "--json", "t7", "eca.chat=chat-1", "eca.socket=/s/hc.sock"]
 
 
+def test_label_none_takes_both_labels_off(tmp_path: Path) -> None:
+    OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path)).label(None)
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "/s/hc.sock", "label", "--json", "t7", "eca.chat=", "eca.socket="]
+
+
 def test_a_failed_label_raises(tmp_path: Path) -> None:
     with pytest.raises(HcError, match="exited 3"):
         OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=3)).label("chat-1")
