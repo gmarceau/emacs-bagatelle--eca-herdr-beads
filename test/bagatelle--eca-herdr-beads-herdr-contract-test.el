@@ -126,20 +126,31 @@ Its program is not a harness: the reported app makes it an agent, and
                                                  (herdr-agents)))
                      "eca")))))
 
+(defvar gm/bagatelle-herdr-contract--saved nil
+  "Maps a directory to the chats ECA's servers keep, in the resume tests.")
+
 (defmacro gm/bagatelle-herdr-contract-resuming (chats &rest body)
   "Run BODY where the directories' open ECA chats are CHATS, on the fixture core.
 CHATS maps a directory to the chats `gm/bagatelle-eca-herdr-chats-in'
-answers for it.  The core is the fixture `terminal-list', whose tab t6
-is labelled eca.chat=c1.  Within BODY, `asked' lists the directories
-asked for, `offered' the choices the picker offered, and `prompted'
-the prompts of `read-string'; the picker takes the last choice."
+answers for it.  The chats ECA's servers keep are those
+`gm/bagatelle-herdr-contract--saved' maps a directory to, as
+`gm/bagatelle-eca-herdr-saved-chats-in' answers them.  The core is the
+fixture `terminal-list', whose tab t6 is labelled eca.chat=c1.  Within
+BODY, `asked' lists the directories asked for, `asked-servers' those
+the servers were asked for, `offered' the choices the picker offered,
+and `prompted' the prompts of `read-string'; the picker takes the
+last choice."
   (declare (indent 1) (debug t))
-  `(let (asked offered prompted)
+  `(let (asked asked-servers offered prompted)
      (gm/bagatelle-herdr-contract-with-core "terminal-list"
        (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
                   (lambda (directory)
                     (push directory asked)
                     (cdr (assoc directory ,chats))))
+                 ((symbol-function 'gm/bagatelle-eca-herdr-saved-chats-in)
+                  (lambda (directory)
+                    (push directory asked-servers)
+                    (cdr (assoc directory gm/bagatelle-herdr-contract--saved))))
                  ((symbol-function 'completing-read)
                   (lambda (_prompt collection &rest _)
                     (setq offered (all-completions "" collection))
@@ -175,7 +186,41 @@ herdr.el would otherwise ask for a session reference."
   (gm/bagatelle-herdr-contract-resuming '(("/w" ("c1" "Has a tab" (0 300))))
     (let ((err (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
                              :type 'user-error)))
-      (should (string-match-p "already has a tab" (cadr err))))
+      (should (string-match-p "already has a tab" (cadr err)))
+      (should-not (string-match-p "open" (cadr err))))
+    (should-not offered)
+    (should-not prompted)))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-offers-closed-chats-too ()
+  "The picker offers the chats ECA's servers keep, merged with the open ones.
+A chat both open and kept by its server is offered once; a kept chat
+with a live tab is left out; newest first; each server asked once."
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  (let ((gm/bagatelle-herdr-contract--saved '(("/w" ("c2" "Fix the tests" (0 50)) ("c4" "Closed" (0 150))
+                  ("c1" "Has a tab" (0 400))))))
+    (gm/bagatelle-herdr-contract-resuming
+        '(("/w" ("c3" "Open" (0 200)) ("c2" "Fix the tests" (0 100))))
+      (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c2"))
+      (should (= (length offered) 3))
+      (should (equal (mapcar (lambda (choice) (car (last (split-string choice))))
+                             offered)
+                     '("c3" "c4" "c2")))
+      (should (equal asked-servers '("/w"))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-of-closed-chats-after-every-open-one-tabbed ()
+  "With every open chat tabbed, a closed chat is still on offer."
+  (let ((gm/bagatelle-herdr-contract--saved '(("/w" ("c4" "Closed" (0 150))))))
+    (gm/bagatelle-herdr-contract-resuming '(("/w" ("c1" "Has a tab" (0 300))))
+      (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c4")))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-with-a-failing-server-is-user-error ()
+  "A server that fails or does not answer in time makes resuming fail.
+It is not a shorter list, and nothing is offered."
+  (gm/bagatelle-herdr-contract-resuming '(("/w" ("c2" "Fix the tests" (0 100))))
+    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-saved-chats-in)
+               (lambda (_) (user-error "The ECA server of /w failed chat/list"))))
+      (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
+                    :type 'user-error))
     (should-not offered)
     (should-not prompted)))
 

@@ -780,14 +780,20 @@ ECA chats through their goatbetween tabs, like any other agent:
   runs `eca-herdr-goatbetween --new` in the project: a new chat, in the
   ECA session whose workspace holds it; with no such session it fails.
   Resuming runs `eca-herdr-goatbetween CHAT`; its picker offers the
-  live ECA chats of the directory's sessions, newest first
-  (`gm/bagatelle-eca-herdr-chats-in`), less those that already have a
-  live goatbetween tab, matched by the tab's `eca.chat` label
-  (`gm/bagatelle-herdr-resumable-chats`). When every open chat has a
-  tab, resuming is a `user-error` that says there is none to resume;
-  when herdr-core cannot list its tabs, it fails rather than offer every
-  chat. The goatbetween still refuses a chat that has a tab. Chats ECA
-  keeps on its server but that are not open in Emacs are not offered.
+  ECA chats of the directory's sessions, newest first: those open in
+  Emacs (`gm/bagatelle-eca-herdr-chats-in`) and those closed but kept by
+  the sessions' ECA servers (`chat/list`,
+  `gm/bagatelle-eca-herdr-saved-chats-in`), each once, less those that
+  already have a live goatbetween tab, matched by the tab's `eca.chat`
+  label (`gm/bagatelle-herdr-resumable-chats`). Picking a closed chat
+  reopens it with its history. Only the servers of the sessions that
+  hold the directory are asked, each waited for at most
+  `gm/bagatelle-eca-herdr-open-timeout` seconds; one that fails or does
+  not answer in time is a `user-error` that names it. ECA's own subagent
+  chats are not offered (`chat/list` leaves them out). When every chat
+  has a tab, resuming is a `user-error` that says there is none to
+  resume; when herdr-core cannot list its tabs, it fails rather than
+  offer every chat. The goatbetween still refuses a chat that has a tab.
 - herdr.el normally holds Emacs, on start and resume, until the new tab
   reports its status. A goatbetween reports nothing until this same
   Emacs gave it its chat, so the two would wait on each other: the

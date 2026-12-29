@@ -360,13 +360,41 @@ or does not answer."
 
 (defun gm/bagatelle-eca-herdr--saved-chats (session)
   "Return the chats ECA SESSION's server keeps, open or not, as plists.
-Each is (:session SESSION :id ID :title TITLE)."
-  (mapcar (lambda (saved)
-            (list :session session
-                  :id (plist-get saved :id)
-                  :title (plist-get saved :title)))
+Each is the server's plist for it, :id, :title, :updatedAt and the
+rest, after :session SESSION."
+  (mapcar (lambda (saved) (append (list :session session) saved))
           (plist-get (gm/bagatelle-eca-herdr--server-request session "chat/list" nil)
                      :chats)))
+
+(defun gm/bagatelle-eca-herdr-saved-chats-in (directory)
+  "Return the chats kept by the ECA servers whose workspace holds DIRECTORY.
+Each is a list of its id, its title and the time it was last updated
+\(else made), newest first, as `gm/bagatelle-eca-herdr-chats-in'
+answers.  A server lists its open chats too, and leaves out ECA's own
+subagent chats.  A server keeps only the chats of its own workspace, so
+only the sessions that hold DIRECTORY are asked, each waited for at most
+`gm/bagatelle-eca-herdr-open-timeout' seconds.  One that fails or does
+not answer in time is a `user-error' that names it: a shorter list would
+look complete.  Answer nil when ECA is not loaded or runs no session."
+  (when (bound-and-true-p eca--sessions)
+    (let ((chats
+           (mapcan
+            (lambda (session)
+              (when (seq-some (lambda (folder)
+                                (gm/bagatelle-eca-herdr--dir-holds-p folder directory))
+                              (eca--session-workspace-folders session))
+                (mapcar (lambda (saved)
+                          (let ((millis (or (plist-get saved :updatedAt)
+                                            (plist-get saved :createdAt)
+                                            0)))
+                            (list (plist-get saved :id) (plist-get saved :title)
+                                  (seconds-to-time (/ millis 1000.0)))))
+                        (condition-case err
+                            (gm/bagatelle-eca-herdr--saved-chats session)
+                          (error (user-error "%s" (error-message-string err)))))))
+            (eca-vals eca--sessions))))
+      (sort (seq-filter #'car chats)
+            (lambda (a b) (time-less-p (nth 2 b) (nth 2 a)))))))
 
 (defun gm/bagatelle-eca-herdr--reopen-by-id (chat-id cwd)
   "Reopen the saved chat CHAT-ID from the ECA server that keeps it.

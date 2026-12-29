@@ -655,21 +655,28 @@ surface TabForPeople {
 -- from the dashboard, the other worktrees of its repository.
 surface ResumeInHerdr {
     facing person: Terminal
-    context chat: Chat where presence = open and tab = null
+    context chat: Chat where tab = null
 
     exposes:
         chat.id
         chat.title
 
     @guarantee OffersOnlyChatsWithoutATab
-        -- Offered: the open chats of the sessions whose folders hold one
-        -- of the directories, newest first, less each chat a live tab's
-        -- eca.chat label names. RefuseChatThatHasATab stays the guard
-        -- for a tab that came since. When the directories have open
-        -- chats but each has a tab, the picker says there is none to
-        -- resume rather than ask for an id; with no open chat at all it
-        -- asks for an id, as for a saved chat. When the core cannot list
-        -- its tabs, the picker fails rather than offer every chat.
+        -- Offered: the chats of the sessions whose folders hold one of
+        -- the directories, open in Emacs or saved (a server's chat/list,
+        -- which leaves out ECA's own subagent chats and keeps only its
+        -- workspace's), each once, newest first, less each chat a live
+        -- tab's eca.chat label names. Picking a saved chat reopens it
+        -- with its history (ReopenSavedChat). Only the servers of those
+        -- sessions are asked, once per pick, each waited for at most
+        -- config.reopen_timeout; one that fails or does not answer in
+        -- time makes the picker fail with its name, rather than offer a
+        -- shorter list. RefuseChatThatHasATab stays the guard for a tab
+        -- that came since. When the directories have chats but each has
+        -- a tab, the picker says there is none to resume rather than
+        -- ask for an id; with no chat at all it asks for an id. When the
+        -- core cannot list its tabs, the picker fails rather than offer
+        -- every chat.
 }
 
 surface ChatInEca {

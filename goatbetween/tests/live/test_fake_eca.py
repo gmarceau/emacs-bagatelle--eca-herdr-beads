@@ -9,6 +9,7 @@ server ($ECA) is missing.
 """
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Protocol
@@ -115,3 +116,24 @@ def test_the_fake_eca_server_answers_as_a_real_one(
         assert journey(RealServer(real)) == expected
     finally:
         real.stop()
+
+
+def test_a_real_servers_chat_list_dates_each_chat_in_milliseconds(tmp_path: Path) -> None:
+    """herdr.el's resume picker sorts closed chats by chat/list's updatedAt,
+    which its unit tests take for milliseconds since the epoch, with the
+    chat's id and title beside it."""
+    require_eca()
+    real = EcaServer(tmp_path / "eca", MODULE, {})
+    try:
+        real.start()
+        server = RealServer(real)
+        chat = server.new_chat()
+        before = time.time() * 1000
+        server.prompt(chat)
+        server.request("chat/update", {"chatId": chat, "title": "Dated"})
+        listed = server.request("chat/list", {})["chats"]
+        after = time.time() * 1000
+    finally:
+        real.stop()
+    assert [(entry["id"], entry["title"]) for entry in listed] == [(chat, "Dated")]
+    assert before - 1000 <= listed[0]["updatedAt"] <= after

@@ -267,7 +267,8 @@ list of its method, its params and its success callback."
 
 (defmacro gm/bagatelle-eca-herdr-test-with-server (saved &rest body)
   "Run BODY with fake sessions /a and /w whose servers keep SAVED chats.
-SAVED is an alist of (FOLDER . CHATS), each chat an id or (ID . TITLE).  `requests' (bound in BODY)
+SAVED is an alist of (FOLDER . CHATS), each chat an id, (ID . TITLE), or
+the plist chat/list answers for it.  `requests' (bound in BODY)
 collects each (FOLDER METHOD), oldest first, and `waits' each request's
 `eca-api-response-timeout', newest first; `opened' is the buffer
 chat/open made, and `shown' is non-nil once ECA would have shown it.
@@ -292,9 +293,10 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                           ("chat/list"
                            (list :chats (vconcat
                                          (mapcar (lambda (chat)
-                                                   (if (consp chat)
-                                                       (list :id (car chat) :title (cdr chat))
-                                                     (list :id chat)))
+                                                   (cond ((keywordp (car-safe chat)) chat)
+                                                         ((consp chat)
+                                                          (list :id (car chat) :title (cdr chat)))
+                                                         (t (list :id chat))))
                                                  (cdr (assoc session ,saved))))))
                           ("chat/open"
                            (when gm/bagatelle-eca-herdr-test--slow
@@ -554,6 +556,37 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
           (should-not (gm/bagatelle-eca-herdr-chats-in "/elsewhere")))
         (let ((eca--sessions nil))
           (should-not (gm/bagatelle-eca-herdr-chats-in "/w")))))))
+
+;; chat/list's :updatedAt and :createdAt are milliseconds since the epoch.
+(ert-deftest gm/bagatelle-eca-herdr-saved-chats-in/the-holding-servers-chats-newest-first ()
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  (gm/bagatelle-eca-herdr-test-with-server
+      '(("/w" (:id "old" :title "Old one" :updatedAt 100000)
+              (:id "new" :title "New one" :updatedAt 300000)
+              (:id "made" :title "Never updated" :createdAt 200000)
+              (:id "bare"))
+        ("/a" (:id "far" :title "Elsewhere" :updatedAt 400000)))
+    (let ((gm/bagatelle-eca-herdr-open-timeout 3))
+      (should (equal (mapcar (lambda (chat) (list (nth 0 chat) (nth 1 chat)
+                                                  (float-time (nth 2 chat))))
+                             (gm/bagatelle-eca-herdr-saved-chats-in "/w/sub"))
+                     '(("new" "New one" 300.0) ("made" "Never updated" 200.0)
+                       ("old" "Old one" 100.0) ("bare" nil 0.0))))
+      ;; Only the servers whose workspace holds the directory are asked.
+      (should (equal requests '(("/w" "chat/list"))))
+      (should (equal waits '(3)))
+      (should-not (gm/bagatelle-eca-herdr-saved-chats-in "/elsewhere"))
+      (let ((eca--sessions nil))
+        (should-not (gm/bagatelle-eca-herdr-saved-chats-in "/w"))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-saved-chats-in/a-failing-server-is-a-user-error ()
+  ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutATab
+  (gm/bagatelle-eca-herdr-test-with-server '(("/w" "c1"))
+    (let ((gm/bagatelle-eca-herdr-test--down '("/w"))
+          (gm/bagatelle-eca-herdr-open-timeout 3))
+      (should (equal (cadr (should-error (gm/bagatelle-eca-herdr-saved-chats-in "/w")
+                                         :type 'user-error))
+                     "The ECA server of /w failed chat/list (waiting at most 3s): Server down")))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-open-limit/one-request-per-server-and-one ()
   ;; obligation: rule-success.ReportTrouble
