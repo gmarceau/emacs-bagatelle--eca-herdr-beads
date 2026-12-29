@@ -12,26 +12,17 @@ from pathlib import Path
 
 import pytest
 
-from eca_herdr_goatbetween.chat import ChatError, Chats
+from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import titles
 from tests.live.test_goatbetween_send import open_chat, prompts
-from tests.live.test_goatbetween_tab import start
+from tests.live.test_goatbetween_tab import refusal, start
 from tests.support import Background, HcCore, wait_until
 
 
 def gap(bead: str) -> pytest.MarkDecorator:
     """Mark a test of behaviour that BEAD is to bring."""
     return pytest.mark.xfail(raises=AssertionError, strict=True, reason=bead)
-
-
-def refusal(emacs: Emacs, chat: str, cwd: str) -> str | None:
-    """Attach to `chat` from `cwd`; return why Emacs refused, None if it did not."""
-    try:
-        Chats(emacs).attach(chat, cwd)
-    except ChatError as err:
-        return str(err)
-    return None
 
 
 def saved_chat(emacs: Emacs, title: str) -> str:
@@ -47,31 +38,6 @@ def break_server(emacs: Emacs, folder: str) -> None:
     emacs.eval("(advice-add 'eca-api-request-sync :before (lambda (session &rest _)"
                f' (when (equal (fake-eca-session-folders session) \'("{folder}"))'
                ' (error "server down"))))')
-
-
-def folders_with_chats(emacs: Emacs) -> str:
-    """Return the folders of the sessions that have a chat, as Emacs prints them."""
-    return emacs.eval("(mapcan (lambda (s) (when (fake-eca-session-chats s)"
-                      " (copy-sequence (fake-eca-session-folders s))))"
-                      " (eca-vals eca--sessions))")
-
-
-@gap("dotfiles-smc.3")
-def test_a_session_does_not_hold_a_sibling_folder(emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.CreateChatForNewTitle
-    emacs_daemon.eval('(fake-eca-add-session "/w/foobar")')
-    emacs_daemon.eval('(fake-eca-add-session "/w/foo")')
-    assert refusal(emacs_daemon, "T", "/w/foobar") is None
-    assert folders_with_chats(emacs_daemon) == '("/w/foobar")'
-
-
-@gap("dotfiles-smc.3")
-def test_a_new_chat_outside_every_session_is_refused(emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.RefuseNewChatOutsideEverySession
-    # obligation: rule-failure.CreateChatForNewTitle.4
-    emacs_daemon.eval('(fake-eca-add-session "/w")')
-    assert refusal(emacs_daemon, "T", "/elsewhere") is not None
-    assert titles(emacs_daemon) == ""
 
 
 @gap("dotfiles-smc.4")

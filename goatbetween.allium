@@ -283,16 +283,14 @@ rule RefuseNewChatOutsideEverySession {
     requires: tab.wanted = null or chats_named(tab.wanted).count = 0
     requires: session_for(tab.cwd) = null
 
-    -- GAP (decided): the chat goes to any running session, so an agent can
-    -- work in the wrong project unnoticed.
     ensures: tab.status = ended
     ensures: tab.outcome = refused
 }
 
 -- Black box functions:
 --   session_for(cwd): the session with a folder that is cwd or a parent of
---     it, or null. GAP: paths are compared as text, so a session on /w/foo
---     is also taken to hold /w/foobar.
+--     it, or null. Paths are compared a whole folder name at a time, so
+--     a session on /w/foo does not hold /w/foobar.
 --   chats_named(name): the chat with that id, else all chats, open or saved,
 --     with exactly that title.
 --   the_only(chats): the one chat of a set of one.

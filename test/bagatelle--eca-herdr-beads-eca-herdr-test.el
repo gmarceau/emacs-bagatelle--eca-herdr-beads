@@ -229,13 +229,17 @@ With `gm/bagatelle-eca-herdr-test--slow' non-nil, chat/open fails as ECA's timeo
       (should-not created))))
 
 
-(ert-deftest gm/bagatelle-eca-herdr--session-for/holder-else-any-else-error ()
+(ert-deftest gm/bagatelle-eca-herdr--session-for/holder-else-error ()
   ;; A fake session is the list of its workspace folders.
   (cl-letf (((symbol-function 'eca-vals) #'identity)
             ((symbol-function 'eca--session-workspace-folders) #'identity))
     (let ((eca--sessions '(("/a") ("/w"))))
       (should (equal (gm/bagatelle-eca-herdr--session-for "/w/sub") '("/w")))
-      (should (equal (gm/bagatelle-eca-herdr--session-for "/elsewhere") '("/a"))))
+      (should (equal (gm/bagatelle-eca-herdr--session-for "/w") '("/w")))
+      (should (equal (cadr (should-error (gm/bagatelle-eca-herdr--session-for "/elsewhere")))
+                     "No ECA session holds /elsewhere; the sessions hold: /a /w")))
+    (let ((eca--sessions '(("/w/foo") ("/w/foobar"))))
+      (should (equal (gm/bagatelle-eca-herdr--session-for "/w/foobar/x") '("/w/foobar"))))
     (let ((eca--sessions nil))
       (should (equal (cadr (should-error (gm/bagatelle-eca-herdr--session-for "/w")))
                      "No running ECA session")))))

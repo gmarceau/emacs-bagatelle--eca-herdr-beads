@@ -98,13 +98,16 @@ error instead of leaving Emacs waiting."
     (error "ECA is not installed")))
 
 (defun gm/bagatelle-eca-herdr--dir-holds-p (folder cwd)
-  "Return non-nil when FOLDER is CWD or one of its parents."
-  (string-prefix-p (directory-file-name (expand-file-name folder))
-                   (directory-file-name (expand-file-name cwd))))
+  "Return non-nil when FOLDER is CWD or one of its parents.
+The paths are compared whole folder names at a time, so /w/foo does
+not hold /w/foobar."
+  (string-prefix-p (file-name-as-directory (expand-file-name folder))
+                   (file-name-as-directory (expand-file-name cwd))))
 
 (defun gm/bagatelle-eca-herdr--session-for (cwd)
-  "Return the ECA session whose workspace holds CWD, else any running one.
-Signal an error when no ECA session runs."
+  "Return the ECA session whose workspace holds CWD.
+Signal an error when no ECA session runs, or when none holds CWD: a
+chat in another session would work in the wrong project."
   (let ((sessions (or (eca-vals eca--sessions)
                       (error "No running ECA session"))))
     (or (seq-find (lambda (session)
@@ -112,7 +115,11 @@ Signal an error when no ECA session runs."
                                 (gm/bagatelle-eca-herdr--dir-holds-p folder cwd))
                               (eca--session-workspace-folders session)))
                   sessions)
-        (car sessions))))
+        (error "No ECA session holds %s; the sessions hold: %s"
+               cwd
+               (mapconcat (lambda (session)
+                            (string-join (eca--session-workspace-folders session) " "))
+                          sessions " ")))))
 
 (defun gm/bagatelle-eca-herdr--sessions-for (cwd)
   "Return the running ECA sessions, those whose workspace holds CWD first."
@@ -185,8 +192,8 @@ An error becomes the object {\"error\": MESSAGE}."
 
 (defun gm/bagatelle-eca-herdr--new-chat (title cwd)
   "Create a chat titled TITLE and return its buffer.
-It goes in the ECA session whose workspace holds CWD, else in any
-running session.  With TITLE nil, ECA titles the chat itself."
+It goes in the ECA session whose workspace holds CWD; with no such
+session, signal an error.  With TITLE nil, ECA titles the chat itself."
   (let ((session (gm/bagatelle-eca-herdr--session-for cwd)))
     (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
       (when title
@@ -315,7 +322,7 @@ CWD.  Signal an error when several chats have the title CHAT."
   "Find the chat whose id or title is CHAT, or create it; return its id.
 A chat id whose buffer is closed is reopened from ECA's server; an
 id no live or saved chat has is an error.  A new chat goes in the
-ECA session whose workspace holds CWD, else in any running session,
+ECA session whose workspace holds CWD, an error when none does,
 and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
 {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
@@ -326,8 +333,8 @@ and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-create (cwd)
   "Create a new chat, untitled, and return its id.
-It goes in the ECA session whose workspace holds CWD, else in any
-running session; ECA titles it from its first prompt.  This is the
+It goes in the ECA session whose workspace holds CWD, an error when
+none does; ECA titles it from its first prompt.  This is the
 chat of a goatbetween started with --new, as the subagent-eca
 template does.  Return base64 JSON: {\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result

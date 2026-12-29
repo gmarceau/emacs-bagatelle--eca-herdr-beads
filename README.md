@@ -387,8 +387,10 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   server that does not answer in time, is an error: the goatbetween
   exits 1 and makes no chat.
 - A title that no open chat has makes a new chat, in the ECA session
-  whose workspace holds `--cwd`, else in any running session, with that
-  title. Two chats with the same title are an error: name one by its id.
+  whose workspace holds `--cwd` (a folder that is `--cwd` or a parent of
+  it), with that title. When no session holds `--cwd`, that is an error:
+  the goatbetween exits 1 and makes no chat, rather than let the agent
+  work in another project. Two chats with the same title are an error: name one by its id.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
 - About once a second (`--interval`) it asks Emacs for the chat's state
@@ -620,7 +622,7 @@ ECA chats through their goatbetween tabs, like any other agent:
   herdr.el shows the kind there, not the label.
 - Starting the harness from herdr.el ("Start harness: eca-herdr-goatbetween")
   runs `eca-herdr-goatbetween --new` in the project: a new chat, in the
-  ECA session whose workspace holds it (else any running session).
+  ECA session whose workspace holds it; with no such session it fails.
   Resuming runs `eca-herdr-goatbetween CHAT`; its picker offers the
   live ECA chats of the directory's sessions, newest first
   (`gm/bagatelle-eca-herdr-chats-in`). Chats ECA keeps on its server
