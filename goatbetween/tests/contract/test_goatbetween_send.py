@@ -117,7 +117,7 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     # and the tab works on.
     set_chat(fake_emacsclient, "running", turns=1)
     wait_until(lambda: turns_ended(hc_core, address) == ended + 1, timeout=10)
-    assert hc_core.find("goat", "working")
+    wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     # hc tied the send to the turn that was running, so its wait returned
     # when that turn ended, not the queued prompt's.  (Pinned: if hc starts
     # tying a send to the next turn, this fails and the README should change.)
