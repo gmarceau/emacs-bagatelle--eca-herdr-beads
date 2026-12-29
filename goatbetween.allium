@@ -1,0 +1,622 @@
+-- allium: 3
+-- goatbetween.allium
+
+-- Scope: a goatbetween, the herdr-core tab that stands in for one ECA chat.
+-- Distilled 2026-12-28 from goatbetween/, the "Goatbetween entry points" of
+-- bagatelle--eca-herdr-beads-eca-herdr.el, eca-module/ and the README.
+--
+-- Includes: finding, creating and reopening the chat; what the tab reports;
+--   messages in both directions; stopping; how a tab and its chat end.
+-- Excludes:
+--   - How Emacs, the core and ECA's server are reached
+--   - hcs, except what a launcher must do for its task to name its sender
+--   - herdr.el, except the list of chats it offers to resume
+--   - The registry and hc shim entry points of the first design (dead code)
+--   - Notifications and the Notmuch labeler
+--
+-- Two principles settle what is not written here: fail fast and loudly
+-- rather than guess, and keep it simple.
+--
+-- The spec says what is INTENDED. Where the code differs, a comment marked
+-- GAP says so. Behaviour nobody has confirmed is an open question.
+-- A GAP marked "decided" is a change Guillaume chose on 2026-12-28, not made
+-- yet. The others are bugs, reproduced that day on a throwaway core and Emacs
+-- with the fake ECA chat.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- Any terminal of the core: a Claude tab, a shell, or a goatbetween.
+external entity Terminal {
+    address: String
+}
+
+-- A running ECA server and the folders it works in.
+external entity EcaSession {
+    folders: Set<String>
+}
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum Activity { idle | running | stopping | awaiting_approval | awaiting_answer }
+
+enum Report { idle | working | blocked_on_permission | blocked_on_question | error }
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Chat {
+    id: String
+    title: String?
+    session: EcaSession
+    activity: Activity
+
+    -- open: in Emacs. saved: closed, but kept by ECA with its history.
+    presence: open | saved
+
+    -- One tab at most: a tab is to its chat what a buffer is to its file.
+    -- A chat open in Emacs without a tab can still be given one.
+    tab: Tab? with chat = this
+    prompts: Set<Prompt> with chat = this
+
+    is_busy: activity != idle
+
+    transitions presence {
+        open -> saved
+        saved -> open
+    }
+}
+
+entity Tab {
+    terminal: Terminal
+    parent: Terminal?
+    cwd: String
+
+    -- The id or title asked for; absent when the tab is for a new chat.
+    wanted: String?
+
+    status: starting | attached | ended
+    report: Report
+
+    chat: Chat? when status = attached
+    outcome: finished | refused when status = ended
+
+    messages: Set<Message> with recipient = this
+
+    -- A message did not reach the chat, and none has since.
+    lost_message: Boolean
+
+    transitions status {
+        starting -> attached
+        starting -> ended
+        attached -> ended
+        terminal: ended
+    }
+}
+
+-- A text sent to a tab, by an agent (sender) or typed by a person (none).
+entity Message {
+    recipient: Tab
+    sender: Terminal?
+    text: String
+    status: waiting | delivered | undelivered
+
+    -- Whether the chat can tell who sent it.
+    names_sender: Boolean
+
+    transitions status {
+        waiting -> delivered
+        waiting -> undelivered
+        terminal: delivered, undelivered
+    }
+}
+
+-- What a chat got as its next prompt, unchanged from the message.
+entity Prompt {
+    chat: Chat
+    message: Message
+    queued: Boolean
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- Longest wait for one answer when listing or reopening saved chats.
+    reopen_timeout: Duration = 10.seconds
+
+    -- Longest wait for any other answer from Emacs.
+    emacs_timeout: Duration = 10.seconds
+
+    -- Longest a message waits for a tab that has not found its chat.
+    attach_timeout: Duration = 30.seconds
+
+    -- Whether a chat the tab creates or reopens is shown in a window.
+    show_chats: Boolean = false
+}
+
+------------------------------------------------------------
+-- Rules: starting a tab and finding its chat
+------------------------------------------------------------
+
+rule StartTab {
+    when: TabRequested(terminal, cwd, wanted?, parent?)
+
+    -- The tab reports idle before it has a chat: herdr.el, starting it from
+    -- the chat's own Emacs, blocks that Emacs until the first report. So an
+    -- idle report means "you can send", not "the chat is there"; being
+    -- attached is what says the chat is there.
+    ensures: Tab.created(
+        terminal: terminal,
+        parent: parent,
+        cwd: cwd,
+        wanted: wanted,
+        status: starting,
+        report: idle,
+        lost_message: false
+    )
+}
+
+rule AttachToNewChat {
+    when: tab: Tab.created
+    requires: tab.wanted = null
+    requires: session_for(tab.cwd) != null
+
+    -- ECA titles the chat from its first prompt.
+    ensures:
+        let chat = Chat.created(
+            id: new_chat_id(),
+            session: session_for(tab.cwd),
+            activity: idle,
+            presence: open
+        )
+        tab.status = attached
+        tab.chat = chat
+}
+
+rule AttachToOpenChat {
+    when: tab: Tab.created
+    let found = chats_named(tab.wanted)
+    requires: tab.wanted != null
+    requires: found.count = 1
+    requires: the_only(found).presence = open
+    requires: the_only(found).tab = null
+
+    ensures: tab.status = attached
+    ensures: tab.chat = the_only(found)
+}
+
+rule RefuseChatThatHasATab {
+    when: tab: Tab.created
+    let found = chats_named(tab.wanted)
+    requires: tab.wanted != null
+    requires: found.count = 1
+    requires: the_only(found).tab != null
+
+    -- The error names the tab the chat has: use that one.
+    -- GAP (decided): the second tab is accepted. Killing either then closes
+    -- the chat for both, and the chat sends as whichever the core lists
+    -- first.
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
+-- The rule dotfiles-v4u broke: the tab made an empty chat instead.
+rule ReopenSavedChat {
+    when: tab: Tab.created
+    let found = chats_named(tab.wanted)
+    requires: tab.wanted != null
+    requires: found.count = 1
+    requires: the_only(found).presence = saved
+    let chat = the_only(found)
+
+    -- Same chat, same id, history there. Not a new chat.
+    ensures: chat.presence = open
+    ensures: tab.status = attached
+    ensures: tab.chat = chat
+
+    -- GAP (decided): works by id only. A title that only a saved chat has
+    -- makes a new, empty chat.
+    -- GAP: the servers are asked one after the other, and one that fails
+    -- ends the search by id even when another has the chat.
+}
+
+rule RefuseAmbiguousTitle {
+    when: tab: Tab.created
+    requires: tab.wanted != null
+    requires: chats_named(tab.wanted).count > 1
+
+    -- The error lists the ids to choose from.
+    -- GAP (decided): saved chats are not counted.
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
+rule RefuseUnknownId {
+    when: tab: Tab.created
+    requires: tab.wanted != null
+    requires: is_chat_id(tab.wanted)
+    requires: chats_named(tab.wanted).count = 0
+
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
+rule RefuseWhenSavedChatsCannotBeSearched {
+    when: SavedChatUnavailable(tab)
+    requires: tab.status = starting
+
+    -- No answer within config.reopen_timeout, or ECA says no. A title is
+    -- refused too: without every server's answer it may be ambiguous, or
+    -- wrongly taken for new.
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
+rule CreateChatForNewTitle {
+    when: tab: Tab.created
+    requires: tab.wanted != null
+    requires: not is_chat_id(tab.wanted)
+    requires: chats_named(tab.wanted).count = 0
+    requires: session_for(tab.cwd) != null
+
+    ensures:
+        let chat = Chat.created(
+            id: new_chat_id(),
+            title: tab.wanted,
+            session: session_for(tab.cwd),
+            activity: idle,
+            presence: open
+        )
+        tab.status = attached
+        tab.chat = chat
+}
+
+rule RefuseNewChatOutsideEverySession {
+    when: tab: Tab.created
+    requires: tab.wanted = null or chats_named(tab.wanted).count = 0
+    requires: session_for(tab.cwd) = null
+
+    -- GAP (decided): the chat goes to any running session, so an agent can
+    -- work in the wrong project unnoticed.
+    ensures: tab.status = ended
+    ensures: tab.outcome = refused
+}
+
+-- Black box functions:
+--   session_for(cwd): the session with a folder that is cwd or a parent of
+--     it, or null. GAP: paths are compared as text, so a session on /w/foo
+--     is also taken to hold /w/foobar.
+--   chats_named(name): the chat with that id, else all chats, open or saved,
+--     with exactly that title.
+--   the_only(chats): the one chat of a set of one.
+--   is_chat_id(text): whether the text has the form of a chat id.
+--   new_chat_id(): an id no chat has.
+
+------------------------------------------------------------
+-- Rules: what the tab reports
+------------------------------------------------------------
+
+rule ReportActivity {
+    when: ChatActivityChanged(chat, activity)
+    requires: chat.presence = open
+
+    ensures: chat.activity = activity
+    ensures:
+        if chat.tab != null and not chat.tab.lost_message:
+            chat.tab.report = report_of(activity)
+}
+
+-- Black box function report_of(activity): idle -> idle; running and
+-- stopping -> working; awaiting_approval -> blocked_on_permission;
+-- awaiting_answer -> blocked_on_question; anything else -> error.
+-- GAP (decided): an activity unknown here is reported idle, which waiting
+-- agents read as finished.
+
+-- A queued prompt starts a turn as the last one ends. The core must still see
+-- one turn end, or whoever waits on the tab never hears of it.
+rule ReportTurnEndBeforeQueuedTurn {
+    when: QueuedTurnStarted(chat)
+    requires: chat.presence = open
+
+    ensures:
+        if chat.tab != null:
+            TurnEndSeen(tab: chat.tab)
+}
+
+rule ReportTrouble {
+    when: ChatUnreachable(tab)
+    requires: tab.status != ended
+
+    -- The tab says why and keeps trying; the next answer ends the error.
+    -- No answer within config.emacs_timeout counts as unreachable.
+    -- GAP: there is no such limit, so the last report stands for as long as
+    -- Emacs hangs.
+    ensures: tab.report = error
+}
+
+------------------------------------------------------------
+-- Rules: messages to the chat
+------------------------------------------------------------
+
+rule AcceptMessage {
+    when: MessageSent(sender, tab, text)
+    requires: tab.status != ended
+
+    -- The rule dotfiles-h1r broke: the task arrived with no sender. The core
+    -- names the sender only once the tab has reported, hence the guarantee
+    -- LaunchersWaitForTheChat below.
+    ensures: Message.created(
+        recipient: tab,
+        sender: sender,
+        text: text,
+        status: waiting,
+        names_sender: true
+    )
+
+    -- Reported before the chat has the text, so that a wait started by the
+    -- sender follows this turn and not the idle time before it.
+    ensures:
+        if tab.report in {idle, error}:
+            tab.report = working
+}
+
+rule AcceptTypedMessage {
+    when: PersonTyped(person, tab, text)
+    requires: tab.status != ended
+    requires: not is_blank(text)
+
+    ensures: Message.created(
+        recipient: tab,
+        text: text,
+        status: waiting,
+        names_sender: false
+    )
+    ensures:
+        if tab.report in {idle, error}:
+            tab.report = working
+}
+
+rule DeliverMessage {
+    when: ChatReached(message)
+    requires: message.status = waiting
+    requires: message.recipient.status = attached
+    let tab = message.recipient
+    let was_busy = tab.chat.is_busy
+
+    -- One message, one prompt.
+    ensures: message.status = delivered
+    ensures: Prompt.created(chat: tab.chat, message: message, queued: was_busy)
+    ensures: tab.lost_message = false
+}
+
+rule LoseMessageLoudly {
+    when: MessageFailed(message)
+    requires: message.status = waiting
+
+    -- The chat was not found within config.attach_timeout, or Emacs failed.
+    -- The error stays until a message gets through; the tab shows the text.
+    -- GAP: the next poll, within about a second, replaces the error with
+    -- idle. The sender sees a turn that started and ended, as if the chat
+    -- had done the work.
+    -- GAP (decided): the text stays in the draft, and the next message sent
+    -- is joined to it.
+    ensures: message.status = undelivered
+    ensures: message.recipient.lost_message = true
+    ensures: message.recipient.report = error
+}
+
+------------------------------------------------------------
+-- Rules: messages from the chat
+------------------------------------------------------------
+
+rule ChatSendsAsItsTab {
+    when: ChatMessages(chat, recipient, text)
+    let tab = chat.tab
+    requires: tab != null
+
+    -- Never as the terminal Emacs was started from.
+    ensures: TerminalMessaged(sender: tab.terminal, recipient: recipient, text: text)
+}
+
+rule ChatWithNoTabSendsAsNobody {
+    when: ChatMessages(chat, recipient, text)
+    requires: chat.tab = null
+
+    ensures: TerminalMessaged(sender: null, recipient: recipient, text: text)
+}
+
+-- Not knowing whether the chat has a tab is not the same as it having none.
+rule RefuseToSendWhenTheTabIsUnknown {
+    when: TabLookupFailed(chat, recipient, text)
+
+    -- Only the chat's use of the core fails; its other commands still run.
+    -- GAP (decided): the message goes out with no sender.
+    ensures: CommandFailed(chat: chat, about: tab_lookup)
+}
+
+rule WhatTheChatStartsIsTheTabsChild {
+    when: ChatStartsTerminal(chat, child)
+    let tab = chat.tab
+    requires: tab != null
+
+    -- So the core's note of the child's end comes to this tab, and becomes
+    -- the chat's next prompt.
+    ensures: ParentRecorded(child: child, parent: tab.terminal)
+}
+
+------------------------------------------------------------
+-- Rules: stopping and ending
+------------------------------------------------------------
+
+rule InterruptStopsTheTurn {
+    when: TabInterrupted(tab)
+    requires: tab.status = attached
+    requires: tab.chat.is_busy
+
+    -- Also cancels the questions the turn waits on. The draft stays.
+    ensures: tab.chat.activity = stopping
+}
+
+rule KillClosesTheChat {
+    when: TabKilled(tab)
+    requires: tab.status = attached
+    let chat = tab.chat
+
+    -- Closed, not deleted: ReopenSavedChat must find it again.
+    ensures: chat.presence = saved
+    ensures: chat.activity = idle
+    ensures: tab.status = ended
+    ensures: tab.outcome = finished
+    ensures: tab.chat = null
+}
+
+rule KillBeforeAttach {
+    when: TabKilled(tab)
+    requires: tab.status = starting
+
+    -- GAP: a kill while the chat is being reopened can leave the chat open
+    -- with no tab, as the core force-kills the tab about a second later.
+    ensures: tab.status = ended
+    ensures: tab.outcome = finished
+}
+
+rule ClosingTheChatEndsItsTab {
+    when: ChatClosed(chat)
+    requires: chat.presence = open
+    let tab = chat.tab
+
+    ensures: chat.presence = saved
+    ensures: chat.activity = idle
+    ensures:
+        if tab != null:
+            tab.status = ended
+            tab.outcome = finished
+            tab.chat = null
+}
+
+rule TellTheParent {
+    when: tab: Tab.status transitions_to ended
+    requires: tab.parent != null
+
+    ensures: ParentTold(parent: tab.parent, tab: tab, outcome: tab.outcome)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant ChatIdsAreUnique {
+    for a in Chat:
+        for b in Chat:
+            a != b implies a.id != b.id
+}
+
+-- dotfiles-v4u: an id is never a title.
+invariant NoChatIsTitledWithAnId {
+    for chat in Chat:
+        chat.title != null implies not is_chat_id(chat.title)
+}
+
+invariant AttachedTabHasAnOpenChat {
+    for tab in Tab:
+        tab.status = attached implies tab.chat.presence = open
+}
+
+-- dotfiles-h1r: a message from an agent says who sent it.
+invariant AgentMessagesNameTheirSender {
+    for message in Message:
+        message.sender != null implies message.names_sender
+}
+
+------------------------------------------------------------
+-- Actor Declarations
+------------------------------------------------------------
+
+actor Agent {
+    identified_by: Terminal where address != null
+}
+
+actor EcaServer {
+    identified_by: EcaSession where folders.count > 0
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface TabForAgents {
+    facing agent: Agent
+    context tab: Tab
+
+    exposes:
+        tab.terminal.address
+        tab.status
+        tab.report
+        tab.outcome when tab.status = ended
+
+    provides:
+        TabRequested(agent, tab.cwd, tab.wanted, tab.parent)
+        MessageSent(agent, tab, text) when tab.status != ended
+        TabInterrupted(tab) when tab.status = attached
+        TabKilled(tab) when tab.status != ended
+
+    @guarantee TextArrivesUnchanged
+        -- The chat gets exactly the text sent, newlines and sender
+        -- included.
+
+    @guarantee LaunchersWaitForTheChat
+        -- Whoever starts a tab sends nothing until the tab is attached,
+        -- and reports a failure if it ends or takes too long. Idle alone
+        -- does not mean attached.
+
+    @guarantee WaitFollowsTheTurn
+        -- Waiting on a send to an idle tab ends when the turn it started
+        -- ends. For a busy tab it ends with the turn already running.
+
+    @guarantee NoTranscript
+        -- The tab shows a status line, not the chat. An agent that wants
+        -- the result asks the chat to send it.
+}
+
+surface TabForPeople {
+    facing person: Terminal
+    context tab: Tab
+
+    exposes:
+        tab.chat.title when tab.status = attached
+        tab.report
+        for message in tab.messages:
+            message.text when message.status = undelivered
+
+    provides:
+        PersonTyped(person, tab, text) when tab.status != ended
+        TabInterrupted(tab) when tab.status = attached
+}
+
+surface ChatInEca {
+    facing server: EcaServer
+    context chat: Chat where session = server
+
+    exposes:
+        for prompt in chat.prompts:
+            prompt.message.text
+            prompt.queued
+
+    provides:
+        ChatActivityChanged(chat, activity) when chat.presence = open
+        QueuedTurnStarted(chat) when chat.presence = open
+        ChatClosed(chat) when chat.presence = open
+        ChatMessages(chat, recipient, text) when chat.presence = open
+        ChatStartsTerminal(chat, child) when chat.presence = open
+        TabLookupFailed(chat, recipient, text) when chat.presence = open
+        SavedChatUnavailable(tab)
+        ChatUnreachable(tab)
+        ChatReached(message)
+        MessageFailed(message)
+}
