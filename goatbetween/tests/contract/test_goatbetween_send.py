@@ -99,13 +99,13 @@ def test_the_screen_is_the_status_line_and_the_draft(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
     address = open_tab(hc_core, fake_emacsclient, "idle")
+    line = ('ECA chat "Fix the tests" · idle · no transcript here: '
+            "instead of hc read, ask it to hc send you its result")
+    # Until it shows the chat, the screen says "looking for it in Emacs".
+    wait_until(lambda: line in hc_core.hc("read", address), timeout=10)
     hc_core.hc("keys", address, "h", "i")
-    screen = [
-        'ECA chat "Fix the tests" · idle · no transcript here: '
-        "instead of hc read, ask it to hc send you its result",
-        "> hi",
-    ]
-    wait_until(lambda: hc_core.hc("read", address).splitlines()[:2] == screen, timeout=10)
+    wait_until(lambda: hc_core.hc("read", address).splitlines()[:2] == [line, "> hi"],
+               timeout=10)
 
 
 def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
