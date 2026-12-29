@@ -425,14 +425,14 @@ the chat and signal an error.  Look again
 `gm/bagatelle-eca-herdr-orphan-delay' seconds later, for a goatbetween
 killed just after, unless another goatbetween attached to the chat
 meanwhile.  A chat that was open before stays open.  PID is
-a string of digits, or nil not to watch."
+a string of digits."
   (let* ((before (gm/bagatelle-eca-herdr--chat-buffers))
          (buffer (funcall open))
-         (pid (and pid (string-to-number pid))))
+         (pid (string-to-number pid)))
     (with-current-buffer buffer
       (setq gm/bagatelle-eca-herdr--pid pid)
       (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
-    (when (and pid (not (memq buffer before)))
+    (unless (memq buffer before)
       (when (gm/bagatelle-eca-herdr--close-if-orphaned buffer pid)
         (error "The goatbetween (pid %d) is gone: closed the chat it opened" pid))
       (run-at-time gm/bagatelle-eca-herdr-orphan-delay nil
@@ -440,7 +440,7 @@ a string of digits, or nil not to watch."
     (list :chat_id (buffer-local-value 'eca-chat--id buffer))))
 
 ;;;###autoload
-(defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd &optional pid)
+(defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd pid)
   "Find the chat whose id or title is CHAT, or create it; return its id.
 A chat id or title whose buffer is closed is reopened from ECA's
 server; an id no live or saved chat has is an error, and so is a
@@ -470,7 +470,7 @@ takes Emacs for hung.  Return base64 JSON: {\"seconds\"}, or {\"error\"}."
                       (1+ (length (eca-vals eca--sessions)))))))
 
 ;;;###autoload
-(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd &optional pid)
+(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd pid)
   "Create a new chat, untitled, and return its id.
 It goes in the ECA session whose workspace holds CWD, an error when
 none does; ECA titles it from its first prompt.  This is the

@@ -70,14 +70,17 @@ buffer-local variables the fake buffers get (an untitled chat is
              ,@body))
        (mapc #'kill-buffer (append buffers created)))))
 
+(defconst gm/bagatelle-eca-herdr-test--pid (number-to-string (emacs-pid))
+  "The pid of a goatbetween that runs: this Emacs's own.")
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/by-title-or-id ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle)
                                             ("c2" "Other" running))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
-                    (gm/bagatelle-eca-herdr-goatbetween-attach "Fix the tests" "/w"))
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "Fix the tests" "/w" gm/bagatelle-eca-herdr-test--pid))
                    '((chat_id . "c1"))))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
-                    (gm/bagatelle-eca-herdr-goatbetween-attach "c2" "/w"))
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "c2" "/w" gm/bagatelle-eca-herdr-test--pid))
                    '((chat_id . "c2"))))
     (should-not created)))
 
@@ -89,7 +92,7 @@ buffer-local variables the fake buffers get (an untitled chat is
                 ((symbol-function 'eca-chat--notify-status-changed)
                  (lambda (session) (push (list 'status session) refreshed))))
         (should (equal (gm/bagatelle-eca-herdr-test-decode
-                        (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w"))
+                        (gm/bagatelle-eca-herdr-goatbetween-attach "Brand «new»" "/w" gm/bagatelle-eca-herdr-test--pid))
                        '((chat_id . "new-id")))))
       (should (equal (reverse refreshed) '((tab-line session) (status session)))))
     (should (= (length created) 1))
@@ -151,7 +154,7 @@ list of its method, its params and its success callback."
       (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
                  (lambda (&optional _session) (push 'tab-line refreshed))))
         (should (equal (gm/bagatelle-eca-herdr-test-decode
-                        (gm/bagatelle-eca-herdr-goatbetween-create "/w"))
+                        (gm/bagatelle-eca-herdr-goatbetween-create "/w" gm/bagatelle-eca-herdr-test--pid))
                        '((chat_id . "new-id")))))
       (should-not refreshed))
     (should (= (length created) 1))
@@ -237,7 +240,7 @@ list of its method, its params and its success callback."
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
-                                      (gm/bagatelle-eca-herdr-goatbetween-attach "Same" "/w")))
+                                      (gm/bagatelle-eca-herdr-goatbetween-attach "Same" "/w" gm/bagatelle-eca-herdr-test--pid)))
                    "2 chats are titled \"Same\": c1, c2; name one by its id"))))
 
 (defconst gm/bagatelle-eca-herdr-test--id "0f8e2a4c-1b3d-4e5f-8a9b-0c1d2e3f4a5b"
@@ -316,7 +319,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
         `(("/a" . (,gm/bagatelle-eca-herdr-test--id)) ("/w"))
       (should (equal (gm/bagatelle-eca-herdr-test-decode
                       (gm/bagatelle-eca-herdr-goatbetween-attach
-                       gm/bagatelle-eca-herdr-test--id "/w/sub"))
+                       gm/bagatelle-eca-herdr-test--id "/w/sub" gm/bagatelle-eca-herdr-test--pid))
                      `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
       ;; The session holding the cwd is asked first.
       (should (equal requests '(("/w" "chat/list") ("/a" "chat/list") ("/a" "chat/open"))))
@@ -329,7 +332,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
   (gm/bagatelle-eca-herdr-test-with-chats '()
     (gm/bagatelle-eca-herdr-test-with-server `(("/w" . (,gm/bagatelle-eca-herdr-test--id)))
       (let ((gm/bagatelle-eca-herdr-display-chats t))
-        (gm/bagatelle-eca-herdr-goatbetween-attach gm/bagatelle-eca-herdr-test--id "/w"))
+        (gm/bagatelle-eca-herdr-goatbetween-attach gm/bagatelle-eca-herdr-test--id "/w" gm/bagatelle-eca-herdr-test--pid))
       (should shown))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-live-id-needs-no-server ()
@@ -337,12 +340,12 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
     (gm/bagatelle-eca-herdr-test-with-server '()
       (should (equal (gm/bagatelle-eca-herdr-test-decode
                       (gm/bagatelle-eca-herdr-goatbetween-attach
-                       gm/bagatelle-eca-herdr-test--id "/w"))
+                       gm/bagatelle-eca-herdr-test--id "/w" gm/bagatelle-eca-herdr-test--pid))
                      `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
       (should-not requests)
       ;; A title asks every server: a saved chat may have it too.
       (should (equal (gm/bagatelle-eca-herdr-test-decode
-                      (gm/bagatelle-eca-herdr-goatbetween-attach "Live" "/w"))
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "Live" "/w" gm/bagatelle-eca-herdr-test--pid))
                      `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
       (should (equal requests '(("/w" "chat/list") ("/a" "chat/list")))))))
 
@@ -355,12 +358,12 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
           ;; A server lists its open chats too.
           ("/w" . (("c1" . "Other"))))
       (should (equal (gm/bagatelle-eca-herdr-test-decode
-                      (gm/bagatelle-eca-herdr-goatbetween-attach "Saved" "/w"))
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "Saved" "/w" gm/bagatelle-eca-herdr-test--pid))
                      `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
       (should-not created)
       (setq requests nil)
       (should (equal (gm/bagatelle-eca-herdr-test-decode
-                      (gm/bagatelle-eca-herdr-goatbetween-attach "Other" "/w"))
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "Other" "/w" gm/bagatelle-eca-herdr-test--pid))
                      '((chat_id . "c1"))))
       (should-not (assoc "chat/open" (mapcar #'cdr requests))))))
 
@@ -371,7 +374,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Twice"))))
       (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
-                                        (gm/bagatelle-eca-herdr-goatbetween-attach "Twice" "/w")))
+                                        (gm/bagatelle-eca-herdr-goatbetween-attach "Twice" "/w" gm/bagatelle-eca-herdr-test--pid)))
                      (format "2 chats are titled \"Twice\": c1, %s; name one by its id"
                              gm/bagatelle-eca-herdr-test--id)))
       (should-not created))))
@@ -387,18 +390,18 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
         ;; An id is still found on the server that answers...
         (should (equal (gm/bagatelle-eca-herdr-test-decode
                         (gm/bagatelle-eca-herdr-goatbetween-attach
-                         gm/bagatelle-eca-herdr-test--id "/a"))
+                         gm/bagatelle-eca-herdr-test--id "/a" gm/bagatelle-eca-herdr-test--pid))
                        `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
         ;; ...but a title is refused: the failing server may have it.
         (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
                                           (gm/bagatelle-eca-herdr-goatbetween-attach
-                                           "New or not?" "/w")))
+                                           "New or not?" "/w" gm/bagatelle-eca-herdr-test--pid)))
                        "The ECA server of /a failed chat/list (waiting at most 3s): Server down"))
         (should-not created)
         ;; An id no answering server has names the servers that failed.
         (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
                                           (gm/bagatelle-eca-herdr-goatbetween-attach
-                                           (make-string 64 ?b) "/w")))
+                                           (make-string 64 ?b) "/w" gm/bagatelle-eca-herdr-test--pid)))
                        (concat "No live or saved ECA chat has the id " (make-string 64 ?b)
                                "; but The ECA server of /a failed chat/list"
                                " (waiting at most 3s): Server down")))))))
@@ -409,13 +412,13 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
     (gm/bagatelle-eca-herdr-test-with-server '(("/a") ("/w"))
       (should (equal (gm/bagatelle-eca-herdr-test-decode
                       (gm/bagatelle-eca-herdr-goatbetween-attach
-                       gm/bagatelle-eca-herdr-test--id "/w"))
+                       gm/bagatelle-eca-herdr-test--id "/w" gm/bagatelle-eca-herdr-test--pid))
                      `((error . ,(concat "No live or saved ECA chat has the id "
                                          gm/bagatelle-eca-herdr-test--id)))))
       (should-not created)
       ;; A title that no chat has makes a chat, once every server said so.
       (setq requests nil)
-      (gm/bagatelle-eca-herdr-goatbetween-attach "Brand new" "/w")
+      (gm/bagatelle-eca-herdr-goatbetween-attach "Brand new" "/w" gm/bagatelle-eca-herdr-test--pid)
       (should (= (length created) 1))
       (should (equal requests '(("/w" "chat/list") ("/a" "chat/list")))))))
 
@@ -426,7 +429,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
         (should (equal (alist-get 'error
                                   (gm/bagatelle-eca-herdr-test-decode
                                    (gm/bagatelle-eca-herdr-goatbetween-attach
-                                    gm/bagatelle-eca-herdr-test--id "/w")))
+                                    gm/bagatelle-eca-herdr-test--id "/w" gm/bagatelle-eca-herdr-test--pid)))
                        (concat "The ECA server of /w failed chat/open (waiting at most 3s): "
                                "Timeout while waiting for response.  Method: chat/open"))))
       ;; Bounded time: each request waits at most the open timeout.
@@ -541,9 +544,9 @@ each as (CHAT-ID . TEXT)."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/counts-finished-turns ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
-    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w")
+    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w" gm/bagatelle-eca-herdr-test--pid)
     ;; Attaching twice must not count each turn twice.
-    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w")
+    (gm/bagatelle-eca-herdr-goatbetween-attach "c1" "/w" gm/bagatelle-eca-herdr-test--pid)
     (with-current-buffer (car buffers)
       (run-hooks 'eca-chat-finished-hook)
       (run-hooks 'eca-chat-finished-hook))
