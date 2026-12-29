@@ -16,6 +16,9 @@ vars:
     test/bagatelle--eca-herdr-beads-herdr-contract-test.el
     test/bagatelle--eca-herdr-beads-herdr-live-test.el
   EMACS: emacs -Q --batch -L . -L test -l test/test-deps.el
+  # How many tests pytest runs at once (pytest-xdist); `task gate` gives
+  # each layer fewer, as they run side by side.
+  WORKERS: 6
 
 tasks:
   default:
@@ -34,7 +37,21 @@ tasks:
     desc: goatbetween unit tests (pytest, fake emacsclient)
     dir: goatbetween
     cmds:
-      - uv run pytest tests/unit
+      - uv run pytest -n {{.WORKERS}} tests/unit
+
+  test:quick:
+    desc: "While you work: the goatbetween's unit tests and the test files changed since HEAD, or the pytest arguments after -- (task test:quick -- tests/live/test_goatbetween_tab.py -k second)"
+    dir: goatbetween
+    env:
+      ECA_HERDR_LIVE: '1'
+    vars:
+      CHANGED:
+        sh: >-
+          { git diff --name-only --relative HEAD -- tests;
+          git ls-files --others --exclude-standard -- tests; }
+          | grep -E '(^|/)test_[^/]*[.]py$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done | tr '\n' ' '
+    cmds:
+      - uv run pytest -n 3 {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}tests/unit {{.CHANGED}}{{end}}
 
   typecheck:
     desc: mypy --strict on the goatbetween and its tests
@@ -46,17 +63,22 @@ tasks:
     desc: goatbetween contract tests against a throwaway hc core (needs hc)
     dir: goatbetween
     cmds:
-      - uv run pytest -n 6 tests/contract
+      - uv run pytest -n {{.WORKERS}} tests/contract
 
   test:live:
     desc: Live tests against a throwaway hc core and a fake claude (ERT tag `live'), and a throwaway Emacs daemon (goatbetween)
+    cmds:
+      - task: test:live:ert
+      - task: test:live:py
+
+  test:live:ert:
+    desc: ERT live tests (tag `live') against a throwaway hc core and a fake claude
     env:
       BAGATELLE_LIVE: '1'
     cmds:
       - >-
         {{.EMACS}} {{range splitList " " .TESTS}}-l {{.}} {{end}}
         --eval '(ert-run-tests-batch-and-exit (quote (tag live)))'
-      - task: test:live:py
 
   test:live:py:
     desc: goatbetween live tests against a throwaway Emacs daemon
@@ -64,7 +86,39 @@ tasks:
     env:
       ECA_HERDR_LIVE: '1'
     cmds:
-      - uv run pytest -n 6 tests/live
+      - uv run pytest -n {{.WORKERS}} tests/live
+
+  gate:
+    desc: "Everything before a commit, side by side: test, test:contract, test:live, compile and checkdoc; prints the log of each that fails"
+    vars:
+      LOGS:
+        sh: mktemp -d
+    deps:
+      - {task: gate:step, vars: {STEP: test, WORKERS: 2, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: test:contract, WORKERS: 3, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: test:live:ert, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: test:live:py, WORKERS: 4, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: compile, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: checkdoc, LOGS: '{{.LOGS}}'}}
+    cmds:
+      - defer: rm -rf "{{.LOGS}}"
+      - >-
+        cd "{{.LOGS}}" && failed=0 &&
+        for f in *.failed; do [ -e "$f" ] || continue; failed=1;
+        printf '\n===== %s failed: its log =====\n' "${f%.failed}"; cat "${f%.failed}.log"; done &&
+        printf '\n' && cat *.result && exit $failed
+    silent: true
+
+  gate:step:
+    internal: true
+    silent: true
+    cmds:
+      - >-
+        start=$(date +%s);
+        if task {{.STEP}} {{with .WORKERS}}WORKERS={{.}}{{end}} > "{{.LOGS}}/{{.STEP}}.log" 2>&1;
+        then result=ok; else result=FAILED; touch "{{.LOGS}}/{{.STEP}}.failed"; fi;
+        line=$(printf '%-6s %4ss  %s' "$result" "$(( $(date +%s) - start ))" "{{.STEP}}");
+        echo "$line" > "{{.LOGS}}/{{.STEP}}.result"; echo "gate: $line"
 
   install:eca-module:
     desc: Link the ECA module gm/eca-herdr (eca-module/) into ECA's user modules; ECA loads it within seconds
