@@ -1,4 +1,4 @@
-"""Layer 1: Ctrl-D leaves the tab and keeps the chat; Ctrl-C with no turn running says so."""
+"""Layer 1: Ctrl-D leaves the herdr tab and keeps the chat; Ctrl-C with no turn running says so."""
 
 import asyncio
 import io
@@ -22,7 +22,7 @@ CTRL_C, CTRL_D = "\x03", "\x04"
 
 @dataclass(frozen=True)
 class LabelledTab(OwnTab):
-    """An own tab whose labels a list records, in place of hc."""
+    """An own herdr tab whose labels a list records, in place of hc."""
 
     labels: list[str | None] = field(default_factory=list)
 
@@ -34,7 +34,7 @@ class LabelledTab(OwnTab):
 
 
 def own_tab() -> LabelledTab:
-    """Return an own tab that records its labels."""
+    """Return an own herdr tab that records its labels."""
     return LabelledTab("t1", "/s/hc.sock")
 
 
@@ -54,7 +54,7 @@ def test_ctrl_d_on_an_empty_line_leaves_and_keeps_the_chat(
     # The chat and its running turn go on: nothing was stopped or closed.
     assert fake_emacsclient.called("stop") == 0
     assert fake_emacsclient.called("close") == 0
-    # Its labels are off the tab, so the chat can get another at once.
+    # Its labels are off the herdr tab, so the chat can get another at once.
     assert own.labels == ["c1", None]
     assert "eca-herdr-goatbetween:" not in out
 
@@ -91,7 +91,7 @@ def test_ctrl_d_before_the_chat_is_found_leaves(fake_emacsclient: FakeEmacsclien
     code, _ = run_tab(fake_emacsclient, drive, own=own)
     assert code == 0
     assert fake_emacsclient.called("close") == 0
-    # Labelled as the attach ended, then unlabelled as the tab left.
+    # Labelled as the attach ended, then unlabelled as the herdr tab left.
     assert own.labels[-1:] == [None]
 
 

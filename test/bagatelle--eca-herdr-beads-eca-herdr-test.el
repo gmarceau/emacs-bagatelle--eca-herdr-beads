@@ -207,7 +207,8 @@ list of its method, its params and its success callback."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/keeps-a-chat-open-before ()
   ;; obligation: rule-success.KillBeforeAttach
-  ;; A chat open before the tab came stays open, its goatbetween gone or not.
+  ;; A chat open before its herdr tab came stays open, the goatbetween
+  ;; gone or not.
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-attach
@@ -237,8 +238,8 @@ list of its method, its params and its success callback."
         (should-not (buffer-live-p (car created)))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/leaves-a-chat-another-tab-took-over ()
-  ;; Tab A reopens the chat and is killed; tab B attaches to it before
-  ;; A's timer looks again: the chat is B's now, and stays open.
+  ;; Herdr tab A reopens the chat and is killed; B, another, attaches to
+  ;; it before A's timer looks again: the chat is B's now, and stays open.
   (gm/bagatelle-eca-herdr-test-with-chats nil
     (let ((timers nil))
       (cl-letf (((symbol-function 'run-at-time)
@@ -561,7 +562,8 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
   ;; obligation: rule-failure.RefuseAmbiguousTitle.1
   ;; obligation: rule-failure.RefuseUnknownId.1
   ;; obligation: rule-failure.CreateChatForNewTitle.1
-  ;; A tab for a new chat gets a new, untitled one, whatever chats there are.
+  ;; A herdr tab for a new chat gets a new, untitled one, whatever chats
+  ;; there are.
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/w" . ((,gm/bagatelle-eca-herdr-test--id . "Same"))))
@@ -1071,7 +1073,7 @@ killed under."
       (should-not (buffer-live-p (car buffers)))
       ;; Killed as a person kills it, so ECA tidies its session.
       (should (equal kill-command (list #'kill-buffer)))
-      ;; A chat gone already is no error: the tab only has to end.
+      ;; A chat gone already is no error: the herdr tab only has to end.
       (should (equal (gm/bagatelle-eca-herdr-test-decode
                       (gm/bagatelle-eca-herdr-goatbetween-close "c1"))
                      '((closed . :json-false)))))))

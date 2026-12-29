@@ -209,7 +209,7 @@ class HcCore:
                                     "HC_TERMINAL_SOCKET": self.socket})
 
 
-# A tab that reports `argv[1]` (an OSC 7501 report, so that the core tags
+# A herdr tab that reports `argv[1]` (an OSC 7501 report, so that the core tags
 # its sends) and appends what is typed into it to the file `argv[2]`.
 LOGGER = """
 import os, sys, tty
@@ -222,7 +222,7 @@ with open(sys.argv[2], "ab") as log:
 
 
 def lead_tab(hc_core: HcCore, log: Path) -> tuple[str, HcCore]:
-    """Start a tab named lead that logs what it gets to `log`, as an agent would.
+    """Start a herdr tab named lead that logs what it gets to `log`, as an agent would.
 
     Return its address and hc as run from inside it.
     """

@@ -1,11 +1,11 @@
 """Layer 3: an ECA subagent launched with the subagent-eca template, end to end.
 
-Real core, real Emacs, fake ECA chat.  A lead tab runs the template with
+Real core, real Emacs, fake ECA chat.  A lead herdr tab runs the template with
 its task, in one `hc run`; the template's body (the real one, from
 this repo's skills/eca-herdr) and the task reach a new chat as one message from the lead;
-the chat (its shell commands run as its tab, as ECA's module gm/eca-herdr
+the chat (its shell commands run as its herdr tab, as ECA's module gm/eca-herdr
 arranges) sends its report back with `hc send`, and the lead gets it
-tagged with the subagent's tab.
+tagged with the subagent's herdr tab.
 """
 
 import json

@@ -8,7 +8,7 @@
 #   done     fake claude that exited     box/far fake claude on "box"
 #   chat     fake goatbetween: reports its status as app "eca" and is
 #            labelled eca.chat=c1 (its chat's id), the way an ECA
-#            chat's goatbetween tab does
+#            chat's goatbetween does
 # The fakes are shell scripts named after the harness: herdr.el takes a
 # terminal for an agent when its program's file name is a known harness.
 # Then it saves the `result' of terminal.list as

@@ -1,14 +1,14 @@
-"""What the goatbetween's tab shows and reports, and what it sends.
+"""What the goatbetween's herdr tab shows and reports, and what it sends.
 
-The tab shows one status line, such as
+The herdr tab shows one status line, such as
 
     ECA chat "Fix the tests" · working · no transcript here: instead of hc read, ask it to hc send you its result
 
 and every change of it goes out with an OSC 7501 report, so herdr-core
 knows whether the chat is idle, working or blocked.  Text typed or
-pasted into the tab goes to the chat as its next prompt.  Once it
-found its chat, the goatbetween labels its tab with the chat's id, so
-the chat's own `hc` commands go out as the tab (see hc.py).
+pasted into the herdr tab goes to the chat as its next prompt.  Once it
+found its chat, the goatbetween labels its herdr tab with the chat's
+id, so the chat's own `hc` commands go out as that tab (see hc.py).
 """
 
 import threading
@@ -25,16 +25,16 @@ HINT = "no transcript here: instead of hc read, ask it to hc send you its result
 # Seconds a send that arrives before the chat is found waits for it.
 ATTACH_TIMEOUT = 30.0
 
-# Seconds herdr-core holds a template's first message for the tab's
-# first report (hc 0.1.23; it cannot be changed).  A new chat's tab
-# reports within two answers of Emacs (the create, then a poll), each
-# at most `EMACS_TIMEOUT`, and one of hc (the label), at most
-# `HC_TIMEOUT`, or ends: well within this.
+# Seconds herdr-core holds a template's first message for the herdr
+# tab's first report (hc 0.1.23; it cannot be changed).  A new chat's
+# herdr tab reports within two answers of Emacs (the create, then a
+# poll), each at most `EMACS_TIMEOUT`, and one of hc (the label), at
+# most `HC_TIMEOUT`, or ends: well within this.
 HC_FIRST_MESSAGE_LIMIT = 60.0
 
-# Seconds a closing tab waits for Emacs to answer the close: `hc kill`
-# sends SIGTERM half a second after the hangup and SIGKILL after a
-# second.  A busy Emacs gets the close later all the same.
+# Seconds a closing herdr tab waits for Emacs to answer the close: `hc
+# kill` sends SIGTERM half a second after the hangup and SIGKILL after
+# a second.  A busy Emacs gets the close later all the same.
 CLOSE_WAIT = 0.5
 
 # What eca-chat-status says -> the state herdr-core gets, the kind of
@@ -52,8 +52,8 @@ STATES: dict[str, tuple[State, Kind | None, str]] = {
 
 @dataclass(frozen=True)
 class View:
-    """What the tab shows: the chat's title, its state, the kind of wait,
-    and the words the status line gives the state."""
+    """What the herdr tab shows: the chat's title, its state, the kind of
+    wait, and the words the status line gives the state."""
 
     title: str
     state: State
@@ -71,7 +71,7 @@ class View:
     def error(cls, title: str, reason: str, by: str = "Emacs") -> "View":
         """Return the view of chat `title` when polling it failed for `reason`.
 
-        `by` names what failed: Emacs, or hc labelling the tab.
+        `by` names what failed: Emacs, or hc labelling the herdr tab.
         """
         return cls(title, "error", None, f"{by} error, retrying: {reason}")
 
@@ -86,50 +86,50 @@ class View:
 
     def osc(self) -> str:
         """Return the OSC 7501 report of this view, then the OSC 2 that
-        titles the tab with the chat, so the title follows a rename."""
+        titles the herdr tab with the chat, so the title follows a rename."""
         return report(self.state, msg=self.title, kind=self.kind) + title(self.title)
 
 
 class Goatbetween:
-    """One ECA chat as its tab sees it.
+    """One ECA chat as its herdr tab sees it.
 
     `step` polls the chat and `submit` sends it text; both report each
-    change of state through `emit`, which writes to the tab.  They may
-    run on different threads: a lock keeps a poll and a submit from
+    change of state through `emit`, which writes to the herdr tab.  They
+    may run on different threads: a lock keeps a poll and a submit from
     talking to Emacs at once.  A submit reports the chat working before
     it waits for Emacs (see `submit`), and until Emacs has the text no
     idle is reported, so a poll that began before it cannot end the
     turn it started.  The short idle of a turn that ended as a queued
-    one started is held back only when that submit reported the tab
-    working: the core saw no turn running before it.  Otherwise it goes
-    out, so the core sees the turn end even while a message waits.
+    one started is held back only when that submit reported the herdr
+    tab working: the core saw no turn running before it.  Otherwise it
+    goes out, so the core sees the turn end even while a message waits.
 
     Emacs has a few seconds to answer each call (see `Emacs`): a poll
     it does not answer in time reports an error, and the next poll
     tries again.  A submit it does not answer in time is a lost message,
-    never sent again by the tab: Emacs may have it after all.
+    never sent again by the herdr tab: Emacs may have it after all.
 
-    When a message does not reach the chat, the tab reports an error
-    until a message does: no poll replaces it, so whoever waits on the
-    tab does not take the lost message for a finished turn.  The sender
-    sends it again; the tab keeps no copy.
+    When a message does not reach the chat, the herdr tab reports an
+    error until a message does: no poll replaces it, so whoever waits on
+    the tab does not take the lost message for a finished turn.  The
+    sender sends it again; the herdr tab keeps no copy.
 
-    The tab reports nothing until it found its chat, labelled the tab
-    and polled the chat once, or failed to (an error): herdr-core holds
-    a template's first message, the task of `hc run subagent-eca
-    '<task>'`, until the tab's first report, so the task waits for the
-    chat and arrives naming its sender.  A send that arrives before the
-    chat is found waits up to `attach_timeout` seconds for it, or until
-    the tab is refused: it is then lost at once.  Once the
-    chat is found, `label` gets its id, to label the tab with it
-    (nothing to do outside a tab), and None to take the label off.
-    Then `others` gets the id too, and returns the other live tabs of
-    the chat: with one, the tab is refused (see `poll`).
+    The herdr tab reports nothing until it found its chat, labelled
+    itself and polled the chat once, or failed to (an error): herdr-core
+    holds a template's first message, the task of `hc run subagent-eca
+    '<task>'`, until the herdr tab's first report, so the task waits for
+    the chat and arrives naming its sender.  A send that arrives before
+    the chat is found waits up to `attach_timeout` seconds for it, or
+    until the herdr tab is refused: it is then lost at once.  Once the
+    chat is found, `label` gets its id, to label the herdr tab with it
+    (nothing to do outside one), and None to take the label off.
+    Then `others` gets the id too, and returns the chat's other live
+    herdr tabs: with one, this tab is refused (see `poll`).
     A `chat` of None stands for a new chat, created on the first poll.
 
-    `chat_id` is the chat this tab has: a chat it found is its own only
-    once no other tab has it, so a stop or a close before that leaves
-    the chat alone.
+    `chat_id` is the chat this herdr tab has: a chat it found is its own
+    only once no other tab has it, so a stop or a close before that
+    leaves the chat alone.
     """
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
@@ -143,7 +143,7 @@ class Goatbetween:
         self.label = label
         self.others = others
         self.labelled = label is None
-        # The chat found, and the chat this tab has: the same once no other tab has it.
+        # The chat found, and the chat this herdr tab has: the same once no other tab has it.
         self.found: str | None = None
         self.chat_id: str | None = None
         self.shown: View | None = None
@@ -152,13 +152,13 @@ class Goatbetween:
         self.lock = threading.Lock()
         self.show_lock = threading.Lock()
         self.submitting = 0
-        # Whether a waiting submit reported the tab working: it began the core's turn.
+        # Whether a waiting submit reported the herdr tab working: it began the core's turn.
         self.submit_began_turn = False
-        # What the tab reports while the last message sent did not reach the chat.
+        # What the herdr tab reports while the last message sent did not reach the chat.
         self.lost: View | None = None
         self.attached = threading.Event()
         self.attach_timeout = attach_timeout
-        # Why the tab ended before it had its chat: a waiting message is lost for it.
+        # Why the herdr tab ended before it had its chat: a waiting message is lost for it.
         self.refusal: str | None = None
 
     @staticmethod
@@ -167,14 +167,14 @@ class Goatbetween:
         return "a new chat" if chat is None else chat
 
     def first_title(self) -> str:
-        """Return the OSC 2 that titles the tab before it found the chat.
+        """Return the OSC 2 that titles the herdr tab before it found the chat.
 
         It is no report: herdr-core still holds a template's first message.
         """
         return title(self.title)
 
     def line(self) -> str:
-        """Return the status line, or what the tab says before it found the chat."""
+        """Return the status line, or what the herdr tab says before it found the chat."""
         if self.shown is None:
             if self.chat is None:
                 return "ECA chat · creating a new chat in Emacs"
@@ -182,7 +182,7 @@ class Goatbetween:
         return self.shown.line()
 
     def show(self, view: View, turn_end: bool = False) -> None:
-        """Report `view` unless the tab reported it last.
+        """Report `view` unless the herdr tab reported it last.
 
         While a submit waits for Emacs, neither an idle view nor the loss
         of an earlier message is reported; except the idle of a
@@ -208,18 +208,18 @@ class Goatbetween:
     def poll(self) -> ChatState | None:
         """Return the chat's state, attaching to it on the first call; None once it is gone.
 
-        Label the tab once attached, before the chat is reported: until
-        then its `hc` commands would not go out as the tab.  Raise
+        Label the herdr tab once attached, before the chat is reported:
+        until then its `hc` commands would not go out as that tab.  Raise
         `EmacsError` when Emacs cannot be reached, `ChatError` when it
         answers with an error and `HcError` when labelling fails.
 
-        A chat that has a live tab already gets no second one: raise
-        `ChatError` naming that tab, take the label off and forget the
-        chat, so that ending this tab leaves the chat open for the
-        first.  The tab labels itself before it asks hc, so of two tabs
+        A chat that has a live herdr tab already gets no second one:
+        raise `ChatError` naming that tab, take the label off and forget
+        the chat, so that ending this one leaves the chat open for the
+        first.  The herdr tab labels itself before it asks hc, so of two
         attaching to one chat at once at least one sees the other: both
         may be refused, never both kept.  When hc cannot tell, refuse
-        too.  A chat open in Emacs with no tab gets this one.
+        too.  A chat open in Emacs with no herdr tab gets this one.
 
         A new chat that Emacs did not create raises `ChatError`: when
         Emacs did not answer in time it may create it all the same, and
@@ -255,10 +255,10 @@ class Goatbetween:
             raise ChatError(f"could not create a new chat: {err}") from err
 
     def refuse_if_taken(self, chat_id: str, others: Callable[[str], list[str]]) -> None:
-        """Raise `ChatError`, forgetting the chat, when `others` names a tab of `chat_id`.
+        """Raise `ChatError`, forgetting the chat, when `others` names a herdr tab of `chat_id`.
 
-        The error names that tab, and says when hc could not take this
-        tab's label off.
+        The error names that herdr tab, and says when hc could not take
+        this one's label off.
         """
         try:
             taken = others(chat_id)
@@ -283,7 +283,7 @@ class Goatbetween:
         A turn that ended while the chat kept working (ECA sent a queued
         prompt) is reported as a short idle, so the core sees a new turn.
         After a lost message, the loss is reported instead, except while
-        a submit has the tab reported working.
+        a submit has the herdr tab reported working.
         """
         self.title = chat.title
         view = View.of(chat)
@@ -300,7 +300,7 @@ class Goatbetween:
         """Poll once and report; return False once the chat is gone.
 
         When Emacs cannot be reached, answers a poll with an error, or
-        hc cannot label the tab, show the error state and return True:
+        hc cannot label the herdr tab, show the error state and return True:
         the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
         chats have the title asked for; a message waiting for the chat
@@ -323,16 +323,16 @@ class Goatbetween:
     def submit(self, text: str) -> bool:
         """Send `text`, unchanged, to the chat; return whether it went.
 
-        An idle chat, or a tab that has not reported yet, is reported
-        working at once, before Emacs is asked,
+        An idle chat, or a herdr tab that has not reported yet, is
+        reported working at once, before Emacs is asked,
         so the core ties the turn to the send even while Emacs is busy:
         herdr.el waits for the core's answer to a send without serving
         anything else, so a send made from the chat's own Emacs would
         otherwise wait on itself until it timed out.  Before the chat is
-        found (and the tab labelled), wait for it up to `attach_timeout`
-        seconds.  When Emacs fails, the chat is not found in time, or the
-        tab is refused, the message is lost: the tab reports an error
-        until a message gets through.
+        found (and the herdr tab labelled), wait for it up to
+        `attach_timeout` seconds.  When Emacs fails, the chat is not
+        found in time, or the herdr tab is refused, the message is lost:
+        the tab reports an error until a message gets through.
         """
         with self.show_lock:
             self.submitting += 1
@@ -379,7 +379,7 @@ class Goatbetween:
                 return False
 
     def unlabel(self) -> None:
-        """Take the labels off the tab, if it put them on.
+        """Take the labels off the herdr tab, if it put them on.
 
         Raise `HcError` when hc fails: the labels then stay, naming the chat.
         """
@@ -395,12 +395,13 @@ class Goatbetween:
     def close(self) -> bool:
         """Stop the chat and kill its buffer; return whether it was closed.
 
-        Nothing is reported: the tab is ending.  An error is ignored for
-        the same reason.  The lock is not taken: `hc kill` gives the tab
-        about a second, too little to wait for a poll or a submit that
-        Emacs does not answer.  For the same reason the close waits at
-        most `CLOSE_WAIT` seconds for Emacs; a busy Emacs closes the
-        chat once it is free, however the tab ends.
+        Nothing is reported: the herdr tab is ending.  An error is
+        ignored for the same reason.  The lock is not taken: `hc kill`
+        gives the herdr tab about a second, too little to wait for a
+        poll or a submit that Emacs does not answer.  For the same
+        reason the close waits at most `CLOSE_WAIT` seconds for Emacs; a
+        busy Emacs closes the chat once it is free, however the herdr
+        tab ends.
         """
         if self.chat_id is None:
             return False

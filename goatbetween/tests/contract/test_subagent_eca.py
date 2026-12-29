@@ -4,9 +4,9 @@ The template's body is the subagent protocol (this repo's
 skills/eca-herdr/subagent-eca.md); its command starts a
 goatbetween on a new chat (`--new`).  `hc run subagent-eca '<task>'`
 gives the task as the template's first message, which the core holds
-until the tab's first report: the tab makes none until it has its chat,
+until the herdr tab's first report: the tab makes none until it has its chat,
 so the task reaches the chat, in hc's envelope naming the caller.  When
-the tab never gets a chat, the core does not send the task and says so.
+the herdr tab never gets a chat, the core does not send the task and says so.
 """
 
 import json

@@ -266,8 +266,9 @@ Fail the test with the last screen after `gm/bagatelle-live-wait-seconds'."
 
 (ert-deftest gm/bagatelle-live/started-chat-shows-or-says-why ()
   "A started goatbetween's chat is shown once labelled; a refused one says why.
-On a real core, as the unit tests' made-up one answers: a tab labelled
-eca.chat=c1 shows chat c1, and a tab that ended shows its last line.
+On a real core, as the unit tests' made-up one answers: a herdr tab
+labelled eca.chat=c1 shows chat c1, and one that ended shows its last
+line.
 Two shell scripts stand in for goatbetweens."
   :tags '(live)
   (gm/bagatelle-live-with-core

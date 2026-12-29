@@ -1,11 +1,11 @@
-"""Layer 2: an ECA chat sends as its goatbetween tab, on a real core and the fake emacsclient.
+"""Layer 2: an ECA chat sends as its goatbetween, on a real core and the fake emacsclient.
 
-The goatbetween labels its tab eca.chat=<chat id> and eca.socket=<the
-core's socket>.  ECA's module gm/eca-herdr finds the tab by that label
-and runs the chat's shell commands with the tab's HC_TERMINAL_ID and
+The goatbetween labels its herdr tab eca.chat=<chat id> and eca.socket=<the
+core's socket>.  ECA's module gm/eca-herdr finds the herdr tab by that label
+and runs the chat's shell commands with that tab's HC_TERMINAL_ID and
 HC_TERMINAL_SOCKET; `as_the_chat` does the same here.  Pins what that
-relies on: a send from the chat is tagged with the tab, what it runs is
-the tab's child, and the note about a child that exits is typed into
+relies on: a send from the chat is tagged with the herdr tab, what it runs is
+that tab's child, and the note about a child that exits is typed into
 the tab, which submits it to the chat.  Names do not work in
 HC_TERMINAL_ID, and empty variables read as unset.
 """
@@ -18,7 +18,7 @@ from tests.support import FakeEmacsclient, HcCore, lead_tab, wait_for, wait_unti
 
 
 def as_the_chat(hc_core: HcCore, chat_id: str) -> HcCore:
-    """Return hc as ECA's module runs it for chat `chat_id`: as the tab labelled with it."""
+    """Return hc as ECA's module runs it for chat `chat_id`: as the herdr tab labelled with it."""
     listed = json.loads(hc_core.hc("ls", "--json", "--label", f"eca.chat={chat_id}"))
     address = listed["terminals"][0]["address"]
     socket = hc_core.get(address)["labels"]["eca.socket"]
@@ -59,12 +59,12 @@ def test_a_send_from_the_chat_is_tagged_with_the_tab(
     address = open_tab(hc_core, fake_emacsclient, "idle")
     chat = as_the_chat(hc_core, "c1")
     log = tmp_path / "typed"
-    # A receiver that reports working: a send to an idle tab waits 5 s
+    # A receiver that reports working: a send to an idle herdr tab waits 5 s
     # for its turn to start.
     receiver, _ = lead_tab(hc_core, log)
 
     chat.send(receiver, "hello")
-    # (hc does not tag a send a tab makes to itself.)
+    # (hc does not tag a send a herdr tab makes to itself.)
     wait_until(lambda: log.exists() and f'<hc from="{address} goat">hello</hc>'
                in log.read_text(errors="replace"), timeout=15)
 

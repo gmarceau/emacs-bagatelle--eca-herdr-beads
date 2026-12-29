@@ -1,7 +1,7 @@
 """Layer 2: the goatbetween run by hand in a shell of a real hc core, on the fake emacsclient.
 
-Ctrl-D leaves the tab and keeps the chat; however the goatbetween ends,
-the shell, which lives on, is no tab of the chat any more.
+Ctrl-D leaves the herdr tab and keeps the chat; however the goatbetween ends,
+the shell, which lives on, is no herdr tab of the chat any more.
 """
 
 import json
@@ -49,7 +49,7 @@ def test_ctrl_d_leaves_the_shell_a_shell_and_the_chat_open(
     hc_core.hc("keys", address, "ctrl+d")
     wait_until(lambda: "goatbetween-exited=0" in hc_core.hc("read", address), timeout=10)
     wait_until(lambda: is_plain_shell(hc_core, address), timeout=10)
-    # hc ls lists no tab of the chat: it can get a new one at once.
+    # hc ls lists no herdr tab of the chat: it can get a new one at once.
     assert json.loads(hc_core.hc("ls", "--json", "--label", "eca.chat=c1"))["terminals"] == []
     assert next(t for t in hc_core.ls() if t.address == address).agent != "eca"
     assert fake_emacsclient.called("stop") == 1  # the Ctrl-C's: no turn to stop

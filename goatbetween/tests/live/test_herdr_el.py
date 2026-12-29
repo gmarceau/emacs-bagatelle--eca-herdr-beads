@@ -1,8 +1,8 @@
-"""Layer 3: herdr.el sees ECA chats through their goatbetween tabs.
+"""Layer 3: herdr.el sees ECA chats through their goatbetweens.
 
 A real Emacs daemon runs herdr.el, bagatelle--eca-herdr-beads-herdr.el
 and the fake ECA; a real hc core runs the goatbetween.  herdr.el lists
-a goatbetween tab as an agent of the goatbetween harness and sends to
+a goatbetween as an agent of the goatbetween harness and sends to
 it, and its own start and resume run the goatbetween program from the
 core's PATH.
 """
@@ -110,13 +110,13 @@ def test_herdr_el_starts_and_resumes_eca_chats(
     start = (f'(herdr-agent-session-terminal (herdr-agent-start "{HARNESS}" nil'
              f' :project-root "{project}" :attach nil))')
 
-    # Start: a new, untitled chat and its tab.
+    # Start: a new, untitled chat and its herdr tab.
     new_tab = herdr(herdr_emacs, goat_core, start)
     wait_for(lambda: any(t.address == new_tab and t.agent == "eca" and t.status == "idle"
                          for t in goat_core.ls()), timeout=20)
     assert goat_core.get(new_tab)["argv"][:2] == [HARNESS, "--new"]
     assert [a[1] for a in herdr(herdr_emacs, goat_core, AGENTS)] == [HARNESS]
-    # The tab has no name: herdr.el's pickers label it with the chat's
+    # The herdr tab has no name: herdr.el's pickers label it with the chat's
     # title, and follow a rename (dotfiles-5px.20).
     label = "(herdr--entry-label (car (gm/bagatelle-herdr-agents)))"
     wait_until(lambda: herdr(herdr_emacs, goat_core, label) == "Empty chat", timeout=10)
@@ -126,7 +126,7 @@ def test_herdr_el_starts_and_resumes_eca_chats(
     wait_until(lambda: herdr(herdr_emacs, goat_core, label) == "Renamed", timeout=10)
 
     # Resume: herdr.el's picker offers the directory's chats, less the
-    # renamed one, whose tab the core runs (dotfiles-5px.21); the chosen
+    # renamed one, whose herdr tab the core runs (dotfiles-5px.21); the chosen
     # one's tab follows that chat.
     old_id = json.loads(herdr_emacs.eval('(fake-eca-add-chat "Old chat")'))
     offered, picked = herdr(herdr_emacs, goat_core,

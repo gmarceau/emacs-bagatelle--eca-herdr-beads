@@ -1,6 +1,6 @@
-"""Layer 2: hc send into a goatbetween tab on a real core, on the fake emacsclient.
+"""Layer 2: hc send into a goatbetween on a real core, on the fake emacsclient.
 
-Pins what the goatbetween assumes of hc: a send to a busy tab belongs
+Pins what the goatbetween assumes of hc: a send to a busy herdr tab belongs
 to the turn already running.  The send-and-wait journey is in
 tests/live/test_goatbetween_send.py; the <hc from> envelope is pinned
 in test_subagent_eca.py.
@@ -44,7 +44,7 @@ def set_chat(fake: FakeEmacsclient, status: str, turns: int = 0) -> None:
 def open_tab(hc_core: HcCore, fake: FakeEmacsclient, status: str) -> str:
     """Start the goatbetween on a chat with `status`; return its address once it reports it.
 
-    The tab labels itself as it gets its chat, before its first report.
+    The herdr tab labels itself as it gets its chat, before its first report.
     """
     set_chat(fake, status)
     address = start(hc_core, fake)
@@ -99,7 +99,7 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     # ECA ends the running turn and sends the queued prompt at once: the
     # goatbetween reports a short idle, which hc counts as a turn ending,
-    # and the tab works on.
+    # and the herdr tab works on.
     set_chat(fake_emacsclient, "running", turns=1)
     wait_until(lambda: turns_ended(hc_core, address) == ended + 1, timeout=10)
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)

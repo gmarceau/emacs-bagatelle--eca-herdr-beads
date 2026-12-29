@@ -65,7 +65,7 @@ def test_osc_reports_state_kind_and_title() -> None:
 
 
 def test_each_report_titles_the_tab_with_the_chat() -> None:
-    # herdr.el labels a tab with no name (hc run --name) by its title.
+    # herdr.el labels a herdr tab with no name (hc run --name) by its title.
     assert osc("Fix the tests", "idle").endswith(title("Fix the tests"))
 
 
@@ -153,7 +153,7 @@ def test_attach_refused_raises(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
     with pytest.raises(ChatError, match="2 chats"):
         goat.step()
-    # No one chat was found, so no one chat's tabs are asked for.
+    # No one chat was found, so no one chat's herdr tabs are asked for.
     assert asked == []
 
 
@@ -237,7 +237,7 @@ def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> 
     # obligation: rule-entity-creation.StartHerdrTab.1
     # obligation: entity-optional.HerdrTab.report
     # obligation: rule-success.ReportOnAttach
-    """herdr-core holds a template's first message until the tab's first
+    """herdr-core holds a template's first message until the herdr tab's first
     report: that report must say the chat is there."""
     reports: list[str] = []
     labels: list[str | None] = []
@@ -251,16 +251,16 @@ def test_nothing_is_reported_before_the_chat_is_found_and_the_tab_labelled() -> 
 
 
 def test_a_new_chat_reports_well_within_hcs_limit() -> None:
-    """A new chat's tab reports, or ends, within two answers of Emacs (the
-    create, then a poll) and one of hc (the label): within the time hc
-    holds the task for it."""
+    """A new chat's herdr tab reports, or ends, within two answers of Emacs
+    (the create, then a poll) and one of hc (the label): within the time
+    hc holds the task for it."""
     assert 2 * EMACS_TIMEOUT + HC_TIMEOUT < HC_FIRST_MESSAGE_LIMIT
 
 
 def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
     # obligation: rule-success.AcceptMessage
     # obligation: rule-failure.ReportOnAttach.1
-    """A send right after the tab started reports working, then goes once
+    """A send right after the herdr tab started reports working, then goes once
     the chat is found and the tab labelled."""
     reports: list[str] = []
     labels: list[str | None] = []
@@ -516,7 +516,7 @@ def test_a_chat_with_a_tab_already_is_refused_and_left_open(
     fake_emacsclient.answer_chat("Fix", "idle")
     with pytest.raises(ChatError, match="this chat already has herdr tab t5"):
         goat.step()
-    # Labelled before hc is asked, so a tab attaching at once sees it; then taken off.
+    # Labelled before hc is asked, so a herdr tab attaching at once sees it; then taken off.
     assert labels == ["c1", None]
     assert not goat.close()
     assert fake_emacsclient.called("close") == 0
@@ -571,7 +571,7 @@ def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacscl
 
 def test_a_new_chat_is_not_refused_for_another_tab(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-failure.RefuseChatThatHasAHerdrTab.1
-    # A chat made for this tab has no other: hc is not asked.
+    # A chat made for this herdr tab has no other: hc is not asked.
     asked: list[str] = []
 
     def others(chat_id: str) -> list[str]:
@@ -591,7 +591,7 @@ def test_a_new_chat_emacs_then_fails_to_poll_is_polled_again_not_made_again(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-failure.GiveUpOnANewChatEmacsFailedToCreate.1
-    # Once the new chat is there, an Emacs that fails is trouble, not the end of the tab.
+    # Once the new chat is there, an Emacs that fails is trouble, not the end of the herdr tab.
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "Empty chat", "status": "idle"})

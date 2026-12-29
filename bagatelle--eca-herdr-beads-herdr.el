@@ -34,11 +34,11 @@
 ;;
 ;; The main file loads this one and binds the send command to C-c e h.
 ;;
-;; ECA chats: an ECA chat stands in herdr-core as its goatbetween tab
-;; (goatbetween/ in this repo), which reports the app "eca".  This file
-;; registers the goatbetween as a herdr.el harness, named after its
-;; program `eca-herdr-goatbetween' (herdr.el runs a harness's name as
-;; its program), and maps the app "eca" to it in
+;; ECA chats: an ECA chat stands in herdr-core as its goatbetween
+;; (goatbetween/ in this repo), a herdr tab that reports the app "eca".
+;; This file registers the goatbetween as a herdr.el harness, named
+;; after its program `eca-herdr-goatbetween' (herdr.el runs a harness's
+;; name as its program), and maps the app "eca" to it in
 ;; `herdr-agent-app-kinds'.  herdr.el then lists, picks and sends to
 ;; ECA chats like any agent; starting the harness runs
 ;; `eca-herdr-goatbetween --new' (a new chat), and resuming it runs
@@ -46,17 +46,17 @@
 ;; directory, those open in Emacs (`gm/bagatelle-eca-herdr-chats-in')
 ;; and those closed but kept by ECA's servers
 ;; (`gm/bagatelle-eca-herdr-saved-chats-in'), that have no live
-;; goatbetween tab yet, matched by the tab's eca.chat label
+;; goatbetween yet, matched by the herdr tab's eca.chat label
 ;; (`gm/bagatelle-herdr-resumable-chats').  When each of them has
 ;; one, resuming signals `user-error' rather than ask for a chat id.  The program must be
 ;; on herdr-core's PATH: `task install:goatbetween' puts it there.
 ;; herdr.el starts it without waiting for its first report (advice on
 ;; `herdr-agent-start-session'): the goatbetween reports nothing until
 ;; this Emacs gave it its chat.  The same advice starts it unattached:
-;; the chat is already an Emacs buffer, so no terminal shows the tab.
-;; Visiting an ECA chat (the dashboard's RET, o and mouse,
+;; the chat is already an Emacs buffer, so no terminal shows the herdr
+;; tab.  Visiting an ECA chat (the dashboard's RET, o and mouse,
 ;; `herdr-toggle-agent', `herdr-switch-agent') shows that buffer too,
-;; found by the id in the tab's eca.chat label: this file puts
+;; found by the id in the herdr tab's eca.chat label: this file puts
 ;; `gm/bagatelle-herdr--show-chat' on `herdr-attach-functions'.
 ;;
 ;; herdr.el's pickers all read through `herdr-read-entry', which must
@@ -81,7 +81,7 @@
 ;;;; The goatbetween harness (ECA chats)
 
 (defconst gm/bagatelle-herdr-goatbetween-harness "eca-herdr-goatbetween"
-  "The harness kind of a goatbetween tab, which stands in for an ECA chat.
+  "The harness kind of a goatbetween, which stands in for an ECA chat.
 herdr.el starts a harness by running its kind as the program, so this
 is the goatbetween's program name.")
 
@@ -95,8 +95,8 @@ is the goatbetween's program name.")
              (cons "eca" gm/bagatelle-herdr-goatbetween-harness))
 
 (defun gm/bagatelle-herdr--tabbed-chats ()
-  "Return the ids of the ECA chats that have a live goatbetween tab.
-Each is the eca.chat label of a tab herdr-core runs.  A core that
+  "Return the ids of the ECA chats that have a live goatbetween.
+Each is the eca.chat label of a herdr tab the core runs.  A core that
 cannot be asked signals its error: an unfiltered list would offer
 chats whose resume the goatbetween refuses."
   (delq nil (mapcar (lambda (entry) (alist-get 'eca.chat (alist-get 'tokens entry)))
@@ -125,7 +125,7 @@ open ones too: each chat comes once, newest first."
 (defun gm/bagatelle-herdr-resumable-chats (directory)
   "Return the ECA chats of DIRECTORY that resuming may offer.
 They are those of `gm/bagatelle-herdr--chats-of', open in Emacs or
-closed but kept by ECA's server, that have no live goatbetween tab:
+closed but kept by ECA's server, that have no live goatbetween:
 the goatbetween refuses a chat that has one, and reopens a closed one."
   (let ((tabbed (gm/bagatelle-herdr--tabbed-chats)))
     (seq-remove (lambda (chat) (member (car chat) tabbed))
@@ -137,7 +137,7 @@ the goatbetween refuses a chat that has one, and reopens a closed one."
 Around advice for `herdr-agent-read-session-among', through which
 herdr.el's resume pickers read.  For the goatbetween harness, when
 DIRECTORIES have chats, open or kept by ECA's servers, but each has a
-live tab, signal `user-error': herdr.el would otherwise ask for a
+live herdr tab, signal `user-error': herdr.el would otherwise ask for a
 session reference, as if the directories had no chat.  ECA's servers
 are asked once for the whole read."
   (if (not (equal kind gm/bagatelle-herdr-goatbetween-harness))
@@ -154,19 +154,19 @@ are asked once for the whole read."
 
 (defvar gm/bagatelle-herdr-chat-start-seconds 30
   "Seconds a goatbetween started from herdr.el has to get its chat.
-Until then Emacs looks at its tab, to show the chat once it has one.")
+Until then Emacs looks at its herdr tab, to show the chat once it has one.")
 
 (defun gm/bagatelle-herdr--start-goatbetween-without-waiting
     (start kind name &rest args)
   "Call START with KIND, NAME and ARGS; never wait for nor attach a goatbetween.
 Around advice for `herdr-agent-start-session', through which herdr.el
 starts and resumes every agent.  By default herdr.el then holds Emacs
-until the new tab reports its status, but a goatbetween reports
+until the new herdr tab reports its status, but a goatbetween reports
 nothing until it has its chat, which it asks this Emacs for: the two
 would wait on each other.  So the goatbetween harness starts with
 :wait nil, as herdr.el's dashboards start agents, and herdr.el takes up
-the tab's status once it comes.  It also starts with :attach nil: the
-ECA chat is already an Emacs buffer, so no terminal shows the tab.
+its status once it comes.  It also starts with :attach nil: the ECA
+chat is already an Emacs buffer, so no terminal shows the herdr tab.
 Instead, once the goatbetween has its chat, Emacs shows the chat's
 buffer, or, should it end first, the reason it printed: see
 `gm/bagatelle-herdr--show-when-started'."
@@ -188,11 +188,11 @@ buffer, or, should it end first, the reason it printed: see
 (defun gm/bagatelle-herdr--show-when-started (server-key terminal deadline)
   "Show the chat of goatbetween TERMINAL on SERVER-KEY once it has one.
 Or, should the goatbetween end first, show the line it printed last,
-which says why.  Each look is a timer that asks herdr-core for the tab
-without waiting for its answer, so Emacs is never held: the goatbetween
-asks this same Emacs for its chat.  The chat is the one the tab's
-eca.chat label names.  After DEADLINE, a `float-time', say the tab has
-no chat and stop looking."
+which says why.  Each look is a timer that asks herdr-core for the
+herdr tab without waiting for its answer, so Emacs is never held: the
+goatbetween asks this same Emacs for its chat.  The chat is the one
+the herdr tab's eca.chat label names.  After DEADLINE, a `float-time',
+say the herdr tab has no chat and stop looking."
   (run-with-timer
    0.2 nil
    (lambda ()
@@ -245,11 +245,12 @@ TAB nil means herdr-core gave no answer.  See
 Return nil for an entry of any other harness.  On `herdr-attach-functions',
 ahead of `herdr-agent-attach-entry', so that herdr.el's dashboard (RET,
 o, a click), `herdr-toggle-agent' and `herdr-switch-agent' show an ECA
-chat's own buffer rather than attach its tab in a terminal.  The chat
-is the one whose id the tab's eca.chat label names.  A display action
-herdr.el binds, `herdr-display-buffer-action', places the buffer;
-without one it goes through `pop-to-buffer'.  Signal `user-error' when
-the tab has no eca.chat label yet, or no chat of that id is open."
+chat's own buffer rather than attach its herdr tab in a terminal.  The
+chat is the one whose id that tab's eca.chat label names.  A display
+action herdr.el binds, `herdr-display-buffer-action', places the
+buffer; without one it goes through `pop-to-buffer'.  Signal
+`user-error' when the herdr tab has no eca.chat label yet, or no chat
+of that id is open."
   (when (equal (alist-get 'agent entry) gm/bagatelle-herdr-goatbetween-harness)
     (let* ((chat-id (alist-get 'eca.chat (alist-get 'tokens entry)))
            (buffer (and chat-id (featurep 'eca-chat)
@@ -310,7 +311,7 @@ RET on blank text keeps the minibuffer open and shows
 Interactively, TEXT is the active region, or else read in the
 minibuffer, where RET refuses blank text, and ENTRY is read with
 `gm/bagatelle-herdr-read-agent'.  From Lisp, ENTRY nil reads it too.
-ENTRY may be any agent, an ECA chat's goatbetween tab included.  TEXT
+ENTRY may be any agent, an ECA chat's goatbetween included.  TEXT
 goes through `herdr-agent-prompt': a draft standing in Claude's prompt
 is set aside with Claude's stash key and comes back after TEXT, rather
 than making herdr-core hold TEXT and drop it.  The agent becomes the

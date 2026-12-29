@@ -1,18 +1,20 @@
-"""The goatbetween's tab: the status line over a one-line editor.
+"""The goatbetween's herdr tab: the status line over a one-line editor.
 
-prompt_toolkit draws the tab and reads its keys.  It turns on
+prompt_toolkit draws the herdr tab and reads its keys.  It turns on
 bracketed paste, so the text `hc send` pastes arrives whole, newlines
 included, and the Enter `hc send` presses after it submits it.  A
-person can also type into the tab: Enter submits the line.  A poll of
-the chat runs beside the editor, on a thread, about once a second.
+person can also type into the herdr tab: Enter submits the line.  A
+poll of the chat runs beside the editor, on a thread, about once a
+second.
 
 Esc (the stop key `hc interrupt` presses) and Ctrl-C stop the chat's
 running turn and keep the draft; a Ctrl-C with no turn to stop says
-how to leave.  Ctrl-D on an empty line leaves: the tab ends and the
-chat stays open in Emacs, its turn going on.  A hangup (`hc kill`
+how to leave.  Ctrl-D on an empty line leaves: the herdr tab ends and
+the chat stays open in Emacs, its turn going on.  A hangup (`hc kill`
 sends one, then SIGTERM, then SIGKILL) or SIGTERM stops the chat,
-kills its buffer and ends the tab.  With no terminal on stdin, the
-input is closed at once: the tab has no editor, only the poll.
+kills its buffer and ends the herdr tab.  With no terminal on stdin,
+the input is closed at once: the herdr tab has no editor, only the
+poll.
 """
 
 import asyncio
@@ -29,7 +31,7 @@ from eca_herdr_goatbetween.hc import HcError, OwnTab
 
 PROMPT = "> "
 
-# What the tab says under its status line after a Ctrl-C with no turn to stop.
+# What the herdr tab says under its status line after a Ctrl-C with no turn to stop.
 LEAVE_HINT = "no turn to stop · Ctrl-D on an empty line leaves this herdr tab (the chat stays open)"
 
 
@@ -38,11 +40,11 @@ class Closed(Exception):
 
 
 class Left(Exception):
-    """Raised by the editor on Ctrl-D on an empty line: the tab leaves its chat."""
+    """Raised by the editor on Ctrl-D on an empty line: the herdr tab leaves its chat."""
 
 
 class Tab:
-    """The tab of one chat: the poll and the editor, on one event loop.
+    """The herdr tab of one chat: the poll and the editor, on one event loop.
 
     `out` gets the OSC 7501 reports and the last words; prompt_toolkit
     draws the rest on the output of its app session.
@@ -58,8 +60,8 @@ class Tab:
                                 others=None if own is None else own.others)
         # Naming the output keeps prompt_toolkit off its path for a dumb
         # terminal (TERM=dumb), which runs an app other than
-        # `session.app`, so the tab could never close its editor.  The
-        # tab draws its line with cursor moves either way.
+        # `session.app`, so the herdr tab could never close its editor.
+        # The herdr tab draws its line with cursor moves either way.
         self.session: PromptSession[str] = PromptSession(
             erase_when_done=True, output=get_app_session().output,
             key_bindings=self.key_bindings(), eof_exception=Left)
@@ -69,7 +71,7 @@ class Tab:
         self.hint: str | None = None
 
     def key_bindings(self) -> KeyBindings:
-        """Return the tab's own keys: Esc and Ctrl-C stop the chat's turn.
+        """Return the herdr tab's own keys: Esc and Ctrl-C stop the chat's turn.
 
         Ctrl-D is prompt_toolkit's: on an empty line it raises `Left`.
         """
@@ -99,35 +101,35 @@ class Tab:
             self.session.app.invalidate()
 
     def finish(self, code: int) -> None:
-        """End the tab with exit code `code`, unless it is ending already."""
+        """End the herdr tab with exit code `code`, unless it is ending already."""
         if not self.done.done():
             self.done.set_result(code)
         self.close_editor()
 
     def hang_up(self) -> None:
-        """Close the chat and end the tab, on a hangup or SIGTERM.
+        """Close the chat and end the herdr tab, on a hangup or SIGTERM.
 
         `hc kill` sends SIGKILL about a second after the hangup, so the
         chat is closed first, before anything is drawn.  Before the chat
-        is found, and found to have no other tab, there is nothing to
-        close: the tab ends once Emacs answers, and Emacs closes a chat
-        it opened for a tab gone by then.
+        is found, and found to have no other herdr tab, there is nothing
+        to close: this herdr tab ends once Emacs answers, and Emacs
+        closes a chat it opened for one gone by then.
         """
         if self.closing is None:
             self.closing = asyncio.ensure_future(self.close())
 
     async def close(self) -> None:
-        """Stop the chat, kill its buffer and end the tab with exit code 0."""
+        """Stop the chat, kill its buffer and end the herdr tab with exit code 0."""
         await asyncio.to_thread(self.goat.close)
         self.finish(0)
 
     def write(self, text: str) -> None:
-        """Write `text` to the tab now."""
+        """Write `text` to the herdr tab now."""
         self.out.write(text)
         self.out.flush()
 
     def emit(self, text: str) -> None:
-        """Write `text` to the tab from any thread, on the event loop."""
+        """Write `text` to the herdr tab from any thread, on the event loop."""
         self.loop.call_soon_threadsafe(self.write, text)
 
     def message(self) -> str:
@@ -161,8 +163,8 @@ class Tab:
     async def read_line(self) -> str | None:
         """Return the next line entered; None once the editor ends.
 
-        It ends when the tab closes, on Ctrl-D on an empty line, which
-        ends the tab, and when the input is closed (no terminal on
+        It ends when the herdr tab closes, on Ctrl-D on an empty line,
+        which ends the tab, and when the input is closed (no terminal on
         stdin): the poll goes on alone.
         """
         try:
@@ -180,10 +182,10 @@ class Tab:
             await asyncio.to_thread(self.goat.submit, text)
 
     async def edit(self) -> None:
-        """Read lines and submit them until the tab closes.
+        """Read lines and submit them until the herdr tab closes.
 
-        A line that could not go is not kept: the tab reports the loss,
-        and the sender sends it again (see `Goatbetween.submit`).
+        A line that could not go is not kept: the herdr tab reports the
+        loss, and the sender sends it again (see `Goatbetween.submit`).
         """
         while not self.done.done():
             text = await self.read_line()
@@ -193,11 +195,12 @@ class Tab:
             await self.submit(text)
 
     async def run(self) -> int:
-        """Run the poll and the editor until the chat is gone or the tab leaves it;
+        """Run the poll and the editor until the chat is gone or the herdr tab leaves it;
         return the exit code.
 
-        Unless the tab hung up or was refused, it then takes its labels
-        off: the shell it ran in, if it lives on, is no tab of the chat.
+        Unless the herdr tab hung up or was refused, it then takes its
+        labels off: the shell it ran in, if it lives on, is no herdr tab
+        of the chat.
         A message that did not reach the chat is said last.
         """
         for signum in (signal.SIGHUP, signal.SIGTERM):
@@ -221,7 +224,7 @@ class Tab:
         return self.done.result()
 
     async def unlabel(self) -> None:
-        """Take the tab's labels off; say so when hc cannot."""
+        """Take the herdr tab's labels off; say so when hc cannot."""
         try:
             await asyncio.to_thread(self.goat.unlabel)
         except HcError as err:
@@ -230,12 +233,13 @@ class Tab:
 
 async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: float = 1.0,
               own: OwnTab | None = None) -> int:
-    """Run the tab of `chat` until the chat is gone; return the exit code.
+    """Run the herdr tab of `chat` until the chat is gone; return the exit code.
 
-    A `chat` of None is a new chat, created when the tab starts.
+    A `chat` of None is a new chat, created when the herdr tab starts.
 
-    `own` is the herdr-core tab this runs in, if any: it gets labelled
-    with the chat's id.  0 when the chat buffer was killed or the tab
-    hung up, or the tab left it (Ctrl-D), 1 when Emacs refused to attach or the chat has a tab already.
+    `own` is the herdr tab this runs in, if any: it gets labelled
+    with the chat's id.  0 when the chat buffer was killed or the herdr
+    tab hung up or left it (Ctrl-D), 1 when Emacs refused to attach or
+    the chat has a herdr tab already.
     """
     return await Tab(chats, chat, cwd, out, interval, own).run()

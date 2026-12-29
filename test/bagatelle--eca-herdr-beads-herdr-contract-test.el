@@ -19,7 +19,7 @@
 ;;   t5 done     claude, exited       box/t1 far  claude on machine "box"
 ;;   t6 chat     a fake goatbetween: a program named goat that reports
 ;;               its status as app "eca" and is labelled eca.chat=c1,
-;;               as an ECA chat's tab does
+;;               as an ECA chat's herdr tab does
 ;; terminal-list.json is the default answer (live terminals only),
 ;; terminal-list-all.json the answer to `:all t'.
 ;;
@@ -113,7 +113,7 @@ arguments of each call go to `gm/bagatelle-herdr-contract-calls'."
                    '("t1" "t2" "t3" "t6" "box/t1")))))
 
 (ert-deftest gm/bagatelle-herdr-contract/goatbetween-tab-is-the-goatbetween-harness ()
-  "A tab reporting app \"eca\" is an agent of the goatbetween harness.
+  "A herdr tab reporting app \"eca\" is an agent of the goatbetween harness.
 Its program is not a harness: the reported app makes it an agent, and
 `herdr-agent-app-kinds' maps \"eca\" to the goatbetween harness."
   (gm/bagatelle-herdr-with-fixture "terminal-list"
@@ -135,8 +135,8 @@ CHATS maps a directory to the chats `gm/bagatelle-eca-herdr-chats-in'
 answers for it.  The chats ECA's servers keep are those
 `gm/bagatelle-herdr-contract--saved' maps a directory to, as
 `gm/bagatelle-eca-herdr-saved-chats-in' answers them.  The core is the
-fixture `terminal-list', whose tab t6 is labelled eca.chat=c1.  Within
-BODY, `asked' lists the directories asked for, `asked-servers' those
+fixture `terminal-list', whose herdr tab t6 is labelled eca.chat=c1.
+Within BODY, `asked' lists the directories asked for, `asked-servers' those
 the servers were asked for, `offered' the choices the picker offered,
 and `prompted' the prompts of `read-string'; the picker takes the
 last choice."
@@ -171,8 +171,8 @@ answers the chosen one's id, which resume passes to the goatbetween."
     (should (string-match-p "Newer chat" (car offered)))))
 
 (ert-deftest gm/bagatelle-herdr-contract/resume-leaves-out-chats-with-a-tab ()
-  "The resume picker leaves out a chat whose goatbetween tab is live.
-The fixture's tab t6 is labelled eca.chat=c1, as a real core reports
+  "The resume picker leaves out a chat whose goatbetween is live.
+The fixture's herdr tab t6 is labelled eca.chat=c1, as a real core reports
 it: herdr.el gives it to us in the entry's tokens."
   (gm/bagatelle-herdr-contract-resuming
       '(("/w" ("c1" "Has a tab" (0 300)) ("c2" "Fix the tests" (0 100))))
@@ -181,7 +181,7 @@ it: herdr.el gives it to us in the entry's tokens."
     (should-not (string-match-p "Has a tab" (car offered)))))
 
 (ert-deftest gm/bagatelle-herdr-contract/resume-with-every-chat-tabbed-is-user-error ()
-  "When every open chat has a tab, resuming says so, and reads nothing.
+  "When every open chat has a herdr tab, resuming says so, and reads nothing.
 herdr.el would otherwise ask for a session reference."
   (gm/bagatelle-herdr-contract-resuming '(("/w" ("c1" "Has a tab" (0 300))))
     (let ((err (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
@@ -194,7 +194,7 @@ herdr.el would otherwise ask for a session reference."
 (ert-deftest gm/bagatelle-herdr-contract/resume-offers-closed-chats-too ()
   "The picker offers the chats ECA's servers keep, merged with the open ones.
 A chat both open and kept by its server is offered once; a kept chat
-with a live tab is left out; newest first; each server asked once."
+with a live herdr tab is left out; newest first; each server asked once."
   ;; obligation: surface-guarantee.ResumeInHerdr.OffersOnlyChatsWithoutAHerdrTab
   (let ((gm/bagatelle-herdr-contract--saved '(("/w" ("c2" "Fix the tests" (0 50)) ("c4" "Closed" (0 150))
                   ("c1" "Has a tab" (0 400))))))
@@ -240,7 +240,7 @@ The dashboard's resume reads among a directory and its worktrees."
     (should prompted)))
 
 (ert-deftest gm/bagatelle-herdr-contract/resume-with-an-unreadable-core-fails ()
-  "When the core cannot list its tabs, resuming signals, and offers nothing."
+  "When the core cannot list its herdr tabs, resuming signals, offering nothing."
   (gm/bagatelle-herdr-contract-resuming '(("/w" ("c2" "Fix the tests" (0 100))))
     (cl-letf (((symbol-function 'herdr-api-terminal-list)
                (lambda (&rest _) (signal 'herdr-error '("no core")))))
@@ -373,7 +373,7 @@ may bind either again to record their calls."
                        "t6"))))))
 
 (ert-deftest gm/bagatelle-herdr-contract/send-to-an-eca-chat ()
-  "Text for an ECA chat goes straight through `terminal.send' to its tab.
+  "Text for an ECA chat goes straight through `terminal.send' to its herdr tab.
 The goatbetween harness has no stash key, so nothing is typed first."
   (gm/bagatelle-herdr-contract-with-core "terminal-list"
     (let (calls)
@@ -510,12 +510,12 @@ the call stack, and ido-cr+ then ignores its caller lists.  Here
   "Run BODY where the real herdr.el starts agents on a made-up core.
 `herdr-api-terminal-run' answers a new terminal t9 running the program
 it was asked to run, which has reported nothing yet, as a new
-goatbetween tab has not; the core's server and its events are left
+goatbetween has not; the core's server and its events are left
 out, and `herdr-attach-terminal' attaches nothing.  herdr.el's agent
 records start empty.  Within BODY, `attached'
 lists the terminals herdr.el attached, `awaited' the agent
-sessions whose status herdr.el takes up when the tab reports it, and
-`watched' the (SERVER-KEY TERMINAL) of each tab whose chat this
+sessions whose status herdr.el takes up when the herdr tab reports it,
+and `watched' the (SERVER-KEY TERMINAL) of each one whose chat this
 package shows once it has one."
   (declare (indent 0) (debug t))
   `(let ((attached nil)
@@ -550,10 +550,10 @@ package shows once it has one."
          ,@body))))
 
 (defun gm/bagatelle-herdr-contract-check-chat-tab (session awaited watched)
-  "Check SESSION, a goatbetween tab just started, AWAITED and WATCHED.
+  "Check SESSION, a goatbetween just started, AWAITED and WATCHED.
 herdr.el knows it as an attached agent with no buffer, and takes up its
-status once the tab reports it.  This package shows its chat once it
-has one."
+status once the herdr tab reports it.  This package shows its chat
+once it has one."
   (should (equal (herdr-agent-session-terminal session) "t9"))
   (should (equal (herdr-agent-session-kind session) "eca-herdr-goatbetween"))
   (should (eq (herdr-agent-session-state session) 'attached))
@@ -565,8 +565,8 @@ has one."
 (ert-deftest gm/bagatelle-herdr-contract/chat-starts-without-a-terminal ()
   "Starting or resuming an ECA chat from herdr.el shows no terminal.
 `herdr-agent-start' and `herdr-agent-resume' run the goatbetween and
-attach nothing, and herdr.el still takes up the tab's status when it
-comes.  `herdr-attach-terminal' is how herdr.el comes to a terminal
+attach nothing, and herdr.el still takes up the herdr tab's status
+when it comes.  `herdr-attach-terminal' is how herdr.el comes to a terminal
 backend (ghostel, vterm or eat): with no call to it, none is loaded."
   (dolist (start (list (lambda ()
                          (herdr-agent-start "eca-herdr-goatbetween" nil
@@ -604,7 +604,7 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
 
 (defmacro gm/bagatelle-herdr-contract-dashboard (&rest body)
   "Run BODY in a real herdr.el dashboard drawn from the fixture `terminal-list'.
-Its rows come from the fixture's terminals, t6 the goatbetween tab
+Its rows come from the fixture's terminals, t6 the goatbetween
 labelled eca.chat=c1.  ECA counts as loaded, and its open chats are a buffer of id c1, bound
 to `chat'.  `herdr-attach-terminal' attaches nothing and signals an
 error; within BODY, `attached' lists the terminals herdr.el tried to
@@ -650,7 +650,7 @@ attach."
 
 (ert-deftest gm/bagatelle-herdr-contract/dashboard-shows-the-chat-buffer ()
   "RET, o and a click on an ECA chat's row show the chat's buffer.
-The chat is found by the id of the tab's eca.chat label, and no
+The chat is found by the id of the herdr tab's eca.chat label, and no
 terminal is attached."
   (dolist (visit (list (lambda (_point) (herdr-status-visit))
                        (lambda (_point) (herdr-status-visit-other-window))

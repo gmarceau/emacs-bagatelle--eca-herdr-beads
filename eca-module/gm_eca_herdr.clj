@@ -1,29 +1,29 @@
 (ns gm.eca-herdr
-  "ECA chats send as their goatbetween tabs in herdr-core.
+  "ECA chats send as their goatbetweens, their herdr tabs.
 
   A goatbetween (goatbetween/ in emacs-bagatelle--eca-herdr-beads) is the
-  herdr-core tab of one ECA chat.  It labels its tab eca.chat=<chat id>
+  herdr tab of one ECA chat.  It labels itself eca.chat=<chat id>
   and eca.socket=<the core's socket>.  Before ECA runs a shell command
-  for a chat, this module looks that tab up with `hc ls --label` and
-  gives the command the tab's HC_TERMINAL_ID and HC_TERMINAL_SOCKET.
-  The chat's `hc send` then arrives tagged with the tab, what it starts
-  with `hc run` is the tab's child, and the core's notes about those
-  children are typed into the tab, which hands them to the chat as its
-  next prompt.
+  for a chat, this module looks that herdr tab up with `hc ls --label`
+  and gives the command its HC_TERMINAL_ID and HC_TERMINAL_SOCKET.
+  The chat's `hc send` then arrives tagged with the herdr tab, what it
+  starts with `hc run` is that tab's child, and the core's notes about
+  those children are typed into it: the goatbetween hands them to the
+  chat as its next prompt.
 
-  A command of a chat with no tab, or of no chat, gets both variables
-  empty, which hc reads as unset: otherwise it would send as the
-  terminal Emacs was started from.  ECA's :env adds to the server's
-  environment and cannot remove a variable.
+  A command of a chat with no herdr tab, or of no chat, gets both
+  variables empty, which hc reads as unset: otherwise it would send as
+  the terminal Emacs was started from.  ECA's :env adds to the
+  server's environment and cannot remove a variable.
 
   When the lookup fails (hc missing, failing, timing out or printing
-  no JSON; a tab with no eca.socket label), whether the chat has a tab
+  no JSON; a herdr tab with no eca.socket label), whether the chat has one
   is unknown, and its hc commands fail and say why: the command runs
   after an exported bash function `hc` that only prints the reason and
   returns 1.  Its other commands run as they would.
 
   Install: link this file into ~/.config/eca/modules/ (task
-  install:eca-module).  /hc-tab shows which tab the chat sends as."
+  install:eca-module).  /hc-tab shows which herdr tab the chat sends as."
   (:require
    [cheshire.core :as json]
    [clojure.string :as string]
@@ -55,9 +55,9 @@
            (throw (ex-info (str line " printed no JSON: " (string/trim (str out))) {}))))))
 
 (defn tab-of
-  "The goatbetween tab of chat `chat-id`, `{:terminal :socket}`, or nil
+  "The herdr tab of chat `chat-id`, `{:terminal :socket}`, or nil
   when it has none.  Throws ex-info, saying why, when the lookup fails.
-  With two tabs for the chat, the first hc lists wins."
+  With two herdr tabs for the chat, the first hc lists wins."
   [ctx chat-id]
   (when chat-id
     (let [terminals (get (hc-json ctx "ls" "--json" "--label" (str "eca.chat=" chat-id))
@@ -72,7 +72,7 @@
 
 (defn- refusing-hc
   "`command` run after a bash function `hc`, exported to the scripts it
-  runs, that prints why chat `chat-id`'s tab is unknown and returns 1."
+  runs, that prints why chat `chat-id`'s herdr tab is unknown and returns 1."
   [command chat-id why]
   (str "hc() { printf '%s\\n' "
        (sh-quote (str "gm/eca-herdr: hc refused: cannot tell which herdr tab chat " chat-id
@@ -80,7 +80,7 @@
        " >&2; return 1; }\nexport -f hc\n" command))
 
 (defn before-exec
-  "The :shell/before-exec handler: the chat's tab's identity, none, or,
+  "The :shell/before-exec handler: the chat's herdr tab's identity, none, or,
   when the lookup fails, an `hc` that fails."
   [ctx {:keys [chat-id env command]}]
   (when-not (get env lookup-var)

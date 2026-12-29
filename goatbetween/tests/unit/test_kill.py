@@ -1,4 +1,4 @@
-"""Layer 1: a tab killed, or failing, before it found its chat leaves no chat behind."""
+"""Layer 1: a herdr tab killed, or failing, before it found its chat leaves no chat behind."""
 
 import pytest
 
@@ -19,7 +19,7 @@ def test_close_before_the_chat_is_found_returns_at_once(
 ) -> None:
     # obligation: rule-failure.KillClosesTheChat.1
     # Emacs, which closes a chat it opens for a goatbetween gone meanwhile,
-    # cleans up after a kill during the attach: the tab only has to end.
+    # cleans up after a kill during the attach: the herdr tab only has to end.
     goat = new_chat(fake_emacsclient)
     with goat.lock:  # a poll waits on Emacs
         assert not goat.close()

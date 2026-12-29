@@ -1,8 +1,8 @@
 """Layer 3: ECA's module gm/eca-herdr on a real ECA server and a real hc core.
 
-The goatbetween (on the fake emacsclient, as chat c1) labels its tab;
+The goatbetween (on the fake emacsclient, as chat c1) labels its herdr tab;
 the module, in a real `eca server` (no model: see eca_server.py), finds
-that tab for chat c1's shell commands.  The module's /hc-tab command
+that herdr tab for chat c1's shell commands.  The module's /hc-tab command
 runs a shell command through ECA, so it shows what the chat's `hc`
 commands would get.  A chatStart hook runs the chat's own commands.
 Skipped when the ECA server ($ECA, default ~/.emacs.d/eca/eca) is
@@ -34,8 +34,8 @@ def require_eca() -> None:
 def eca_server(hc_core: HcCore, tmp_path: Path) -> Iterator[EcaServer]:
     """A real ECA server with the module, reaching the throwaway core.
 
-    It runs as if Emacs were started in a tab of that core (t99), whose
-    identity a chat with no tab of its own must not take.
+    It runs as if Emacs were started in a herdr tab of that core (t99), whose
+    identity a chat with no herdr tab of its own must not take.
     """
     require_eca()
     server = EcaServer(tmp_path / "eca", MODULE, {
@@ -54,7 +54,7 @@ def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
     # obligation: rule-success.ChatSendsAsItsHerdrTab
     # obligation: rule-failure.ChatWithNoHerdrTabSendsAsNobody.1
     address = open_tab(hc_core, fake_emacsclient, "idle")
-    # The tab labels itself with the chat it found.
+    # The herdr tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(address).get("labels", {}), timeout=10)
     assert eca_server.command("c1", "/hc-tab") == (
         f"HC_TERMINAL_ID={address} HC_TERMINAL_SOCKET={hc_core.socket}")
@@ -78,7 +78,7 @@ def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
 @pytest.mark.parametrize(("fake_hc", "why"), [
     ('echo "the core is unavailable" >&2; exit 5', "the core is unavailable"),
     ("echo not JSON", "printed no JSON"),
-    # A tab labelled with the chat, but not with its core's socket.
+    # A herdr tab labelled with the chat, but not with its core's socket.
     ('case "$1" in ls) echo \'{"terminals": [{"address": "t1"}]}\';;'
      ' get) echo \'{"labels": {"eca.chat": "c3"}}\';; *) exit 9;; esac',
      "herdr tab t1 has no eca.socket label"),

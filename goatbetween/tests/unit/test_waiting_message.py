@@ -60,9 +60,9 @@ def test_a_turn_end_shows_while_a_message_is_handed_to_emacs() -> None:
 
 
 def test_a_turn_end_read_before_a_send_does_not_end_its_turn() -> None:
-    """The tab showed idle and a send reported working: a poll that read a
-    turn end before the send must not end the send's turn in the core,
-    which saw no turn running before it."""
+    """The herdr tab showed idle and a send reported working: a poll that
+    read a turn end before the send must not end the send's turn in the
+    core, which saw no turn running before it."""
     reports: list[str] = []
     chats = HeldChats()
     chats.answer = ChatState("Fix", "idle", 0)
@@ -127,8 +127,8 @@ def test_a_refused_tab_with_a_waiting_line_ends_at_once_and_says_both(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.LoseMessagesOfARefusedHerdrTab
-    """The real tab, on the fake emacsclient: a line typed before Emacs
-    refuses the attach does not keep the tab up for attach_timeout."""
+    """The real herdr tab, on the fake emacsclient: a line typed before Emacs
+    refuses the attach does not keep it up for attach_timeout."""
     fake_emacsclient.answer_json(
         "goatbetween-attach", {"error": "No live or saved ECA chat has the id x"}, sleep=1.0)
 

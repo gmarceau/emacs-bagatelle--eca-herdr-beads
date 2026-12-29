@@ -1,8 +1,8 @@
-"""Layer 3: a goatbetween given a chat's id reopens it after its tab ended.
+"""Layer 3: a goatbetween given a chat's id reopens it after its herdr tab ended.
 
-Ending a tab (`hc kill`) kills its chat buffer; ECA keeps the chat on
-its server.  A new goatbetween for the chat's id must reopen that chat,
-history and all, not make a new one titled with the id.
+Ending a herdr tab (`hc kill`) kills its chat buffer; ECA keeps the chat
+on its server.  A new goatbetween for the chat's id must reopen that
+chat, history and all, not make a new one titled with the id.
 
 How Emacs finds a chat (unknown ids, slow or failing servers, titles
 that are saved, taken twice or new) is tested on mocks, in the ERT
@@ -42,7 +42,7 @@ def test_a_killed_tab_resumes_by_id_with_its_history(
     assert titles(emacs_daemon) == ""
 
     again = start(hc_core, emacs_daemon, chat_id, name="again")
-    # The tab labels itself with the chat it found.
+    # The herdr tab labels itself with the chat it found.
     wait_until(lambda: hc_core.get(again).get("labels", {}).get("eca.chat") == chat_id,
                timeout=15)
     wait_for(lambda: hc_core.find("again", "idle"), timeout=10)

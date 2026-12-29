@@ -1,4 +1,4 @@
-"""Layer 2: the goatbetween in a tab of a real hc core, on the fake emacsclient."""
+"""Layer 2: the goatbetween in a herdr tab of a real hc core, on the fake emacsclient."""
 
 import json
 
@@ -6,10 +6,10 @@ from tests.support import GOATBETWEEN, FakeEmacsclient, HcCore, wait_for, wait_u
 
 
 def start(hc_core: HcCore, fake: FakeEmacsclient, name: str | None = "goat") -> str:
-    """Run the goatbetween in a new tab named `name` (None: no name); return its address.
+    """Run the goatbetween in a new herdr tab named `name` (None: no name); return its address.
 
     `hc run` does not pass our environment on, so `env` carries the fake
-    emacsclient's settings into the tab.
+    emacsclient's settings into the herdr tab.
     """
     named = [] if name is None else ["--name", name]
     out = hc_core.hc(
@@ -28,12 +28,12 @@ def test_the_tab_shows_the_chat_and_follows_its_state(
     # obligation: surface-exposure.HerdrTabForAgents
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     address = start(hc_core, fake_emacsclient)
-    # The tab's first report is the chat's own state.
+    # The herdr tab's first report is the chat's own state.
     wait_until(lambda: 'ECA chat "Fix the tests" · idle · no transcript here'
                in hc_core.hc("read", address), timeout=10)
     assert hc_core.get(address)["status"] == {
         "app": "eca", "msg": "Fix the tests", "state": "idle"}
-    # Titled with the chat, a named tab still has its name (herdr.el shows that first).
+    # Titled with the chat, a named herdr tab still has its name (herdr.el shows that first).
     assert (hc_core.get(address)["name"], hc_core.get(address)["title"]) == (
         "goat", "Fix the tests")
 
@@ -62,7 +62,7 @@ def test_the_tab_ends_when_the_chat_dies(
 def test_the_tab_is_titled_with_the_chat_and_follows_a_rename(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    """herdr.el labels a tab with no name by its title (dotfiles-5px.20)."""
+    """herdr.el labels a herdr tab with no name by its title (dotfiles-5px.20)."""
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     unnamed = start(hc_core, fake_emacsclient, name=None)
     wait_until(lambda: hc_core.get(unnamed)["title"] == "Fix the tests", timeout=10)

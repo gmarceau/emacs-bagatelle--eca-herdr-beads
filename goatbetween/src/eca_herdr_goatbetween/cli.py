@@ -1,7 +1,7 @@
-"""The `eca-herdr-goatbetween` command: run in a herdr-core tab for one ECA chat.
+"""The `eca-herdr-goatbetween` command: run in a herdr tab for one ECA chat.
 
-`hc run` does not pass the caller's environment to the new tab, so every
-setting is an option.
+`hc run` does not pass the caller's environment to the new herdr tab, so
+every setting is an option.
 """
 
 import asyncio

@@ -21,7 +21,7 @@
 ;;; Commentary:
 
 ;; The Emacs side of the goatbetween (goatbetween/ in this repo), the
-;; herdr-core tab that stands for an ECA chat, so that agents in ECA and
+;; herdr tab that stands for an ECA chat, so that agents in ECA and
 ;; in herdr tabs can run, talk to and wait on each other with `hc'.
 ;; goatbetween.allium says what a goatbetween must do.
 ;;
@@ -30,10 +30,10 @@
 ;; create its chat, then
 ;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second, and
 ;; `gm/bagatelle-eca-herdr-goatbetween-submit' for each text `hc send'
-;; types into its tab.  Esc or Ctrl-C in the tab (`hc interrupt')
+;; types into its herdr tab.  Esc or Ctrl-C there (`hc interrupt')
 ;; calls `gm/bagatelle-eca-herdr-goatbetween-stop', and a hangup
 ;; (`hc kill') calls `gm/bagatelle-eca-herdr-goatbetween-close'.
-;; The chat's own `hc' commands go out as its goatbetween tab through
+;; The chat's own `hc' commands go out as its herdr tab through
 ;; the ECA module in eca-module/, not through this file.
 ;;
 ;; ECA is not required at load time: the entry points load it.
@@ -231,7 +231,7 @@ queued text, it changes nothing."
 
 ;;;; Goatbetween entry points (called by the goatbetween program)
 
-;; The goatbetween (goatbetween/ in this repo) is the herdr-core tab of
+;; The goatbetween (goatbetween/ in this repo) is the herdr tab of
 ;; an ECA chat.  It calls these through emacsclient about once a second.
 ;; Each returns its JSON result base64-encoded: emacsclient prints the
 ;; string readably, and base64 survives that untouched.
@@ -280,8 +280,8 @@ session, signal an error.  With TITLE nil, ECA titles the chat itself."
     (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
       (when title
         (setq-local eca-chat--custom-title title)
-        ;; As `eca-chat-rename' does, so that ECA's tab line and
-        ;; eca-workspaces show the title.  Both are private to ECA.
+        ;; As `eca-chat-rename' does, so that ECA's tab line (its Emacs
+        ;; tabs) and eca-workspaces show the title.  Both are private to ECA.
         (when (fboundp 'eca-chat--invalidate-tab-line-cache)
           (eca-chat--invalidate-tab-line-cache session))
         (when (fboundp 'eca-chat--notify-status-changed)
@@ -525,9 +525,9 @@ OPEN is a function that returns the chat's buffer.  Count the chat's
 finished turns from now on, and return its id as a plist.
 
 A goatbetween killed (`hc kill') while it waits here is gone before
-the answer comes, and would leave the chat open with no tab: when the
-chat was not open before and the process PID no longer runs, close
-the chat and signal an error.  Look again
+the answer comes, and would leave the chat open with no herdr tab:
+when the chat was not open before and the process PID no longer runs,
+close the chat and signal an error.  Look again
 `gm/bagatelle-eca-herdr-orphan-delay' seconds later, for a goatbetween
 killed just after, unless another goatbetween attached to the chat
 meanwhile.  A chat that was open before stays open.  PID is
@@ -625,7 +625,7 @@ ECA queues it.  Return base64 JSON: {\"queued\"}, or {\"error\"}."
   "Stop chat BUFFER's turn and kill BUFFER, as a person killing it would.
 ECA keeps the chat on its server, where it can be resumed."
   ;; A stop that fails (ECA's server gone, say) must not keep the
-  ;; buffer alive: the tab is ending either way.
+  ;; buffer alive: the herdr tab is ending either way.
   (with-demoted-errors "eca-herdr: stop before close: %S"
     (gm/bagatelle-eca-herdr--stop-turn buffer))
   ;; ECA's kill hook tidies the session (drops the chat, moves windows
@@ -648,8 +648,8 @@ is loading or waits on questions, and cancels those questions."
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-stop (chat-id)
   "Stop the running turn of the chat whose id is CHAT-ID.
-This is what Esc or Ctrl-C in the chat's goatbetween tab does, so
-`hc interrupt' on the tab stops the chat.  Return base64 JSON:
+This is what Esc or Ctrl-C in the chat's goatbetween does, so
+`hc interrupt' on that herdr tab stops the chat.  Return base64 JSON:
 {\"stopped\"}, false when the chat had no turn running, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
@@ -660,7 +660,7 @@ This is what Esc or Ctrl-C in the chat's goatbetween tab does, so
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-close (chat-id)
   "Stop the chat whose id is CHAT-ID and kill its buffer.
-This is what `hc kill' on the chat's goatbetween tab does.  The
+This is what `hc kill' on the chat's herdr tab does.  The
 chat is not deleted: as when a person kills a chat buffer, ECA
 keeps it on the server, where it can be resumed.  Return base64
 JSON: {\"closed\"}, false when the chat was gone already, or

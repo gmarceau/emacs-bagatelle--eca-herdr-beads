@@ -1,4 +1,4 @@
-"""Layer 1: the goatbetween's own tab, labelled through a fake hc."""
+"""Layer 1: the goatbetween's own herdr tab, labelled through a fake hc."""
 
 import stat
 from pathlib import Path

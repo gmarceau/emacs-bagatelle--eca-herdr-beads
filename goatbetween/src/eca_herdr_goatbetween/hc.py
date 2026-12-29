@@ -1,11 +1,11 @@
-"""The goatbetween's own tab in herdr-core, as `hc` sees it.
+"""The goatbetween's own herdr tab, as `hc` sees it.
 
-An ECA chat sends as its goatbetween's tab: when the chat runs `hc`,
-ECA's module eca-module/gm_eca_herdr.clj gives the command the tab's
-HC_TERMINAL_ID and HC_TERMINAL_SOCKET, so the core tags the chat's
-sends with the tab, makes the tab the parent of what the chat runs,
-and types its notes into the tab.  The module finds the tab by
-convention, with no file between them: the goatbetween labels its tab
+An ECA chat sends as its goatbetween's herdr tab: when the chat runs
+`hc`, ECA's module eca-module/gm_eca_herdr.clj gives the command that
+tab's HC_TERMINAL_ID and HC_TERMINAL_SOCKET, so the core tags the
+chat's sends with it, makes it the parent of what the chat runs, and
+types its notes into it.  The module finds the herdr tab by
+convention, with no file between them: the goatbetween labels it
 `eca.chat=<chat id>` and `eca.socket=<the core's socket>`.
 """
 
@@ -29,7 +29,7 @@ class HcError(Exception):
 
 @dataclass(frozen=True)
 class OwnTab:
-    """The tab this program runs in: its address `terminal` on the core at `socket`.
+    """The herdr tab this program runs in: its address `terminal` on the core at `socket`.
 
     `hc` is the hc to run, and `timeout` the seconds it has to answer.
     """
@@ -41,9 +41,10 @@ class OwnTab:
 
     @classmethod
     def of(cls, env: Mapping[str, str], hc: str = "hc") -> "OwnTab | None":
-        """Return the tab the core says, in `env`, this program runs in; None outside one.
+        """Return the herdr tab the core says, in `env`, this program runs in; None outside one.
 
-        The core sets HC_TERMINAL_ID and HC_TERMINAL_SOCKET in each of its tabs.
+        The core sets HC_TERMINAL_ID and HC_TERMINAL_SOCKET in each of its
+        herdr tabs.
         """
         terminal = env.get("HC_TERMINAL_ID")
         socket = env.get("HC_TERMINAL_SOCKET")
@@ -52,7 +53,7 @@ class OwnTab:
         return cls(terminal, socket, hc)
 
     def run(self, *args: str) -> str:
-        """Run hc with `args` on this tab's core; return its output.
+        """Run hc with `args` on this herdr tab's core; return its output.
 
         Raise `HcError` when hc fails or gives no answer within `self.timeout`.
         """
@@ -68,7 +69,7 @@ class OwnTab:
         return str(out)
 
     def label(self, chat_id: str | None) -> None:
-        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails or hangs.
+        """Label this herdr tab as the one of chat `chat_id`; raise `HcError` when hc fails or hangs.
 
         A `chat_id` of None takes both labels off (`key=` removes one).
         """
@@ -79,7 +80,7 @@ class OwnTab:
                      f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}")
 
     def others(self, chat_id: str) -> list[str]:
-        """Return the addresses of the live tabs, other than this one, of chat `chat_id`.
+        """Return the addresses of the live herdr tabs, other than this one, of chat `chat_id`.
 
         Raise `HcError` when hc fails, hangs or prints no list of terminals.
         """

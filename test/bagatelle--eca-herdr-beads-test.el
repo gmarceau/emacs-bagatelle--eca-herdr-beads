@@ -100,7 +100,7 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
     (should-not gm/bagatelle-herdr-test-calls)))
 
 (ert-deftest gm/bagatelle-herdr-send/an-eca-chat ()
-  "An ECA chat's goatbetween tab is sent to like any agent."
+  "An ECA chat's goatbetween is sent to like any agent."
   (gm/bagatelle-herdr-test-with-stubs gm/bagatelle-herdr-test-sessions #'car
     (should (equal (gm/bagatelle-herdr-send "hello" (nth 3 gm/bagatelle-herdr-test-sessions))
                    "Sent to chat"))
@@ -126,7 +126,7 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
 Other harnesses start as asked.  The goatbetween reports nothing until
 this Emacs gave it its chat, so herdr.el must not hold Emacs until the
 first report; and the chat is already an Emacs buffer, so no terminal
-shows the tab."
+shows the herdr tab."
   (let (calls)
     ;; Innermost (depth 100), so this package's advice runs around it.
     (advice-add 'herdr-agent-start-session :override
@@ -142,15 +142,15 @@ shows the tab."
                      ("claude" (:args ("x") :wait t :attach t)))))))
 
 (defun gm/bagatelle-herdr-test-chat-entry (&optional chat-id)
-  "Return the entry of a goatbetween tab labelled eca.chat=CHAT-ID.
-With CHAT-ID nil, the tab has no eca.chat label."
+  "Return the entry of a goatbetween labelled eca.chat=CHAT-ID.
+With CHAT-ID nil, the herdr tab has no eca.chat label."
   `((terminal_id . "t6") (server_key . "/s.sock") (agent . "eca-herdr-goatbetween")
     (name . "chat")
     (tokens . ,(and chat-id `((eca.chat . ,chat-id))))))
 
 (ert-deftest gm/bagatelle-herdr-show-chat/hooked-before-herdr-agent ()
   "herdr.el asks this package first how to show an entry.
-`herdr-agent-attach-entry' would otherwise claim a goatbetween tab
+`herdr-agent-attach-entry' would otherwise claim a goatbetween
 and attach it as a terminal."
   (let ((hook (default-value 'herdr-attach-functions)))
     (should (memq #'gm/bagatelle-herdr--show-chat hook))
@@ -272,7 +272,7 @@ messages, newest first."
        (kill-buffer chat))))
 
 (defun gm/bagatelle-herdr-test-tab (&rest fields)
-  "Return the `terminal.get' answer of tab t9 with FIELDS.
+  "Return the `terminal.get' answer of herdr tab t9 with FIELDS.
 FIELDS is a plist: :labels (an alist) and :state (default \"live\")."
   `((address . "t9") (argv . ("eca-herdr-goatbetween" "--new"))
     (state . ,(or (plist-get fields :state) "live"))
@@ -284,10 +284,10 @@ FIELDS is a plist: :labels (an alist) and :state (default \"live\")."
         (lambda () (herdr-agent-start-session "eca-herdr-goatbetween" nil :args '("c1")))))
 
 (ert-deftest gm/bagatelle-herdr-start-chat/shows-the-chat-without-holding-emacs ()
-  "Starting or resuming an ECA chat shows its buffer once the tab has it.
+  "Starting or resuming an ECA chat shows its buffer once the herdr tab has it.
 The start returns at once: herdr-core is asked nothing until a timer
-runs, and each look waits for no answer.  A tab not labelled yet is
-looked at again."
+runs, and each look waits for no answer.  A herdr tab not labelled yet
+is looked at again."
   (dolist (start (gm/bagatelle-herdr-test-starts))
     (let ((looks 0))
       (gm/bagatelle-herdr-test-with-core
@@ -310,8 +310,8 @@ looked at again."
 
 (ert-deftest gm/bagatelle-herdr-start-chat/a-refusal-says-why ()
   "A goatbetween that ends before it has a chat shows what it printed.
-As when a resumed chat has a tab already, or no ECA session holds the
-folder of a new chat.  No chat is shown."
+As when a resumed chat has a herdr tab already, or no ECA session holds
+the folder of a new chat.  No chat is shown."
   (dolist (why '("eca-herdr-goatbetween: this chat already has herdr tab t1p0"
                  "eca-herdr-goatbetween: could not create a new chat: No ECA session holds /w/"))
     (dolist (start (gm/bagatelle-herdr-test-starts))
@@ -328,7 +328,7 @@ folder of a new chat.  No chat is shown."
         (should-not requests)))))
 
 (ert-deftest gm/bagatelle-herdr-start-chat/a-silent-end-or-no-chat-in-time ()
-  "A tab that ends saying nothing, or still has no chat after
+  "A herdr tab that ends saying nothing, or still has no chat after
 `gm/bagatelle-herdr-chat-start-seconds', is said so."
   (gm/bagatelle-herdr-test-with-core
       (lambda (method _params)

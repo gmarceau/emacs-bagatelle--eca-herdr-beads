@@ -1,4 +1,4 @@
-"""Layer 3: hc interrupt and hc kill on a goatbetween tab reach a (fake) ECA chat in real Emacs."""
+"""Layer 3: hc interrupt and hc kill on a goatbetween reach a (fake) ECA chat in real Emacs."""
 
 import json
 import time
@@ -60,7 +60,7 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
     address = start(hc_core, emacs_daemon, chat_id)
     wait_until(opening.exists, timeout=15)
     killed = json.loads(hc_core.hc("kill", "--json", address))
-    # The tab ended as a finished one, not a refused one (exit 1).
+    # The herdr tab ended as a finished one, not a refused one (exit 1).
     assert (killed["state"], killed["reason"]) == ("finished", "killed")
     assert killed["exit_code"] != 1
     # Emacs says so only when it closes a live chat buffer: the chat did
@@ -75,7 +75,7 @@ def test_a_tab_killed_while_emacs_is_busy_closes_its_chat_once_emacs_is_free(
     # obligation: rule-success.KillClosesTheChat
     _, address = open_chat(hc_core, emacs_daemon, "Busy")
     # Emacs runs a busy loop for 3 s and answers nothing meanwhile: hc
-    # kills the tab (SIGTERM, then SIGKILL) before Emacs reads the close.
+    # kills the herdr tab (SIGTERM, then SIGKILL) before Emacs reads the close.
     busy = Background(lambda: emacs_daemon.eval(
         "(let ((end (+ (float-time) 3))) (while (< (float-time) end)))", timeout=15))
     time.sleep(0.5)

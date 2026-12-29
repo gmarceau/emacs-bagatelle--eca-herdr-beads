@@ -1,7 +1,7 @@
-"""Layer 1: a second tab for a chat, racing the first (dotfiles-v9t.2).
+"""Layer 1: a second herdr tab for a chat, racing the first (dotfiles-v9t.2).
 
-A tab killed while it checks for another tab must not close that
-tab's chat, and of two tabs attaching to one chat at once at most one
+A herdr tab killed while it checks for another must not close the
+other's chat, and of two herdr tabs attaching to one chat at once at most one
 keeps it.  The fake hc here keeps labels in a dict, as the core does.
 """
 
@@ -20,7 +20,7 @@ def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.KillBeforeAttach
-    # A chat open before this tab came, with a tab of its own: hc ls is slow.
+    # A chat open before this herdr tab came, with one of its own: hc ls is slow.
     checking, answer = threading.Event(), threading.Event()
 
     def others(chat_id: str) -> list[str]:
@@ -52,7 +52,7 @@ def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
 
 
 class FakeCore:
-    """The labels of a core's tabs, which `hc label` sets and `hc ls --label` lists."""
+    """The labels of a core's herdr tabs, which `hc label` sets and `hc ls --label` lists."""
 
     def __init__(self) -> None:
         self.labels: dict[str, str] = {}
@@ -74,7 +74,7 @@ def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: entity-relationship.Chat.herdr_tab
-    # Both tabs ask hc before either has its answer: the worst order.
+    # Both herdr tabs ask hc before either has its answer: the worst order.
     core = FakeCore()
     both_asking = threading.Barrier(2, timeout=5)
 
@@ -109,7 +109,7 @@ def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
     for terminal, why in refused.items():
         other = "t2" if terminal == "t1" else "t1"
         assert f"already has herdr tab {other}" in why
-    # A refused tab takes its label off: hc ls names only the tab that kept the chat.
+    # A refused herdr tab takes its label off: hc ls names only the one that kept the chat.
     assert sorted(core.labels) == sorted(kept)
 
 

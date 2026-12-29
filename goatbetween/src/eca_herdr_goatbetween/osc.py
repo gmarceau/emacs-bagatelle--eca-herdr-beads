@@ -29,7 +29,7 @@ def report(
     return "\x1b]7501;" + ":".join(fields) + "\x07"
 
 
-# A tab's title when the chat's has nothing left to show.
+# A herdr tab's title when the chat's has nothing left to show.
 UNTITLED = "ECA chat"
 
 
@@ -37,7 +37,7 @@ def title(text: str) -> str:
     """Return the OSC 2 sequence that titles the terminal `text`.
 
     herdr-core keeps the title (`hc get` shows it) and herdr.el labels a
-    tab that has no name with it.  Control characters (a BEL or ESC
+    herdr tab that has no name with it.  Control characters (a BEL or ESC
     would end the sequence early) become spaces, runs of spaces one; a
     title left blank is `UNTITLED`, as an empty title is a blank label.
     """

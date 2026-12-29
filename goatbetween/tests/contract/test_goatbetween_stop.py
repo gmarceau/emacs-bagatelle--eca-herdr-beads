@@ -1,8 +1,8 @@
-"""Layer 2: hc interrupt, hc kill and the end of a goatbetween tab, on a real core.
+"""Layer 2: hc interrupt, hc kill and the end of a goatbetween, on a real core.
 
 Pins what the goatbetween assumes of hc: `hc interrupt` presses Esc,
-which stops the chat's turn; `hc kill` hangs the tab up, which closes
-the chat before hc's SIGTERM and SIGKILL; and when the tab ends, hc
+which stops the chat's turn; `hc kill` hangs the herdr tab up, which closes
+the chat before hc's SIGTERM and SIGKILL; and when the herdr tab ends, hc
 marks it finished and types a note about it into its parent.
 """
 
@@ -78,11 +78,11 @@ def test_hc_interrupt_stops_the_turn(
     # obligation: surface-provides.HerdrTabForAgents
     # obligation: entity-optional.HerdrTab.parent
     address = open_tab(hc_core, fake_emacsclient)
-    # A tab started by no terminal has no parent.
+    # A herdr tab started by no terminal has no parent.
     assert hc_core.get(address)["parent"] is None
     result = json.loads(hc_core.hc("interrupt", "--json", address))
     assert fake_emacsclient.called("stop") == 1
-    # hc saw the tab go idle after its Esc.
+    # hc saw the herdr tab go idle after its Esc.
     assert result == {"key": "esc", "outcome": "stopped"}
     assert hc_core.find("goat", "idle")
 
@@ -123,14 +123,14 @@ def test_the_end_of_the_chat_reaches_the_parent(
     address = open_tab(lead, fake_emacsclient)
     got = hc_core.get(address)
     assert got["parent"] == lead.env["HC_TERMINAL_ID"]
-    # A live tab has no outcome yet.
+    # A live herdr tab has no outcome yet.
     assert (got["state"], got["exit_code"]) == ("live", None)
 
     fake_emacsclient.set_answers(GONE)
     assert wait_for(lambda: note(log), timeout=10) == exit_note(address)
     got = hc_core.get(address)
     assert (got["state"], got["reason"], got["exit_code"]) == ("finished", "exited", 0)
-    # An ended tab takes no more text, from an agent or a person, and no Esc.
+    # An ended herdr tab takes no more text, from an agent or a person, and no Esc.
     for command in (["send", address, "late"], ["keys", address, "x"],
                     ["interrupt", address]):
         with pytest.raises(ProcessExecutionError, match="has finished"):

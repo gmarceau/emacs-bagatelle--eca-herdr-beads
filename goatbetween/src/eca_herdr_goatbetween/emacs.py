@@ -57,7 +57,7 @@ class Emacs:
         Return what it prints, stripped, or None when it has not answered
         within `wait` seconds: it then goes on waiting, also once this
         process is gone.  Emacs drops a request whose emacsclient died
-        before Emacs read it, and `hc kill` signals the tab's whole
+        before Emacs read it, and `hc kill` signals the herdr tab's whole
         process group: this emacsclient is not in it, so a busy Emacs
         still gets `expr` once it is free.  Raise `EmacsError` when
         emacsclient fails within `wait`.

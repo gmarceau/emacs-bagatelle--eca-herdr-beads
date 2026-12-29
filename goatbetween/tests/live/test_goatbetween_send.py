@@ -1,4 +1,4 @@
-"""Layer 3: hc send into a goatbetween tab reaches a (fake) ECA chat in real Emacs."""
+"""Layer 3: hc send into a goatbetween reaches a (fake) ECA chat in real Emacs."""
 
 import base64
 import json
@@ -10,9 +10,9 @@ from tests.support import Background, HcCore, wait_for, wait_until
 
 
 def open_chat(hc_core: HcCore, emacs: Emacs, title: str) -> tuple[str, str]:
-    """Add a fake chat `title` and its tab; return the chat id and the tab's address.
+    """Add a fake chat `title` and its herdr tab; return the chat id and the tab's address.
 
-    Return once the tab has the chat, as its label says.
+    Return once the herdr tab has the chat, as its label says.
     """
     emacs.eval('(fake-eca-add-session "/w")')
     chat_id = str(json.loads(emacs.eval(f'(fake-eca-add-chat "{title}")')))
@@ -82,7 +82,7 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     ended = turns_ended(hc_core, address)
 
-    # hc types the next sends even though the tab works; ECA queues them,
+    # hc types the next sends even though the herdr tab works; ECA queues them,
     # joined, as one prompt.
     hc_core.send(address, "second")
     wait_until(lambda: queued(emacs_daemon, chat_id) == '"second"', timeout=10)

@@ -14,7 +14,7 @@ def test_the_tab_wants_either_a_chat_or_a_new_one(
     argv: list[str], capsys: pytest.CaptureFixture[str],
 ) -> None:
     # obligation: entity-optional.HerdrTab.wanted
-    # A tab wants a chat by its id or title, or no chat (--new); not both, not neither.
+    # A herdr tab wants a chat by its id or title, or no chat (--new); not both, not neither.
     _, code = GoatbetweenApp.run(["eca-herdr-goatbetween", *argv], exit=False)
     assert code == 2
     assert "give either CHAT or --new" in capsys.readouterr().err
