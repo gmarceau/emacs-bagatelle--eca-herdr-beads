@@ -2,6 +2,7 @@
 
 import base64
 import threading
+import time
 
 import pytest
 
@@ -57,11 +58,11 @@ def test_osc_reports_state_kind_and_title() -> None:
     )
 
 
-def make(fake: FakeEmacsclient) -> tuple[Goatbetween, list[str]]:
-    """Return a goatbetween on `fake` and the list its reports go to."""
+def make(fake: FakeEmacsclient, timeout: float = 10.0) -> tuple[Goatbetween, list[str]]:
+    """Return a goatbetween on `fake`, which has `timeout` s to answer, and its reports."""
     reports: list[str] = []
-    return Goatbetween(Chats(Emacs(client=fake.path)), "Fix", "/w", reports.append,
-                       attach_timeout=0.2), reports
+    return Goatbetween(Chats(Emacs(client=fake.path, timeout=timeout)), "Fix", "/w",
+                       reports.append, attach_timeout=0.2), reports
 
 
 def test_reports_only_on_change_and_stops_when_the_chat_dies(
@@ -310,6 +311,51 @@ def test_stop_with_emacs_down_shows_the_error(fake_emacsclient: FakeEmacsclient)
     fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
     assert not goat.stop()
     assert reports[-1] == View.error("Fix", "emacsclient exited 1: can't find socket").osc()
+
+
+def test_a_hung_emacs_is_an_error_until_it_answers(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.ReportTrouble
+    goat, reports = make(fake_emacsclient, timeout=0.3)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("goatbetween-status", "nil", sleep=5)
+    assert goat.step()
+    assert reports[-1] == View.error("Fix", "Emacs gave no answer within 0.3 s").osc()
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    assert reports[-1] == osc("Fix", "idle")
+
+
+def test_a_submit_emacs_does_not_answer_is_lost_and_not_sent_again(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # obligation: rule-success.LoseMessageLoudly
+    goat, reports = make(fake_emacsclient, timeout=0.3)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("goatbetween-submit", "nil", sleep=5)
+    assert not goat.submit("hello")
+    assert reports[-1] == View.lost("Fix", "Emacs gave no answer within 0.3 s").osc()
+    assert fake_emacsclient.called("submit") == 1
+
+
+def test_close_does_not_wait_for_a_hung_poll(fake_emacsclient: FakeEmacsclient) -> None:
+    # hc kill sends SIGKILL about a second after the hangup.
+    goat, _ = make(fake_emacsclient, timeout=3)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer_json("goatbetween-close", {"closed": True})
+    fake_emacsclient.answer("goatbetween-status", "nil", sleep=2)
+    poll = threading.Thread(target=goat.step)
+    poll.start()
+    wait_until(lambda: fake_emacsclient.called("status") > 0)
+    began = time.monotonic()
+    assert goat.close()
+    assert time.monotonic() - began < 1
+    poll.join()
 
 
 def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclient) -> None:

@@ -332,9 +332,9 @@ rule ReportTrouble {
     requires: tab.status != ended
 
     -- The tab says why and keeps trying; the next answer ends the error.
-    -- No answer within config.emacs_timeout counts as unreachable.
-    -- GAP: there is no such limit, so the last report stands for as long as
-    -- Emacs hangs.
+    -- No answer within config.emacs_timeout counts as unreachable. Finding
+    -- the chat has config.reopen_timeout more for each request it may send
+    -- ECA's servers.
     ensures: tab.report = error
 }
 
@@ -397,7 +397,9 @@ rule LoseMessageLoudly {
     when: MessageFailed(message)
     requires: message.status = waiting
 
-    -- The chat was not found within config.attach_timeout, or Emacs failed.
+    -- The chat was not found within config.attach_timeout, or Emacs failed
+    -- or did not answer within config.emacs_timeout. Emacs may still get a
+    -- text it did not answer for in time: the tab never sends it again.
     -- The error stays until a message gets through, so that no one waiting
     -- on the tab takes the lost message for finished work. The sender
     -- (an agent, through hc send) still has the text and sends it again;

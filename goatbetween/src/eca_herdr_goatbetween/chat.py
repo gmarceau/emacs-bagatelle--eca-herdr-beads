@@ -63,14 +63,22 @@ class Chats:
 
     emacs: Emacs
 
-    def call(self, name: str, *args: str) -> dict[str, Any]:
-        """Call the entry point `name` with string `args`; return its JSON object."""
+    def call(self, name: str, *args: str, timeout: float | None = None) -> dict[str, Any]:
+        """Call the entry point `name` with string `args`; return its JSON object.
+
+        Emacs has `timeout` seconds to answer, by default those of `emacs`.
+        """
         expr = f"({PREFIX}{name} {' '.join(elisp_string(a) for a in args)})"
-        return decode(self.emacs.eval(expr))
+        return decode(self.emacs.eval(expr, timeout=timeout))
 
     def attach(self, chat: str, cwd: str) -> str:
-        """Find the chat whose id or title is `chat`, or create it; return its id."""
-        return str(self.call("attach", chat, cwd)["chat_id"])
+        """Find the chat whose id or title is `chat`, or create it; return its id.
+
+        Finding a saved chat asks ECA's servers, so Emacs has, on top of
+        its usual time, the seconds it says those requests may take.
+        """
+        limit = float(self.call("open-limit")["seconds"])
+        return str(self.call("attach", chat, cwd, timeout=self.emacs.timeout + limit)["chat_id"])
 
     def create(self, cwd: str) -> str:
         """Create a new, untitled chat for `cwd`; return its id.  ECA titles it later."""

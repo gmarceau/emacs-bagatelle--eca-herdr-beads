@@ -380,6 +380,15 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
         (let ((eca--sessions nil))
           (should-not (gm/bagatelle-eca-herdr-chats-in "/w")))))))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-open-limit/one-request-per-server-and-one ()
+  (let ((gm/bagatelle-eca-herdr-open-timeout 3)
+        (eca--sessions (list (list "/w") (list "/x"))))
+    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--require-eca) #'ignore)
+              ((symbol-function 'eca-vals) #'identity))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-open-limit))
+                     '((seconds . 9)))))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/live-and-gone ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))
     (should (equal (gm/bagatelle-eca-herdr-test-decode

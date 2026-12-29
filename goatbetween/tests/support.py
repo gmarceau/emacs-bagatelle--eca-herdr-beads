@@ -61,23 +61,24 @@ class FakeEmacsclient:
     answers_file: Path
 
     def answer(self, match: str, stdout: str, exit: int = 0, stderr: str = "",
-               then: list[dict[str, Any]] | None = None) -> None:
+               then: list[dict[str, Any]] | None = None, sleep: float = 0) -> None:
         """Answer STDOUT and STDERR, and exit EXIT, to an -e expression containing MATCH.
 
         With THEN, giving this answer replaces all answers with THEN.
+        With SLEEP, answer that many seconds late.
         """
         answers = json.loads(self.answers_file.read_text())
         answer: dict[str, Any] = {"match": match, "stdout": stdout, "stderr": stderr,
-                                  "exit": exit}
+                                  "exit": exit, "sleep": sleep}
         if then is not None:
             answer["then"] = then
         answers.append(answer)
         self.answers_file.write_text(json.dumps(answers))
 
     def answer_json(self, match: str, obj: object,
-                    then: list[dict[str, Any]] | None = None) -> None:
+                    then: list[dict[str, Any]] | None = None, sleep: float = 0) -> None:
         """Answer `obj` as a goatbetween entry point does: a base64 JSON string."""
-        self.answer(match, b64_json(obj), then=then)
+        self.answer(match, b64_json(obj), then=then, sleep=sleep)
 
     def set_answers(self, answers: list[dict[str, Any]]) -> None:
         """Replace all answers with `answers`, in the answers file's format."""

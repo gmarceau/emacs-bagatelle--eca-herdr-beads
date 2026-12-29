@@ -91,6 +91,11 @@ class Goatbetween:
     idle is reported, so a poll that began before it cannot end the
     turn it started.
 
+    Emacs has a few seconds to answer each call (see `Emacs`): a poll
+    it does not answer in time reports an error, and the next poll
+    tries again.  A submit it does not answer in time is a lost message,
+    never sent again by the tab: Emacs may have it after all.
+
     When a message does not reach the chat, the tab reports an error
     until a message does: no poll replaces it, so whoever waits on the
     tab does not take the lost message for a finished turn.  The sender
@@ -273,12 +278,13 @@ class Goatbetween:
         """Stop the chat and kill its buffer; return whether it was closed.
 
         Nothing is reported: the tab is ending.  An error is ignored for
-        the same reason.
+        the same reason.  The lock is not taken: `hc kill` gives the tab
+        about a second, too little to wait for a poll or a submit that
+        Emacs does not answer.
         """
-        with self.lock:
-            if self.chat_id is None:
-                return False
-            try:
-                return self.chats.close(self.chat_id)
-            except (EmacsError, ChatError):
-                return False
+        if self.chat_id is None:
+            return False
+        try:
+            return self.chats.close(self.chat_id)
+        except (EmacsError, ChatError):
+            return False

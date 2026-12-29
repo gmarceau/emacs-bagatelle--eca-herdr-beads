@@ -25,8 +25,9 @@
 ;; in herdr tabs can run, talk to and wait on each other with `hc'.
 ;; goatbetween.allium says what a goatbetween must do.
 ;;
-;; The goatbetween calls `gm/bagatelle-eca-herdr-goatbetween-attach'
-;; once, to find or create its chat, then
+;; The goatbetween calls `gm/bagatelle-eca-herdr-goatbetween-open-limit'
+;; and `gm/bagatelle-eca-herdr-goatbetween-attach' once, to find or
+;; create its chat, then
 ;; `gm/bagatelle-eca-herdr-goatbetween-status' about once a second, and
 ;; `gm/bagatelle-eca-herdr-goatbetween-submit' for each text `hc send'
 ;; types into its tab.  Esc or Ctrl-C in the tab (`hc interrupt')
@@ -404,6 +405,20 @@ and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
     (gm/bagatelle-eca-herdr--require-eca)
     (gm/bagatelle-eca-herdr--attached
      (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd))))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-open-limit ()
+  "Return how many seconds an attach may wait on ECA's servers.
+To find a chat, `gm/bagatelle-eca-herdr-goatbetween-attach' asks
+every running ECA session's server for its saved chats, then may
+reopen one, each request waiting at most
+`gm/bagatelle-eca-herdr-open-timeout' seconds.  The goatbetween waits
+that long for an attach on top of its usual limit, past which it
+takes Emacs for hung.  Return base64 JSON: {\"seconds\"}, or {\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (list :seconds (* gm/bagatelle-eca-herdr-open-timeout
+                      (1+ (length (eca-vals eca--sessions)))))))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-create (cwd)

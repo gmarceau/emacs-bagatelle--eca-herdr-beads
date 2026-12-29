@@ -16,7 +16,7 @@ from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import saved_chat, titles
 from tests.live.test_goatbetween_send import open_chat
 from tests.live.test_goatbetween_tab import start
-from tests.support import Background, HcCore, wait_until
+from tests.support import HcCore, wait_until
 
 
 def gap(bead: str) -> pytest.MarkDecorator:
@@ -37,21 +37,6 @@ def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs
     assert (got["state"], got["exit_code"]) == ("finished", 1)
     assert first in hc_core.hc("read", second)
     assert hc_core.get(first)["state"] == "live"
-
-
-@gap("dotfiles-smc.2")
-def test_a_hung_emacs_is_an_error_within_seconds(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.ReportTrouble
-    # obligation: config-default.emacs_timeout
-    _, address = open_chat(hc_core, emacs_daemon, "Hung")
-    hang = Background(lambda: emacs_daemon.eval(
-        "(let ((start (float-time))) (while (< (- (float-time) start) 16)) t)"))
-    states: set[str] = set()
-    while hang.running() and "error" not in states:
-        states.add(str(hc_core.get(address)["status"]["state"]))
-        time.sleep(0.5)
-    hang.result(timeout=20)
-    assert "error" in states
 
 
 @gap("dotfiles-smc.6")

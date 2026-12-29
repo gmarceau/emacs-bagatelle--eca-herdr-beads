@@ -417,9 +417,13 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   `error`, and the line names it: taken for `idle`, it would read as a
   finished turn.
 - When the chat buffer is killed, the goatbetween exits 0 and the tab
-  ends. When Emacs cannot be reached or answers a poll with an
-  error, the line says why, the state is `error`, and it keeps
-  trying. Only a refused attach (such as two chats with the title
+  ends. When Emacs cannot be reached, answers a poll with an error, or
+  gives no answer within 10 seconds (a hung Emacs), the line says why,
+  the state is `error`, and it keeps trying. Finding the chat may take
+  longer: Emacs asks each ECA server for its saved chats, and may reopen
+  one, so the goatbetween first asks Emacs how long those requests may
+  take (`gm/bagatelle-eca-herdr-open-timeout` each) and waits that much
+  more. Only a refused attach (such as two chats with the title
   asked for, or an id no chat has) makes it exit, with status 1.
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
@@ -469,10 +473,13 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   `working`, waits up to 30 seconds for the chat (and the tab's
   labels), then goes; after that it is lost.
 - A lost message (the chat not found in time, Emacs unreachable, or
-  Emacs failing to pass it on) leaves the tab in `error`, saying why,
+  Emacs failing to pass it on, or not answering within 10 seconds)
+  leaves the tab in `error`, saying why,
   until a later message reaches the chat: polls do not replace it with
   `idle`, so a `hc wait` never takes the lost message for a finished
-  turn. The tab keeps no copy of the text: send it again.
+  turn. The tab keeps no copy of the text: send it again. A text Emacs
+  did not answer for in time may still reach the chat later, so the tab
+  never sends it again itself.
 
 #### Stopping, killing and the end of the tab
 
@@ -486,7 +493,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
 - `hc kill fix` hangs the tab up, then sends SIGTERM half a second
   later and SIGKILL after a second. On the hangup (or a SIGTERM) the
   goatbetween stops the chat's turn, kills the chat buffer and exits 0,
-  well before the SIGKILL. The chat is not deleted: as when you kill a
+  well before the SIGKILL. It does not wait for a poll or a send
+  Emacs has not answered yet. The chat is not deleted: as when you kill a
   chat buffer yourself, ECA keeps it on its server, where it can be
   resumed. (To delete it, use `eca-chat-delete` in Emacs.)
 - However the tab ends (its chat buffer killed in Emacs, or `hc
@@ -573,8 +581,10 @@ turns as for any goatbetween tab. The protocol text (`subagent-eca-
 protocol.md` next to the template) says the same as hc-subagents'
 `subagent.md`, plus the report by `hc send`.
 
-On the Emacs side it calls six functions of the eca-herdr file
-through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-attach`,
+On the Emacs side it calls seven functions of the eca-herdr file
+through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-open-limit`
+(how long an attach may wait on ECA's servers),
+`gm/bagatelle-eca-herdr-goatbetween-attach`,
 `gm/bagatelle-eca-herdr-goatbetween-create` (a new chat, for `--new`),
 `gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
 turns), `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the

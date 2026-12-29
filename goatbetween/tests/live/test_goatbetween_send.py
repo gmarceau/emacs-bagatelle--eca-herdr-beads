@@ -107,3 +107,20 @@ def test_a_lost_message_is_not_joined_to_the_next(hc_core: HcCore, emacs_daemon:
     hc_core.send(address, "second")
     wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
     assert prompts(emacs_daemon, chat_id) == ["second"]
+
+
+def test_a_hung_emacs_is_an_error_within_seconds(hc_core: HcCore, emacs_daemon: Emacs) -> None:
+    # obligation: rule-success.ReportTrouble
+    # obligation: config-default.emacs_timeout
+    _, address = open_chat(hc_core, emacs_daemon, "Hung")
+    # The tab reports idle before it has its chat: wait for its label.
+    wait_until(lambda: "eca.chat" in hc_core.get(address)["labels"], timeout=15)
+    hang = Background(lambda: emacs_daemon.eval(
+        "(let ((start (float-time))) (while (< (- (float-time) start) 16)) t)", timeout=30))
+    states: set[str] = set()
+    while hang.running() and "error" not in states:
+        states.add(str(hc_core.get(address)["status"]["state"]))
+        time.sleep(0.5)
+    hang.result(timeout=20)
+    assert "error" in states
+    wait_until(lambda: hc_core.get(address)["status"]["state"] == "idle", timeout=15)

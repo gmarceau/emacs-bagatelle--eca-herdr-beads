@@ -5,7 +5,7 @@ import base64
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState, decode, elisp_string
-from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.emacs import Emacs, EmacsError
 from tests.support import FakeEmacsclient
 
 
@@ -31,10 +31,22 @@ def test_decode_turns_a_malformed_answer_into_chat_error(printed: str) -> None:
 def test_attach_sends_chat_and_cwd(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
     assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
-    assert fake_emacsclient.calls() == [[
-        "-s", "/tmp/s", "-e",
-        '(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w")',
-    ]]
+    assert fake_emacsclient.calls() == [
+        ["-s", "/tmp/s", "-e", "(gm/bagatelle-eca-herdr-goatbetween-open-limit )"],
+        ["-s", "/tmp/s", "-e",
+         '(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w")'],
+    ]
+
+
+def test_attach_has_the_time_ecas_servers_may_take(fake_emacsclient: FakeEmacsclient) -> None:
+    # Reopening a saved chat asks each ECA server: Emacs answers late, not hung.
+    fake_emacsclient.answer_json("goatbetween-open-limit", {"seconds": 3})
+    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=1)
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c2"}, sleep=1)
+    slow = Chats(Emacs(client=fake_emacsclient.path, timeout=0.5))
+    assert slow.attach("Fix", "/w") == "c1"
+    with pytest.raises(EmacsError, match="no answer within 0.5 s"):
+        slow.create("/w")
 
 
 def test_attach_raises_the_error_emacs_gives(fake_emacsclient: FakeEmacsclient) -> None:

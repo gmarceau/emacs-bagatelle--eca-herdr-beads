@@ -4,16 +4,20 @@
 Each call appends its arguments, as one JSON list, to the file named by
 $FAKE_EMACSCLIENT_LOG.  The answer comes from the JSON file named by
 $FAKE_EMACSCLIENT_ANSWERS: a list of {"match": TEXT, "stdout": TEXT,
-"stderr": TEXT, "exit": N, "then": LIST}; the first whose "match" is in
-the -e expression wins (an empty match matches all).  An answer with
-"then" replaces the whole list with LIST once it is given, as when a
-call changes Emacs's state.  With no match it prints "nil" and exits 0,
-as emacsclient does for an expression that returns nil.
+"stderr": TEXT, "exit": N, "then": LIST, "sleep": SECONDS}; the first
+whose "match" is in the -e expression wins (an empty match matches
+all).  An answer with "then" replaces the whole list with LIST once it
+is given, as when a call changes Emacs's state; with "sleep" it comes
+that many seconds late, as from a hung Emacs.  With no match it prints
+"nil" and exits 0, as emacsclient does for an expression that returns
+nil, except for goatbetween-open-limit, which answers 10 seconds.
 """
 
+import base64
 import json
 import os
 import sys
+import time
 
 args = sys.argv[1:]
 log = os.environ.get("FAKE_EMACSCLIENT_LOG")
@@ -32,7 +36,11 @@ for answer in answers:
         if "then" in answer:
             with open(answers_file, "w") as f:
                 json.dump(answer["then"], f)
+        time.sleep(answer.get("sleep", 0))
         sys.stdout.write(answer.get("stdout", "nil") + "\n")
         sys.stderr.write(answer.get("stderr", ""))
         sys.exit(answer.get("exit", 0))
-print("nil")
+if "goatbetween-open-limit" in expr:
+    print('"' + base64.b64encode(b'{"seconds": 10}').decode() + '"')
+else:
+    print("nil")
