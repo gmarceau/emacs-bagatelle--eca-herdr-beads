@@ -23,3 +23,13 @@ def test_the_help_says_a_new_chat_outside_every_session_is_refused(
     help_text = " ".join(capsys.readouterr().out.split())
     assert "any running session" not in help_text
     assert "When no ECA session holds --cwd, it exits 1 and makes no chat." in help_text
+
+
+def test_the_help_says_a_title_matches_without_regard_to_case(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    GoatbetweenApp.run(["eca-herdr-goatbetween", "--help"], exit=False)
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert 'A title matches the open and the saved chats without regard to case: "qa twin" finds "QA Twin".' in help_text
+    assert "An id is matched exactly." in help_text
+    assert "create one titled CHAT, exactly as typed," in help_text

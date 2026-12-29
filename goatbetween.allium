@@ -279,6 +279,8 @@ rule CreateChatForNewTitle {
     requires: chats_named(tab.wanted).count = 0
     requires: session_for(tab.cwd) != null
 
+    -- The chat keeps the title exactly as typed.
+    --
     -- ECA's server learns of a chat at its first prompt, and drops a
     -- rename before that without a word. So Emacs tells it the title when
     -- the chat's first turn ends; a chat closed before then loses it.
@@ -320,8 +322,10 @@ rule GiveUpOnANewChatEmacsFailedToCreate {
 --     it, or null. Paths are compared a whole folder name at a time, so
 --     a session on /w/foo does not hold /w/foobar.
 --   chats_named(name): the chat with that id, else all chats, open or saved,
---     with exactly that title. An untitled chat (title null) has none,
---     whatever placeholder ECA shows for it, such as "Empty chat".
+--     with that title, without regard to case: titles that differ only by
+--     case count as the same title, non-ASCII letters included. An id is
+--     matched exactly. An untitled chat (title null) has none, whatever
+--     placeholder ECA shows for it, such as "Empty chat".
 --   the_only(chats): the one chat of a set of one.
 --   is_chat_id(text): whether the text has the form of a chat id: a UUID,
 --     or 64 hex digits as ECA's own subagent chats have.

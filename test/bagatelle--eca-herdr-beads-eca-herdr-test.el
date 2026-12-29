@@ -411,6 +411,70 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                              gm/bagatelle-eca-herdr-test--id)))
       (should-not created))))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-title-matches-without-regard-to-case ()
+  ;; obligation: rule-success.AttachToOpenChat
+  ;; obligation: rule-success.ReopenSavedChat
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "QA twin" idle)
+                                            ("c2" "Écoles Ünï" idle)
+                                            ("c3" "Other" idle))
+    (gm/bagatelle-eca-herdr-test-with-server
+        `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Saved Épée"))))
+      ;; An open chat, with ASCII and with non-ASCII letters...
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "qa TWIN" "/w" gm/bagatelle-eca-herdr-test--pid))
+                     '((chat_id . "c1"))))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "éCOLES üNÏ" "/w" gm/bagatelle-eca-herdr-test--pid))
+                     '((chat_id . "c2"))))
+      (should-not created)
+      ;; ...and a saved one, which is reopened.
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "SAVED épée" "/w" gm/bagatelle-eca-herdr-test--pid))
+                     `((chat_id . ,gm/bagatelle-eca-herdr-test--id))))
+      (should-not created)
+      ;; Ids are not titles: they still match exactly.
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-attach "C1" "/w" gm/bagatelle-eca-herdr-test--pid))
+                     '((chat_id . "new-id")))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/titles-that-differ-only-by-case-are-one-title ()
+  ;; obligation: rule-success.RefuseAmbiguousTitle
+  ;; Two open chats...
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "QA twin" idle) ("c2" "qa TWIN" idle))
+    (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                      (gm/bagatelle-eca-herdr-goatbetween-attach "Qa Twin" "/w" gm/bagatelle-eca-herdr-test--pid)))
+                   "2 chats are titled \"Qa Twin\": c1, c2; name one by its id"))
+    (should-not created))
+  ;; ...an open and a saved one...
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "QA twin" idle))
+    (gm/bagatelle-eca-herdr-test-with-server
+        `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "qa TWIN"))))
+      (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                        (gm/bagatelle-eca-herdr-goatbetween-attach "QA TWIN" "/w" gm/bagatelle-eca-herdr-test--pid)))
+                     (format "2 chats are titled \"QA TWIN\": c1, %s; name one by its id"
+                             gm/bagatelle-eca-herdr-test--id)))
+      (should-not created)))
+  ;; ...and two saved ones.
+  (gm/bagatelle-eca-herdr-test-with-chats '()
+    (gm/bagatelle-eca-herdr-test-with-server
+        `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Écoles")))
+          ("/w" . (("c9" . "ÉCOLES"))))
+      (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                        (gm/bagatelle-eca-herdr-goatbetween-attach "écoles" "/w" gm/bagatelle-eca-herdr-test--pid)))
+                     (format "2 chats are titled \"écoles\": c9, %s; name one by its id"
+                             gm/bagatelle-eca-herdr-test--id)))
+      (should-not created))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-new-chat-keeps-the-title-as-typed ()
+  ;; obligation: rule-success.CreateChatForNewTitle
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "QA twin" idle))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach "qa TWINS" "/w" gm/bagatelle-eca-herdr-test--pid))
+                   '((chat_id . "new-id"))))
+    (should (equal (alist-get 'title (gm/bagatelle-eca-herdr-test-decode
+                                      (gm/bagatelle-eca-herdr-goatbetween-status "new-id")))
+                   "qa TWINS"))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-failing-server ()
   ;; obligation: rule-success.ReopenSavedChat
   ;; obligation: rule-success.RefuseWhenSavedChatsCannotBeSearched

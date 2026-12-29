@@ -424,25 +424,33 @@ keeps the chat, the error names the servers that failed."
                "")))
     (gm/bagatelle-eca-herdr--reopen-chat session chat-id)))
 
+(defun gm/bagatelle-eca-herdr--same-title-p (a b)
+  "Return non-nil when the chat titles A and B differ at most by case.
+A title that is not a string, such as an untitled chat's, matches none."
+  (and (stringp a) (stringp b) (string-equal-ignore-case a b)))
+
 (defun gm/bagatelle-eca-herdr--find-by-title (title cwd)
   "Return the buffer of the one chat, open or saved, titled TITLE.
-A saved chat is reopened.  An untitled chat has no title, whatever
-placeholder ECA shows for it.  When no chat has TITLE, create one titled
-TITLE in the session whose workspace holds CWD.  Every server is asked
-for its saved chats: signal an error when one fails, since its answer
-could have made the title taken or ambiguous, or when several chats
-have TITLE."
+Titles that differ only by case are the same title.  A saved chat is
+reopened.  An untitled chat has no title, whatever placeholder ECA
+shows for it.  When no chat has TITLE, create one titled TITLE, as
+typed, in the session whose workspace holds CWD.  Every server is
+asked for its saved chats: signal an error when one fails, since its
+answer could have made the title taken or ambiguous, or when several
+chats have TITLE."
   (let* ((open (seq-filter
                 (lambda (buffer)
                   (and (gm/bagatelle-eca-herdr--titled-p buffer)
-                       (equal (gm/bagatelle-eca-herdr--chat-title buffer) title)))
+                       (gm/bagatelle-eca-herdr--same-title-p
+                        (gm/bagatelle-eca-herdr--chat-title buffer) title)))
                 (gm/bagatelle-eca-herdr--chat-buffers)))
          (open-ids (mapcar (lambda (buffer) (buffer-local-value 'eca-chat--id buffer))
                            (gm/bagatelle-eca-herdr--chat-buffers)))
          ;; A server lists its open chats too: those are the buffers.
          (saved (seq-filter
                  (lambda (saved)
-                   (and (equal (plist-get saved :title) title)
+                   (and (gm/bagatelle-eca-herdr--same-title-p
+                         (plist-get saved :title) title)
                         (not (member (plist-get saved :id) open-ids))))
                  (mapcan #'gm/bagatelle-eca-herdr--saved-chats
                          (gm/bagatelle-eca-herdr--sessions-for cwd))))

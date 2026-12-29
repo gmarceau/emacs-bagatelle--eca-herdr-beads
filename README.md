@@ -468,17 +468,21 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   servers that failed: the goatbetween exits 1 and makes no chat. A
   failed `chat/open` is an error too.
 - A title is looked for among the open chats and the chats every ECA
-  server keeps (`chat/list`); a saved chat with that title is reopened
-  as above. An untitled chat has no title, so naming ECA's placeholder
-  (`Empty chat`) does not find one. Every server must answer: when one
-  fails, the title is an error, since that server might have a chat with it. Two chats with
-  the title, open or saved, are an error that lists their ids: name one
-  by its id.
+  server keeps (`chat/list`), without regard to case, non-ASCII letters
+  included: `qa twin` finds a chat titled `QA Twin`. A saved chat with
+  that title is reopened as above. An untitled chat has no title, so
+  naming ECA's placeholder (`Empty chat`) does not find one. Every
+  server must answer: when one fails, the title is an error, since that
+  server might have a chat with it. Two chats with the title, open or
+  saved, are an error that lists their ids: name one by its id. Titles
+  that differ only by case are the same title, so chats titled
+  `QA twin` and `qa TWIN` make `qa twin` ambiguous. An id is matched
+  exactly.
 - A title that no chat has makes a new chat, in the ECA session whose
   workspace holds `--cwd` (a folder that is `--cwd` or a parent of it),
-  with that title. When no session holds `--cwd`, that is an error: the
-  goatbetween exits 1 and makes no chat, rather than let the agent work
-  in another project. ECA's server only learns of a chat at its first
+  with that title exactly as typed. When no session holds `--cwd`, that
+  is an error: the goatbetween exits 1 and makes no chat, rather than
+  let the agent work in another project. ECA's server only learns of a chat at its first
   prompt, so Emacs tells it the title (`chat/update`, as
   `eca-chat-rename` does) when the chat's first turn ends; from then on
   the title survives closing the chat. A chat closed before its first
