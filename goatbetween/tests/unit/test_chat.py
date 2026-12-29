@@ -1,6 +1,7 @@
 """Layer 1: the goatbetween entry points, called on the fake emacsclient."""
 
 import base64
+import os
 
 import pytest
 
@@ -28,13 +29,13 @@ def test_decode_turns_a_malformed_answer_into_chat_error(printed: str) -> None:
         decode(printed)
 
 
-def test_attach_sends_chat_and_cwd(fake_emacsclient: FakeEmacsclient) -> None:
+def test_attach_sends_chat_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
     assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
     assert fake_emacsclient.calls() == [
         ["-s", "/tmp/s", "-e", "(gm/bagatelle-eca-herdr-goatbetween-open-limit )"],
         ["-s", "/tmp/s", "-e",
-         '(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w")'],
+         f'(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w" "{os.getpid()}")'],
     ]
 
 
@@ -55,11 +56,11 @@ def test_attach_raises_the_error_emacs_gives(fake_emacsclient: FakeEmacsclient) 
         chats(fake_emacsclient).attach("x", "/w")
 
 
-def test_create_sends_only_the_cwd(fake_emacsclient: FakeEmacsclient) -> None:
+def test_create_sends_the_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c7"})
     assert chats(fake_emacsclient).create("/w") == "c7"
     assert fake_emacsclient.calls() == [[
-        "-s", "/tmp/s", "-e", '(gm/bagatelle-eca-herdr-goatbetween-create "/w")',
+        "-s", "/tmp/s", "-e", f'(gm/bagatelle-eca-herdr-goatbetween-create "/w" "{os.getpid()}")',
     ]]
 
 

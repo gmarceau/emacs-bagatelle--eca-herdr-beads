@@ -61,6 +61,12 @@ goatbetween waits in emacsclient: past this, the attach fails with an
 error instead of leaving Emacs waiting."
   :type 'number)
 
+(defvar gm/bagatelle-eca-herdr-orphan-delay 2
+  "Seconds after an attach to look again whether its goatbetween is gone.
+`hc kill' sends SIGKILL about a second after the hangup, so a
+goatbetween killed while its attach ends may die just after Emacs
+looked: see `gm/bagatelle-eca-herdr--attached'.")
+
 (defvar-local gm/bagatelle-eca-herdr--turns 0
   "How many turns this chat finished since a goatbetween attached to it.")
 
@@ -386,25 +392,57 @@ an error.  Else CHAT is a title: see
           (gm/bagatelle-eca-herdr--reopen-by-id chat cwd)
         (gm/bagatelle-eca-herdr--find-by-title chat cwd))))
 
-(defun gm/bagatelle-eca-herdr--attached (buffer)
-  "Count the finished turns of chat BUFFER from now on; return its id, as a plist."
-  (with-current-buffer buffer
-    (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
-  (list :chat_id (buffer-local-value 'eca-chat--id buffer)))
+(defun gm/bagatelle-eca-herdr--pid-alive-p (pid)
+  "Return non-nil when the process PID runs (a zombie does not)."
+  (let ((attributes (process-attributes pid)))
+    (and attributes (not (equal (alist-get 'state attributes) "Z")))))
+
+(defun gm/bagatelle-eca-herdr--close-if-orphaned (buffer pid)
+  "Close chat BUFFER when the goatbetween PID is gone; return non-nil if closed."
+  (when (and (buffer-live-p buffer)
+             (not (gm/bagatelle-eca-herdr--pid-alive-p pid)))
+    (gm/bagatelle-eca-herdr--close-chat buffer)
+    t))
+
+(defun gm/bagatelle-eca-herdr--attached (open pid)
+  "Hand chat buffer OPEN, which OPEN opens, to the goatbetween PID; return its id.
+OPEN is a function that returns the chat's buffer.  Count the chat's
+finished turns from now on, and return its id as a plist.
+
+A goatbetween killed (`hc kill') while it waits here is gone before
+the answer comes, and would leave the chat open with no tab: when the
+chat was not open before and the process PID no longer runs, close
+the chat and signal an error.  Look again
+`gm/bagatelle-eca-herdr-orphan-delay' seconds later, for a goatbetween
+killed just after.  A chat that was open before stays open.  PID is
+a string of digits, or nil not to watch."
+  (let* ((before (gm/bagatelle-eca-herdr--chat-buffers))
+         (buffer (funcall open))
+         (pid (and pid (string-to-number pid))))
+    (with-current-buffer buffer
+      (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
+    (when (and pid (not (memq buffer before)))
+      (when (gm/bagatelle-eca-herdr--close-if-orphaned buffer pid)
+        (error "The goatbetween (pid %d) is gone: closed the chat it opened" pid))
+      (run-at-time gm/bagatelle-eca-herdr-orphan-delay nil
+                   #'gm/bagatelle-eca-herdr--close-if-orphaned buffer pid))
+    (list :chat_id (buffer-local-value 'eca-chat--id buffer))))
 
 ;;;###autoload
-(defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd)
+(defun gm/bagatelle-eca-herdr-goatbetween-attach (chat cwd &optional pid)
   "Find the chat whose id or title is CHAT, or create it; return its id.
 A chat id or title whose buffer is closed is reopened from ECA's
 server; an id no live or saved chat has is an error, and so is a
 title that several chats have.  A new chat goes in the
 ECA session whose workspace holds CWD, an error when none does,
-and gets CHAT as its title.  Return base64 JSON: {\"chat_id\"}, or
-{\"error\"}."
+and gets CHAT as its title.  PID is the goatbetween's process id, as
+a string: a chat this opens for a goatbetween that is gone is closed
+again (see `gm/bagatelle-eca-herdr--attached').  Return base64 JSON:
+{\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (gm/bagatelle-eca-herdr--attached
-     (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd))))
+     (lambda () (gm/bagatelle-eca-herdr--find-or-create-chat chat cwd)) pid)))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-open-limit ()
@@ -421,16 +459,18 @@ takes Emacs for hung.  Return base64 JSON: {\"seconds\"}, or {\"error\"}."
                       (1+ (length (eca-vals eca--sessions)))))))
 
 ;;;###autoload
-(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd)
+(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd &optional pid)
   "Create a new chat, untitled, and return its id.
 It goes in the ECA session whose workspace holds CWD, an error when
 none does; ECA titles it from its first prompt.  This is the
 chat of a goatbetween started with --new, as the subagent-eca
-template does.  Return base64 JSON: {\"chat_id\"}, or {\"error\"}."
+template does.  PID is the goatbetween's process id, as for
+`gm/bagatelle-eca-herdr-goatbetween-attach'.  Return base64 JSON:
+{\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (gm/bagatelle-eca-herdr--attached
-     (gm/bagatelle-eca-herdr--new-chat nil cwd))))
+     (lambda () (gm/bagatelle-eca-herdr--new-chat nil cwd)) pid)))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)
@@ -463,6 +503,21 @@ ECA queues it.  Return base64 JSON: {\"queued\"}, or {\"error\"}."
       (list :queued (if (gm/bagatelle-eca-herdr--submit-text buffer text)
                         t
                       json-false)))))
+
+(defun gm/bagatelle-eca-herdr--close-chat (buffer)
+  "Stop chat BUFFER's turn and kill BUFFER, as a person killing it would.
+ECA keeps the chat on its server, where it can be resumed."
+  ;; A stop that fails (ECA's server gone, say) must not keep the
+  ;; buffer alive: the tab is ending either way.
+  (with-demoted-errors "eca-herdr: stop before close: %S"
+    (gm/bagatelle-eca-herdr--stop-turn buffer))
+  ;; ECA's kill hook tidies the session (drops the chat, moves windows
+  ;; to a sibling chat) only for a kill a person asked for, which it
+  ;; tells by `this-command'.  No query may stop it: one would wait in
+  ;; the daemon's minibuffer, unseen.
+  (let ((this-command #'kill-buffer)
+        (kill-buffer-query-functions nil))
+    (kill-buffer buffer)))
 
 (defun gm/bagatelle-eca-herdr--stop-turn (buffer)
   "Stop the running turn of chat BUFFER, as `eca-chat-stop-prompt' does.
@@ -497,17 +552,7 @@ JSON: {\"closed\"}, false when the chat was gone already, or
     (gm/bagatelle-eca-herdr--require-eca)
     (let ((buffer (gm/bagatelle-eca-herdr--chat-by-id chat-id)))
       (when buffer
-        ;; A stop that fails (ECA's server gone, say) must not keep
-        ;; the buffer alive: the tab is ending either way.
-        (with-demoted-errors "eca-herdr: stop before close: %S"
-          (gm/bagatelle-eca-herdr--stop-turn buffer))
-        ;; ECA's kill hook tidies the session (drops the chat, moves
-        ;; windows to a sibling chat) only for a kill a person asked
-        ;; for, which it tells by `this-command'.  No query may stop
-        ;; it: one would wait in the daemon's minibuffer, unseen.
-        (let ((this-command #'kill-buffer)
-              (kill-buffer-query-functions nil))
-          (kill-buffer buffer)))
+        (gm/bagatelle-eca-herdr--close-chat buffer))
       (list :closed (if buffer t json-false)))))
 
 (provide 'bagatelle--eca-herdr-beads-eca-herdr)

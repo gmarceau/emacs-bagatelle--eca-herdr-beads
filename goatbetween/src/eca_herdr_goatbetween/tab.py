@@ -84,7 +84,9 @@ class Tab:
         """Close the chat and end the tab, on a hangup or SIGTERM.
 
         `hc kill` sends SIGKILL about a second after the hangup, so the
-        chat is closed first, before anything is drawn.
+        chat is closed first, before anything is drawn.  Before the chat
+        is found there is nothing to close: the tab ends once Emacs
+        answers, and Emacs closes a chat it opened for a tab gone by then.
         """
         if self.closing is None:
             self.closing = asyncio.ensure_future(self.close())

@@ -159,6 +159,48 @@ list of its method, its params and its success callback."
       (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))
       (should (memq #'gm/bagatelle-eca-herdr--count-turn eca-chat-finished-hook)))))
 
+;; A pid no process has: pids stay below 2^22 on Linux and macOS.
+(defconst gm/bagatelle-eca-herdr-test--dead-pid "99999999"
+  "The pid of a goatbetween that is gone.")
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/closes-the-chat-of-a-gone-goatbetween ()
+  ;; obligation: rule-success.KillBeforeAttach
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (should (equal (alist-get 'error
+                              (gm/bagatelle-eca-herdr-test-decode
+                               (gm/bagatelle-eca-herdr-goatbetween-create
+                                "/w" gm/bagatelle-eca-herdr-test--dead-pid)))
+                   "The goatbetween (pid 99999999) is gone: closed the chat it opened"))
+    (should-not (buffer-live-p (car created)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/keeps-a-chat-open-before ()
+  ;; A chat open before the tab came stays open, its goatbetween gone or not.
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (should (equal (gm/bagatelle-eca-herdr-test-decode
+                    (gm/bagatelle-eca-herdr-goatbetween-attach
+                     "c1" "/w" gm/bagatelle-eca-herdr-test--dead-pid))
+                   '((chat_id . "c1"))))
+    (should (buffer-live-p (car buffers)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/looks-again-after-a-delay ()
+  ;; The goatbetween runs as the attach ends, and is killed just after.
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (let ((timers nil))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (delay _repeat fn &rest args) (push (list delay fn args) timers))))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-attach
+                         "Brand new" "/w" (number-to-string (emacs-pid))))
+                       '((chat_id . "new-id")))))
+      (should (buffer-live-p (car created)))
+      (pcase-let ((`((,delay ,fn ,args)) timers))
+        (should (= delay gm/bagatelle-eca-herdr-orphan-delay))
+        ;; Still running, then gone.
+        (apply fn args)
+        (should (buffer-live-p (car created)))
+        (apply fn (list (car args) (string-to-number gm/bagatelle-eca-herdr-test--dead-pid)))
+        (should-not (buffer-live-p (car created)))))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode

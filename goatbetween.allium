@@ -16,11 +16,8 @@
 -- Two principles settle what is not written here: fail fast and loudly
 -- rather than guess, and keep it simple.
 --
--- The spec says what is INTENDED. Where the code differs, a comment marked
--- GAP says so. Behaviour nobody has confirmed is an open question.
--- A GAP marked "decided" is a change Guillaume chose on 2026-12-28, not made
--- yet. The others are bugs, reproduced that day on a throwaway core and Emacs
--- with the fake ECA chat.
+-- The spec says what is INTENDED. Behaviour nobody has confirmed is an open
+-- question.
 
 ------------------------------------------------------------
 -- External Entities
@@ -476,8 +473,9 @@ rule KillBeforeAttach {
     when: TabKilled(tab)
     requires: tab.status = starting
 
-    -- GAP: a kill while the chat is being reopened can leave the chat open
-    -- with no tab, as the core force-kills the tab about a second later.
+    -- The core force-kills the tab about a second after the hangup, before
+    -- a slow reopening ends: Emacs closes a chat it opened for a tab that is
+    -- gone by then. A chat that was open before the tab came stays open.
     ensures: tab.status = ended
     ensures: tab.outcome = finished
 }

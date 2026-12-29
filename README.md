@@ -431,7 +431,9 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   one, so the goatbetween first asks Emacs how long those requests may
   take (`gm/bagatelle-eca-herdr-open-timeout` each) and waits that much
   more. Only a refused attach (such as two chats with the title
-  asked for, or an id no chat has) makes it exit, with status 1.
+  asked for, or an id no chat has) makes it exit, with status 1. So
+  does a new chat (`--new`) that Emacs does not create in time: Emacs
+  may create it all the same, and asking again could make a second one.
 - `hc run` does not pass your environment to the tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 
@@ -501,9 +503,14 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   later and SIGKILL after a second. On the hangup (or a SIGTERM) the
   goatbetween stops the chat's turn, kills the chat buffer and exits 0,
   well before the SIGKILL. It does not wait for a poll or a send
-  Emacs has not answered yet. The chat is not deleted: as when you kill a
-  chat buffer yourself, ECA keeps it on its server, where it can be
-  resumed. (To delete it, use `eca-chat-delete` in Emacs.)
+  Emacs has not answered yet. A tab killed while it is still finding its
+  chat (reopening a saved one can take seconds) is gone before Emacs
+  answers: the goatbetween gives Emacs its pid, and Emacs closes a chat
+  it opened for a goatbetween that no longer runs, as the attach ends
+  and again `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later. A
+  chat that was open before the tab came stays open. The chat is not
+  deleted: as when you kill a chat buffer yourself, ECA keeps it on its
+  server, where it can be resumed. (To delete it, use `eca-chat-delete` in Emacs.)
 - However the tab ends (its chat buffer killed in Emacs, or `hc
   kill`), hc marks it `finished` and, when it was started by another
   terminal (`hc run` from inside one), types a note into that parent:

@@ -7,6 +7,7 @@ the string leaves it intact.
 
 import base64
 import json
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -76,13 +77,19 @@ class Chats:
 
         Finding a saved chat asks ECA's servers, so Emacs has, on top of
         its usual time, the seconds it says those requests may take.
+        Emacs gets this process's id: it closes a chat it opens for a
+        process that is gone by then, as one `hc kill` killed meanwhile.
         """
         limit = float(self.call("open-limit")["seconds"])
-        return str(self.call("attach", chat, cwd, timeout=self.emacs.timeout + limit)["chat_id"])
+        return str(self.call("attach", chat, cwd, str(os.getpid()),
+                             timeout=self.emacs.timeout + limit)["chat_id"])
 
     def create(self, cwd: str) -> str:
-        """Create a new, untitled chat for `cwd`; return its id.  ECA titles it later."""
-        return str(self.call("create", cwd)["chat_id"])
+        """Create a new, untitled chat for `cwd`; return its id.  ECA titles it later.
+
+        Emacs gets this process's id, as for `attach`.
+        """
+        return str(self.call("create", cwd, str(os.getpid()))["chat_id"])
 
     def state(self, chat_id: str) -> ChatState | None:
         """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
