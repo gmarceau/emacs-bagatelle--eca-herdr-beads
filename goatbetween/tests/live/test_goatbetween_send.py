@@ -71,21 +71,30 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
 ) -> None:
     # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
     # obligation: entity-relationship.Chat.prompts
-    # obligation: rule-entity-creation.DeliverMessage.1
+    # obligation: rule-success.QueueMessageForBusyChat
+    # obligation: rule-success.SendQueueAsOnePrompt
+    # obligation: entity-relationship.Prompt.messages
+    # obligation: entity-relationship.Chat.queue
+    # obligation: entity-optional.Message.queued_in
+    # obligation: entity-optional.Message.prompt
     chat_id, address = open_chat(hc_core, emacs_daemon, "Busy")
     hc_core.send(address, "first")
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     ended = turns_ended(hc_core, address)
 
-    # hc types the second send even though the tab works; ECA queues it.
+    # hc types the next sends even though the tab works; ECA queues them,
+    # joined, as one prompt.
     hc_core.send(address, "second")
     wait_until(lambda: queued(emacs_daemon, chat_id) == '"second"', timeout=10)
+    hc_core.send(address, "third")
+    # Emacs prints the newline that joins them as \n.
+    wait_until(lambda: queued(emacs_daemon, chat_id) == '"second\\nthird"', timeout=10)
     assert prompts(emacs_daemon, chat_id) == ["first"]
 
     # The first turn ends and ECA sends the queued prompt at once.
     finish_turn(emacs_daemon, chat_id)
     wait_until(lambda: turns_ended(hc_core, address) == ended + 1, timeout=10)
-    assert prompts(emacs_daemon, chat_id) == ["first", "second"]
+    assert prompts(emacs_daemon, chat_id) == ["first", "second\nthird"]
     assert hc_core.find("goat", "working")
 
     finish_turn(emacs_daemon, chat_id)

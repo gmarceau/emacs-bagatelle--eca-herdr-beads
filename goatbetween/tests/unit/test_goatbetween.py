@@ -287,6 +287,7 @@ def test_submit_to_a_blocked_chat_keeps_it_blocked(fake_emacsclient: FakeEmacscl
 
 def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-failure.DeliverMessage.2
+    # obligation: rule-failure.QueueMessageForBusyChat.2
     goat, reports = make(fake_emacsclient)
     assert not goat.submit("early")
     assert reports == [osc("Fix", "running"),
@@ -326,7 +327,7 @@ def test_a_lost_message_is_reported_until_one_gets_through(
 
 
 def test_a_lost_message_is_not_joined_to_the_next(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: rule-entity-creation.DeliverMessage.1
+    # obligation: rule-success.DeliverMessage
     # obligation: transition-terminal.Message.status
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "idle")
@@ -340,7 +341,7 @@ def test_a_lost_message_is_not_joined_to_the_next(fake_emacsclient: FakeEmacscli
     goat.step()
     assert goat.submit("second")
     goat.step()
-    # One message, one prompt: the lost one is never sent again.
+    # To an idle chat, one message is one prompt: the lost one is never sent again.
     assert fake_emacsclient.submitted() == ["first", "second"]
     assert reports[-1] == osc("Fix", "idle")
 
@@ -424,6 +425,7 @@ def test_a_submit_emacs_does_not_answer_is_lost_and_not_sent_again(
     # obligation: rule-success.LoseMessageLoudly
     # obligation: transition-rejected.Message.status
     # obligation: rule-failure.DeliverMessage.1
+    # obligation: rule-failure.QueueMessageForBusyChat.1
     goat, reports = make(fake_emacsclient, timeout=0.3)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()

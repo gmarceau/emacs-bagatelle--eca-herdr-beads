@@ -765,6 +765,7 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/sends-the-text-unchanged ()
   ;; obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
+  ;; obligation: rule-failure.QueueMessageForBusyChat.3
   ;; obligation: entity-fields.Prompt
   ;; obligation: surface-exposure.ChatInEca
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
@@ -779,7 +780,8 @@ to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/queues-while-busy ()
   ;; obligation: entity-fields.Prompt
-  ;; obligation: rule-entity-creation.DeliverMessage.1
+  ;; obligation: rule-success.QueueMessageForBusyChat
+  ;; obligation: rule-failure.DeliverMessage.3
   ;; obligation: surface-exposure.ChatInEca
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
     (gm/bagatelle-eca-herdr-test-with-prompts

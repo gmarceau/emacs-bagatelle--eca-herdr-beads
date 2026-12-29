@@ -74,10 +74,12 @@ def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacscl
 def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.AcceptTypedMessage
     # obligation: rule-failure.AcceptTypedMessage.2
+    # obligation: rule-failure.AcceptMessage.2
     # obligation: rule-entity-creation.AcceptTypedMessage.1
     # obligation: surface-provides.TabForPeople
     fake_emacsclient.answer_chat("Fix", "idle")
-    # A blank line is not sent.
+    # A blank line is not sent. hc send pastes into the tab and presses
+    # Enter, so a blank send is dropped too: the tab cannot tell them apart.
     code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "   \r", "hellp\x7fo\r"))
     assert code == 0
     assert fake_emacsclient.submitted() == ["hello"]

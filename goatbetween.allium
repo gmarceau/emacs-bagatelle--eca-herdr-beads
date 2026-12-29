@@ -58,6 +58,7 @@ entity Chat {
     -- A chat open in Emacs without a tab can still be given one.
     tab: Tab? with chat = this
     prompts: Set<Prompt> with chat = this
+    queue: Set<Message> with queued_in = this
 
     is_busy: activity != idle
 
@@ -106,6 +107,12 @@ entity Message {
     -- Whether the chat can tell who sent it.
     names_sender: Boolean
 
+    -- Delivered to a busy chat: waiting in ECA's queue for the turn's end.
+    queued_in: Chat?
+
+    -- The prompt that carried it, once the chat got it.
+    prompt: Prompt?
+
     transitions status {
         waiting -> delivered
         waiting -> undelivered
@@ -113,10 +120,13 @@ entity Message {
     }
 }
 
--- What a chat got as its next prompt, unchanged from the message.
+-- What a chat got as its next prompt. Sent to an idle chat, a message is
+-- a prompt of its own, its text unchanged. Messages queued during one turn
+-- go out as one prompt when it ends: their texts, in the order the chat got
+-- them, each on its own line (ECA joins them).
 entity Prompt {
     chat: Chat
-    message: Message
+    messages: Set<Message> with prompt = this
     queued: Boolean
 }
 
@@ -135,6 +145,10 @@ config {
     hc_timeout: Duration = 10.seconds
 
     -- Longest a message waits for a tab that has not found its chat.
+    -- Finding it can take longer: config.emacs_timeout, plus
+    -- config.reopen_timeout for each request to ECA's servers (one per
+    -- session, and one more), so 30 s with one session and 40 s with two.
+    -- See LoseMessageLoudly.
     attach_timeout: Duration = 30.seconds
 
     -- Whether a chat the tab creates or reopens is shown in a window.
@@ -157,7 +171,10 @@ rule StartTab {
     -- Emacs until the first report. Nor does it show the tab in an Emacs
     -- terminal: the chat is already an Emacs buffer. Emacs goes to that
     -- buffer once the tab is attached; when the tab ends refused, Emacs
-    -- shows the reason it printed.
+    -- shows the reason it printed. A tab that ends with no reason to
+    -- show, or has no chat after a while, is said to have none. A tab
+    -- started otherwise (hcs, `hc run`, another agent) leaves its chat
+    -- in the background, as config.show_chats says.
     ensures: Tab.created(
         terminal: terminal,
         parent: parent,
@@ -327,6 +344,7 @@ rule GiveUpOnANewChatEmacsFailedToCreate {
 --     matched exactly. An untitled chat (title null) has none, whatever
 --     placeholder ECA shows for it, such as "Empty chat".
 --   the_only(chats): the one chat of a set of one.
+--   is_blank(text): whether the text is empty or only whitespace.
 --   is_chat_id(text): whether the text has the form of a chat id: a UUID,
 --     or 64 hex digits as ECA's own subagent chats have.
 --   new_chat_id(): an id no chat has.
@@ -389,6 +407,9 @@ rule ReportTrouble {
 rule AcceptMessage {
     when: MessageSent(sender, tab, text)
     requires: tab.status != ended
+    -- A blank message is dropped without a word, whoever sent it: the tab
+    -- cannot tell a sent text from a typed one.
+    requires: not is_blank(text)
 
     -- The rule dotfiles-h1r broke: the task arrived with no sender. The core
     -- names the sender only once the tab has reported, hence the guarantee
@@ -429,12 +450,42 @@ rule DeliverMessage {
     requires: message.status = waiting
     requires: message.recipient.status = attached
     let tab = message.recipient
-    let was_busy = tab.chat.is_busy
+    requires: not tab.chat.is_busy
 
-    -- One message, one prompt.
+    -- To an idle chat, one message is one prompt.
     ensures: message.status = delivered
-    ensures: Prompt.created(chat: tab.chat, message: message, queued: was_busy)
+    ensures:
+        let prompt = Prompt.created(chat: tab.chat, queued: false)
+        message.prompt = prompt
     ensures: tab.lost_message = false
+}
+
+rule QueueMessageForBusyChat {
+    when: ChatReached(message)
+    requires: message.status = waiting
+    requires: message.recipient.status = attached
+    let tab = message.recipient
+    requires: tab.chat.is_busy
+
+    -- ECA queues it, and sends it when the turn ends: see
+    -- SendQueueAsOnePrompt.
+    ensures: message.status = delivered
+    ensures: message.queued_in = tab.chat
+    ensures: tab.lost_message = false
+}
+
+rule SendQueueAsOnePrompt {
+    when: QueuedTurnStarted(chat)
+    requires: chat.queue.count > 0
+
+    -- Every message queued while the turn ran goes out in one prompt, so
+    -- two senders' messages run as one turn. What a person queued in the
+    -- chat's own Emacs buffer joins them.
+    ensures:
+        let prompt = Prompt.created(chat: chat, queued: true)
+        for message in chat.queue:
+            message.prompt = prompt
+            message.queued_in = null
 }
 
 rule LoseMessageLoudly {
@@ -444,10 +495,16 @@ rule LoseMessageLoudly {
     -- The chat was not found within config.attach_timeout, or Emacs failed
     -- or did not answer within config.emacs_timeout. Emacs may still get a
     -- text it did not answer for in time: the tab never sends it again.
+    -- Finding the chat may take longer than config.attach_timeout: a
+    -- message that waited that long is lost loudly, even though the tab
+    -- may then attach. A launcher's task is not lost this way, since the
+    -- core holds it until the first report (TaskWaitsForTheChat), unless
+    -- ReportTrouble made that report.
     -- The error stays until a message gets through, so that no one waiting
     -- on the tab takes the lost message for finished work. The sender
     -- (an agent, through hc send) still has the text and sends it again;
-    -- the tab keeps no copy, and the next message is not joined to it.
+    -- the tab keeps no copy, and the lost text is in no prompt, not even
+    -- joined to the next message.
     ensures: message.status = undelivered
     ensures: message.recipient.lost_message = true
     ensures: message.recipient.report = error
@@ -540,8 +597,11 @@ rule KillBeforeAttach {
 
     -- The core force-kills the tab about a second after the hangup, before
     -- a slow reopening ends: Emacs closes a chat it opened for a tab that is
-    -- gone by then. A chat that was open before the tab came stays open,
-    -- also when the tab is killed while it checks for another tab.
+    -- gone by then, or within a moment after. A chat that was open before
+    -- the tab came stays open, also when the tab is killed while it checks
+    -- for another tab. A chat the tab reopened itself stays open too, with
+    -- no tab, when the tab is killed later, while it checks: Emacs has
+    -- already let it be.
     ensures: tab.status = ended
     ensures: tab.outcome = finished
 }
@@ -753,7 +813,8 @@ surface ChatInEca {
 
     exposes:
         for prompt in chat.prompts:
-            prompt.message.text
+            for message in prompt.messages:
+                message.text
             prompt.queued
 
     provides:

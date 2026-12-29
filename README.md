@@ -578,7 +578,7 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   puts it back, contexts and point included. For a busy chat it does
   the same when ECA sends the queued text at the turn's end (around
   advice on `eca-chat--send-queued-prompt`, active only in a chat where
-  a tab queued text). The text goes out alone, as sent.
+  a tab queued text). The text goes out without the draft, as sent.
 - For about two seconds after the tab starts, hc refuses to type into
   it ("its output has not settled"); retry.
 - The tab reports no status until it has its chat: its first report
