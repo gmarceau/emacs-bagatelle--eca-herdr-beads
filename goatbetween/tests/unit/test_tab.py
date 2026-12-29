@@ -16,7 +16,9 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween import goatbetween as gb
 from eca_herdr_goatbetween.goatbetween import View
+from eca_herdr_goatbetween.osc import title
 from tests.support import FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
@@ -125,8 +127,9 @@ def test_a_refused_attach_exits_1_and_says_why(
     refuse(fake_emacsclient)
     code, out = run_tab(fake_emacsclient, lambda pipe: None, chat)
     assert code == 1
-    # The tab reported nothing: herdr-core then gives up on the task it holds.
-    assert out == f"eca-herdr-goatbetween: {said}\n"
+    # The tab reported nothing, it only titled itself: herdr-core then
+    # gives up on the task it holds.
+    assert out == title(gb.Goatbetween.starting_title(chat)) + f"eca-herdr-goatbetween: {said}\n"
 
 
 def test_trouble_finding_the_chat_is_the_first_report(
@@ -145,7 +148,9 @@ def test_trouble_finding_the_chat_is_the_first_report(
 
     code, out = run_tab(fake_emacsclient, emacs_comes_back)
     assert code == 0
-    assert out.startswith(View.error("Fix", "emacsclient exited 1: can't find socket").osc())
+    assert out.startswith(
+        title("Fix") + View.error("Fix", "emacsclient exited 1: can't find socket").osc())
+
 
 
 def stopper(fake: FakeEmacsclient, stop_key: str) -> Callable[[PipeInput], None]:

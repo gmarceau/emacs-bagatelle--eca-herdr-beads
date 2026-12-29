@@ -11,6 +11,7 @@ from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.emacs import EMACS_TIMEOUT
 from eca_herdr_goatbetween.goatbetween import HC_FIRST_MESSAGE_LIMIT, Goatbetween, View
 from eca_herdr_goatbetween.hc import HcError
+from eca_herdr_goatbetween.osc import title
 from tests.support import FakeEmacsclient, wait_until
 
 
@@ -59,7 +60,22 @@ def test_blocked_line_says_what_it_waits_for() -> None:
 def test_osc_reports_state_kind_and_title() -> None:
     assert osc("Fix the tests", "waiting-answer") == (
         "\x1b]7501;state=blocked:app=eca:kind=question:msg=Rml4IHRoZSB0ZXN0cw==\x07"
+        "\x1b]2;Fix the tests\x07"
     )
+
+
+def test_each_report_titles_the_tab_with_the_chat() -> None:
+    # herdr.el labels a tab with no name (hc run --name) by its title.
+    assert osc("Fix the tests", "idle").endswith(title("Fix the tests"))
+
+
+def test_a_renamed_chat_retitles_its_tab(fake_emacsclient: FakeEmacsclient) -> None:
+    goat, reports = make(fake_emacsclient)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    assert goat.step()
+    fake_emacsclient.answer_chat("Fix the tests", "idle")
+    assert goat.step()
+    assert reports[-1].endswith(title("Fix the tests"))
 
 
 def make(fake: FakeEmacsclient, timeout: float = 10.0) -> tuple[Goatbetween, list[str]]:

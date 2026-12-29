@@ -166,6 +166,7 @@ class Tab:
         """Run the poll and the editor until the chat is gone; return the exit code."""
         for signum in (signal.SIGHUP, signal.SIGTERM):
             self.loop.add_signal_handler(signum, self.hang_up)
+        self.write(self.goat.first_title())
         try:
             poller = asyncio.create_task(self.poll())
             await self.edit()

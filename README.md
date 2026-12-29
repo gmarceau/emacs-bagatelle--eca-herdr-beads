@@ -499,6 +499,12 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   `blocked` (kind `question`), and idle is `idle`. Any other status is
   `error`, and the line names it: taken for `idle`, it would read as a
   finished turn.
+- The tab's terminal title (OSC 2, `title` in `hc get`) is the chat's
+  title, and follows a rename; before it finds the chat, it is the
+  chat asked for, or `a new chat`. So herdr.el's pickers label a tab
+  with no name (`hc run` without `--name`) by its chat; a tab with a
+  name still shows its name. Control characters in the title become
+  spaces, and a blank title becomes `ECA chat`.
 - When the chat buffer is killed, the goatbetween exits 0 and the tab
   ends. When Emacs cannot be reached, answers a poll with an error, or
   gives no answer within 10 seconds (a hung Emacs), the line says why,

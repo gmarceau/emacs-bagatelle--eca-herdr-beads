@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError, EmacsTimeout
 from eca_herdr_goatbetween.hc import HcError
-from eca_herdr_goatbetween.osc import Kind, State, report
+from eca_herdr_goatbetween.osc import Kind, State, report, title
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
@@ -84,8 +84,9 @@ class View:
         return f'ECA chat "{self.title}" · {self.words} · {HINT}'
 
     def osc(self) -> str:
-        """Return the OSC 7501 report of this view."""
-        return report(self.state, msg=self.title, kind=self.kind)
+        """Return the OSC 7501 report of this view, then the OSC 2 that
+        titles the tab with the chat, so the title follows a rename."""
+        return report(self.state, msg=self.title, kind=self.kind) + title(self.title)
 
 
 class Goatbetween:
@@ -135,7 +136,7 @@ class Goatbetween:
         self.labelled = label is None
         self.chat_id: str | None = None
         self.shown: View | None = None
-        self.title = "a new chat" if chat is None else chat
+        self.title = self.starting_title(chat)
         self.turns: int | None = None
         self.lock = threading.Lock()
         self.show_lock = threading.Lock()
@@ -144,6 +145,18 @@ class Goatbetween:
         self.lost: View | None = None
         self.attached = threading.Event()
         self.attach_timeout = attach_timeout
+
+    @staticmethod
+    def starting_title(chat: str | None) -> str:
+        """Return what stands for the title of `chat` (None: a new chat) until it is found."""
+        return "a new chat" if chat is None else chat
+
+    def first_title(self) -> str:
+        """Return the OSC 2 that titles the tab before it found the chat.
+
+        It is no report: herdr-core still holds a template's first message.
+        """
+        return title(self.title)
 
     def line(self) -> str:
         """Return the status line, or what the tab says before it found the chat."""

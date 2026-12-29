@@ -613,6 +613,14 @@ surface TabForAgents {
     @guarantee NoTranscript
         -- The tab shows a status line, not the chat. An agent that wants
         -- the result asks the chat to send it.
+
+    @guarantee TitledWithTheChat
+        -- The tab's terminal title (OSC 2) is the chat's title once
+        -- attached, following a rename, and the id or title asked for
+        -- before (for a new chat, "a new chat"). Control characters
+        -- become spaces, and a title left blank is "ECA chat": a picker
+        -- that labels a tab with no name by its title never shows an
+        -- empty choice. Titling is no report: TaskWaitsForTheChat holds.
 }
 
 surface TabForPeople {

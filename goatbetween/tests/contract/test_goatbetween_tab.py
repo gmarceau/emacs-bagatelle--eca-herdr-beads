@@ -5,14 +5,15 @@ import json
 from tests.support import GOATBETWEEN, FakeEmacsclient, HcCore, wait_for, wait_until
 
 
-def start(hc_core: HcCore, fake: FakeEmacsclient) -> str:
-    """Run the goatbetween in a new tab named goat; return its address.
+def start(hc_core: HcCore, fake: FakeEmacsclient, name: str | None = "goat") -> str:
+    """Run the goatbetween in a new tab named `name` (None: no name); return its address.
 
     `hc run` does not pass our environment on, so `env` carries the fake
     emacsclient's settings into the tab.
     """
+    named = [] if name is None else ["--name", name]
     out = hc_core.hc(
-        "run", "--bg", "--json", "--name", "goat", "env",
+        "run", "--bg", "--json", *named, "env",
         f"FAKE_EMACSCLIENT_LOG={fake.log}",
         f"FAKE_EMACSCLIENT_ANSWERS={fake.answers_file}",
         GOATBETWEEN, "--emacsclient", fake.path, "--interval", "0.2", "Fix the tests",
@@ -32,6 +33,9 @@ def test_the_tab_shows_the_chat_and_follows_its_state(
                in hc_core.hc("read", address), timeout=10)
     assert hc_core.get(address)["status"] == {
         "app": "eca", "msg": "Fix the tests", "state": "idle"}
+    # Titled with the chat, a named tab still has its name (herdr.el shows that first).
+    assert (hc_core.get(address)["name"], hc_core.get(address)["title"]) == (
+        "goat", "Fix the tests")
 
     fake_emacsclient.answer_chat("Fix the tests", "waiting-approval")
     wait_for(lambda: hc_core.find("goat", "blocked"), timeout=10)
@@ -53,3 +57,16 @@ def test_the_tab_ends_when_the_chat_dies(
     wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)
     fake_emacsclient.answer_chat(None)
     wait_for(lambda: hc_core.gone("goat"), timeout=10)
+
+
+def test_the_tab_is_titled_with_the_chat_and_follows_a_rename(
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
+) -> None:
+    """herdr.el labels a tab with no name by its title (dotfiles-5px.20)."""
+    fake_emacsclient.answer_chat("Fix the tests", "idle")
+    unnamed = start(hc_core, fake_emacsclient, name=None)
+    wait_until(lambda: hc_core.get(unnamed)["title"] == "Fix the tests", timeout=10)
+    assert hc_core.get(unnamed)["name"] is None
+
+    fake_emacsclient.answer_chat("Fixed", "idle")
+    wait_until(lambda: hc_core.get(unnamed)["title"] == "Fixed", timeout=10)

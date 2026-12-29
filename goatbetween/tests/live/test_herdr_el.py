@@ -116,6 +116,14 @@ def test_herdr_el_starts_and_resumes_eca_chats(
                          for t in goat_core.ls()), timeout=20)
     assert goat_core.get(new_tab)["argv"][:2] == [HARNESS, "--new"]
     assert [a[1] for a in herdr(herdr_emacs, goat_core, AGENTS)] == [HARNESS]
+    # The tab has no name: herdr.el's pickers label it with the chat's
+    # title, and follow a rename (dotfiles-5px.20).
+    label = "(herdr--entry-label (car (gm/bagatelle-herdr-agents)))"
+    wait_until(lambda: herdr(herdr_emacs, goat_core, label) == "Empty chat", timeout=10)
+    new_id = goat_core.get(new_tab)["labels"]["eca.chat"]
+    herdr_emacs.eval(f'(with-current-buffer (fake-eca--buffer "{new_id}")'
+                     ' (setq eca-chat--custom-title "Renamed"))')
+    wait_until(lambda: herdr(herdr_emacs, goat_core, label) == "Renamed", timeout=10)
 
     # Resume: herdr.el's picker offers the directory's chats; the chosen
     # one's tab follows that chat.
