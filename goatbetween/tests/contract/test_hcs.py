@@ -16,8 +16,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from plumbum import local
 
-from tests.support import (GOATBETWEEN, SKILLS, FakeEmacsclient, HcCore, first_message,
+from tests.support import (GOATBETWEEN, HC, SKILLS, FakeEmacsclient, HcCore, first_message,
                            lead_tab, template_body, wait_until)
 
 HCS = Path(os.environ.get("HCS", SKILLS / "hc-subagents" / "hcs")).expanduser()
@@ -35,12 +36,18 @@ def copied_hcs(hc_core: HcCore) -> Path:
 
 
 def prepare_home(hc_core: HcCore, fake: FakeEmacsclient) -> None:
-    """Give the core's home hcs, what it reads, and a slow goatbetween on `fake`."""
+    """Give the core's home hcs, what it reads, and a slow goatbetween on `fake`.
+
+    hcs reads the Herdr layout from the core's herdr-app document: an
+    empty one, so it opens each tab in a space of the project's own.
+    """
     home = Path(hc_core.env["HOME"])
     (home / ".config").symlink_to(hc_core.env["XDG_CONFIG_HOME"])
-    view = home / ".config" / "herdr-app" / "view.json"
-    view.parent.mkdir(parents=True)
-    view.write_text(json.dumps({"active": "s1"}))
+    set_doc = {"jsonrpc": "2.0", "id": 1, "method": "doc.set",
+               "params": {"name": "herdr-app", "value": {"spaces": []}, "version": 0}}
+    with local.env(**hc_core.env):
+        reply = json.loads((local[HC]["connect"] << json.dumps(set_doc) + "\n")().splitlines()[0])
+    assert "error" not in reply, reply
     skills = copied_hcs(hc_core).parent.parent
     for skill in ("hc-subagents", "eca-herdr"):
         shutil.copytree(HCS.parent.parent / skill, skills / skill)
