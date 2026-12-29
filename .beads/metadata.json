@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "emacs_bagatelle__eca_herdr_beads",
+  "project_id": "7a62cca3-b761-4493-8ba8-ff28e779d494"
+}
