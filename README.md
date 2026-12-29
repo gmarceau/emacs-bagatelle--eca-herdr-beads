@@ -512,22 +512,24 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   chat goes `stopping` (`working`), then `idle`, and `hc interrupt`
   answers `{"key":"esc","outcome":"stopped"}`. A chat with no turn
   running is left alone.
-- `hc kill fix` hangs the tab up, then sends SIGTERM half a second
-  later and SIGKILL after a second. On the hangup (or a SIGTERM) the
-  goatbetween stops the chat's turn, kills the chat buffer and exits 0,
-  well before the SIGKILL. It does not wait for a poll or a send
-  Emacs has not answered yet. A busy Emacs closes the chat once it is
-  free: the goatbetween sends the close from an emacsclient in a
-  session of its own, which hc does not kill with the tab, and waits
-  at most half a second for the answer. A tab killed while it is still finding its
-  chat (reopening a saved one can take seconds) is gone before Emacs
-  answers: the goatbetween gives Emacs its pid, and Emacs closes a chat
-  it opened for a goatbetween that no longer runs, as the attach ends
-  and again `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later,
-  and says so in `*Messages*`. A
-  chat that was open before the tab came stays open. The chat is not
-  deleted: as when you kill a chat buffer yourself, ECA keeps it on its
-  server, where it can be resumed. (To delete it, use `eca-chat-delete` in Emacs.)
+- `hc kill fix` hangs the tab up, sends SIGTERM half a second later,
+  and SIGKILL after a second. On the hangup (or the SIGTERM) the
+  goatbetween stops the chat's turn, closes the chat and exits 0. It
+  does not wait for Emacs to answer anything it asked before. If Emacs
+  is busy, it closes the chat when it is free: the goatbetween sends
+  the close from an emacsclient that hc does not kill with the tab, and
+  waits at most half a second for the answer.
+- A tab can be killed while it is still finding its chat (reopening a
+  saved chat can take seconds). It is gone before Emacs answers, so
+  Emacs closes the chat itself: the goatbetween gives Emacs its pid,
+  and Emacs closes a chat it opened for a goatbetween that no longer
+  runs. It looks as the attach ends, and again
+  `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later, and says so
+  in `*Messages*`. A chat that was open before the tab came stays open,
+  and so does a chat another tab took over meanwhile.
+- Closing a chat does not delete it. As when you kill a chat buffer
+  yourself, ECA keeps the chat on its server, where it can be resumed.
+  To delete it, use `eca-chat-delete` in Emacs.
 - However the tab ends (its chat buffer killed in Emacs, or `hc
   kill`), hc marks it `finished` and, when it was started by another
   terminal (`hc run` from inside one), types a note into that parent:
