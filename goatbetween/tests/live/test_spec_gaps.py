@@ -14,7 +14,6 @@ import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import saved_chat, titles
-from tests.live.test_goatbetween_send import open_chat
 from tests.live.test_goatbetween_tab import start
 from tests.support import HcCore, wait_until
 
@@ -22,21 +21,6 @@ from tests.support import HcCore, wait_until
 def gap(bead: str) -> pytest.MarkDecorator:
     """Mark a test of behaviour that BEAD is to bring."""
     return pytest.mark.xfail(raises=AssertionError, strict=True, reason=bead)
-
-
-@gap("dotfiles-smc.5")
-def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.RefuseChatThatHasATab
-    # obligation: rule-failure.AttachToOpenChat.4
-    # obligation: entity-relationship.Chat.tab
-    chat_id, first = open_chat(hc_core, emacs_daemon, "One tab")
-    second = start(hc_core, emacs_daemon, chat_id, name="second")
-    wait_until(lambda: hc_core.get(second)["state"] == "finished"
-               or "eca.chat" in hc_core.get(second)["labels"], timeout=15)
-    got = hc_core.get(second)
-    assert (got["state"], got["exit_code"]) == ("finished", 1)
-    assert first in hc_core.hc("read", second)
-    assert hc_core.get(first)["state"] == "live"
 
 
 @gap("dotfiles-smc.6")

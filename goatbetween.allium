@@ -197,10 +197,9 @@ rule RefuseChatThatHasATab {
     requires: found.count = 1
     requires: the_only(found).tab != null
 
-    -- The error names the tab the chat has: use that one.
-    -- GAP (decided): the second tab is accepted. Killing either then closes
-    -- the chat for both, and the chat sends as whichever the core lists
-    -- first.
+    -- The error names the tab the chat has: use that one. Only live tabs
+    -- count, and when hc cannot list them the tab is refused too. Ending
+    -- the refused tab leaves the chat open for the first.
     ensures: tab.status = ended
     ensures: tab.outcome = refused
 }

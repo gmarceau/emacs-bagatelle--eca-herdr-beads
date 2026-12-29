@@ -9,6 +9,7 @@ convention, with no file between them: the goatbetween labels its tab
 `eca.chat=<chat id>` and `eca.socket=<the core's socket>`.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -45,14 +46,34 @@ class OwnTab:
             return None
         return cls(terminal, socket, hc)
 
-    def label(self, chat_id: str) -> None:
-        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails."""
-        args = ["label", "--json", self.terminal,
-                f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}"]
+    def run(self, *args: str) -> str:
+        """Run hc with `args` on this tab's core; return its output.
+
+        Raise `HcError` when hc fails.
+        """
         try:
             with local.env(HC_SOCKET=self.socket):
-                code, _out, stderr = local[self.hc][args].run(retcode=None)
+                code, out, stderr = local[self.hc][args].run(retcode=None)
         except (CommandNotFound, OSError) as err:
             raise HcError(f"{self.hc} not found: {err}") from err
         if code != 0:
-            raise HcError(f"hc label exited {code}: {stderr.strip()}")
+            raise HcError(f"hc {args[0]} exited {code}: {stderr.strip()}")
+        return str(out)
+
+    def label(self, chat_id: str) -> None:
+        """Label this tab as the tab of chat `chat_id`; raise `HcError` when hc fails."""
+        self.run("label", "--json", self.terminal,
+                 f"{CHAT_LABEL}={chat_id}", f"{SOCKET_LABEL}={self.socket}")
+
+    def others(self, chat_id: str) -> list[str]:
+        """Return the addresses of the live tabs, other than this one, of chat `chat_id`.
+
+        Raise `HcError` when hc fails or prints no list of terminals.
+        """
+        out = self.run("ls", "--json", "--label", f"{CHAT_LABEL}={chat_id}")
+        try:
+            terminals = json.loads(out)["terminals"]
+            addresses = [str(t["address"]) for t in terminals]
+        except (ValueError, TypeError, KeyError) as err:
+            raise HcError(f"hc ls printed no list of terminals: {out.strip()!r}") from err
+        return [a for a in addresses if a != self.terminal]

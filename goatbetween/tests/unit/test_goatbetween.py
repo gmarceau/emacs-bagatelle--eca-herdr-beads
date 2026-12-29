@@ -406,6 +406,48 @@ def test_a_failed_label_shows_and_is_tried_again(fake_emacsclient: FakeEmacsclie
     assert reports[-1] == osc("Fix", "idle")
 
 
+def test_a_chat_with_a_tab_already_is_refused_and_left_open(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # obligation: rule-success.RefuseChatThatHasATab
+    labels: list[str] = []
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, label=labels.append, others=lambda c: ["t5"])
+    fake_emacsclient.answer_chat("Fix", "idle")
+    with pytest.raises(ChatError, match="this chat already has tab t5"):
+        goat.step()
+    assert labels == []
+    assert not goat.close()
+    assert fake_emacsclient.called("close") == 0
+
+
+def test_a_chat_whose_tabs_hc_cannot_list_is_refused(fake_emacsclient: FakeEmacsclient) -> None:
+    def others(chat_id: str) -> list[str]:
+        raise HcError("hc ls exited 1: no core")
+
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, label=lambda c: None, others=others)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    with pytest.raises(ChatError, match="cannot tell whether chat c1 has a tab.*no core"):
+        goat.step()
+    assert not goat.close()
+
+
+def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclient) -> None:
+    asked: list[str] = []
+    labels: list[str] = []
+
+    def others(chat_id: str) -> list[str]:
+        asked.append(chat_id)
+        return []
+
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, label=labels.append, others=others)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    assert goat.step()
+    assert (asked, labels) == (["c1"], ["c1"])
+
+
 def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-status",

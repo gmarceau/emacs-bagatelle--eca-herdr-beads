@@ -404,6 +404,13 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   `eca-chat-rename` does) when the chat's first turn ends; from then on
   the title survives closing the chat. A chat closed before its first
   turn ends loses the title.
+- A chat gets one tab. In a herdr-core tab, once it has found an open
+  or saved chat, the goatbetween asks the core for the chat's other
+  live tabs (`hc ls --label eca.chat=<chat id>`). When there is one,
+  it exits 1 with `this chat already has tab t5`, and leaves the chat
+  open for that tab; when hc cannot tell, it exits 1 too. A chat open
+  in Emacs with no tab (such as a lead chat giving itself a tab) gets
+  this one.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
 - About once a second (`--interval`) it asks Emacs for the chat's state

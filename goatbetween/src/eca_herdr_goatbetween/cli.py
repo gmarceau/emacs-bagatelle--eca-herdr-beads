@@ -30,6 +30,9 @@ class GoatbetweenApp(cli.Application):
     turn; a hangup (`hc kill`) or SIGTERM stops it, kills its buffer and
     exits 0.
 
+    A chat that has a live tab already gets no second one: this exits 1,
+    naming that tab, and leaves the chat open.
+
     In a herdr-core tab, the tab is labelled eca.chat=<the chat's id>
     and eca.socket=<the core's socket>: ECA's module gm/eca-herdr then
     runs the chat's shell commands as this tab, so its `hc send` and

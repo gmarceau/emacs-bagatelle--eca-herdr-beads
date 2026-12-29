@@ -44,7 +44,8 @@ class Tab:
         self.out = out
         self.interval = interval
         self.goat = Goatbetween(chats, chat, cwd, self.emit,
-                                label=None if own is None else own.label)
+                                label=None if own is None else own.label,
+                                others=None if own is None else own.others)
         # Naming the output keeps prompt_toolkit off its path for a dumb
         # terminal (TERM=dumb), which runs an app other than
         # `session.app`, so the tab could never close its editor.  The
@@ -186,6 +187,6 @@ async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: f
 
     `own` is the herdr-core tab this runs in, if any: it gets labelled
     with the chat's id.  0 when the chat buffer was killed or the tab
-    hung up, 1 when Emacs refused to attach.
+    hung up, 1 when Emacs refused to attach or the chat has a tab already.
     """
     return await Tab(chats, chat, cwd, out, interval, own).run()

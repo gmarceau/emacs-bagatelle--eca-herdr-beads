@@ -107,17 +107,21 @@ class Goatbetween:
     not find its chat until it reported.  A send that arrives before
     then waits up to `attach_timeout` seconds for the chat.  Once the chat is found, `label`
     gets its id, to label the tab with it (nothing to do outside a tab).
+    Before that, `others` gets the id too, and returns the other live
+    tabs of the chat: with one, the tab is refused (see `poll`).
     A `chat` of None stands for a new chat, created on the first poll.
     """
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
                  label: Callable[[str], None] | None = None,
+                 others: Callable[[str], list[str]] | None = None,
                  attach_timeout: float = ATTACH_TIMEOUT) -> None:
         self.chats = chats
         self.chat = chat
         self.cwd = cwd
         self.emit = emit
         self.label = label
+        self.others = others
         self.labelled = label is None
         self.chat_id: str | None = None
         self.shown: View | None = None
@@ -172,15 +176,33 @@ class Goatbetween:
         then its `hc` commands would not go out as the tab.  Raise
         `EmacsError` when Emacs cannot be reached, `ChatError` when it
         answers with an error and `HcError` when labelling fails.
+
+        A chat that has a live tab already gets no second one: raise
+        `ChatError` naming that tab, and forget the chat, so that ending
+        this tab leaves the chat open for the first.  When hc cannot
+        tell, refuse too.  A chat open in Emacs with no tab gets this one.
         """
         if self.chat_id is None:
             self.chat_id = (self.chats.create(self.cwd) if self.chat is None
                             else self.chats.attach(self.chat, self.cwd))
+            if self.chat is not None and self.others is not None:
+                self.refuse_if_taken(self.chat_id, self.others)
         if not self.labelled and self.label is not None:
             self.label(self.chat_id)
             self.labelled = True
         self.attached.set()
         return self.chats.state(self.chat_id)
+
+    def refuse_if_taken(self, chat_id: str, others: Callable[[str], list[str]]) -> None:
+        """Raise `ChatError`, forgetting the chat, when `others` names a tab of `chat_id`."""
+        try:
+            taken = others(chat_id)
+        except HcError as err:
+            self.chat_id = None
+            raise ChatError(f"cannot tell whether chat {chat_id} has a tab already: {err}") from err
+        if taken:
+            self.chat_id = None
+            raise ChatError(f"this chat already has tab {taken[0]}")
 
     def report(self, chat: ChatState) -> None:
         """Report the state of the live `chat`.

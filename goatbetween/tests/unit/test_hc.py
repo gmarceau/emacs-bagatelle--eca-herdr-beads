@@ -9,14 +9,15 @@ from eca_herdr_goatbetween.hc import HcError, OwnTab
 
 FAKE_HC = """#!/bin/sh
 printf '%s\\n' "$HC_SOCKET" "$@" > "$(dirname "$0")/calls"
+printf '%s' '{out}'
 exit {code}
 """
 
 
-def fake_hc(tmp_path: Path, code: int = 0) -> str:
-    """Write a fake hc that records its socket and arguments and exits `code`."""
+def fake_hc(tmp_path: Path, code: int = 0, out: str = "") -> str:
+    """Write a fake hc that records its socket and arguments, prints `out` and exits `code`."""
     path = tmp_path / "hc"
-    path.write_text(FAKE_HC.format(code=code))
+    path.write_text(FAKE_HC.format(code=code, out=out))
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return str(path)
 
@@ -39,3 +40,16 @@ def test_a_failed_label_raises(tmp_path: Path) -> None:
         OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=3)).label("chat-1")
     with pytest.raises(HcError, match="not found"):
         OwnTab("t7", "/s/hc.sock", str(tmp_path / "nohc")).label("chat-1")
+
+
+def test_others_lists_the_chats_live_tabs_but_this_one(tmp_path: Path) -> None:
+    out = '{"terminals": [{"address": "t5"}, {"address": "t7"}]}'
+    assert OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, out=out)).others("chat-1") == ["t5"]
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "/s/hc.sock", "ls", "--json", "--label", "eca.chat=chat-1"]
+
+
+@pytest.mark.parametrize(("code", "out"), [(1, ""), (0, "nonsense"), (0, '{"terms": []}')])
+def test_others_raises_when_hc_cannot_tell(tmp_path: Path, code: int, out: str) -> None:
+    with pytest.raises(HcError):
+        OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=code, out=out)).others("chat-1")

@@ -82,3 +82,23 @@ def test_a_new_chat_outside_every_session_is_refused(emacs_daemon: Emacs) -> Non
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     assert refusal(emacs_daemon, "T", "/elsewhere") is not None
     assert json.loads(emacs_daemon.eval("(fake-eca-titles)")) == ""
+
+
+def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs) -> None:
+    # obligation: rule-success.RefuseChatThatHasATab
+    # obligation: rule-failure.AttachToOpenChat.4
+    # obligation: entity-relationship.Chat.tab
+    from tests.live.test_goatbetween_send import open_chat
+
+    chat_id, first = open_chat(hc_core, emacs_daemon, "One tab")
+    # A tab reports idle before it has its chat: wait for its label.
+    wait_until(lambda: "eca.chat" in hc_core.get(first)["labels"], timeout=15)
+    second = start(hc_core, emacs_daemon, chat_id, name="second")
+    wait_until(lambda: hc_core.get(second)["state"] == "finished"
+               or "eca.chat" in hc_core.get(second)["labels"], timeout=15)
+    got = hc_core.get(second)
+    assert (got["state"], got["exit_code"]) == ("finished", 1)
+    assert f"this chat already has tab {first}" in hc_core.hc("read", second)
+    # Ending the refused tab left the chat open, and its first tab live.
+    assert hc_core.get(first)["state"] == "live"
+    assert json.loads(emacs_daemon.eval("(fake-eca-titles)")) == "One tab"
