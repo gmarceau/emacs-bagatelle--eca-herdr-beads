@@ -33,6 +33,9 @@ def osc(title: str, status: str) -> str:
     ("something-new", "error", None),
 ])
 def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
+    # obligation: enum-comparable.Activity
+    # obligation: enum-comparable.Report
+    # obligation: rule-success.ReportActivity
     view = View.of(ChatState("T", status))
     assert (view.state, view.kind) == (state, kind)
 
@@ -68,6 +71,8 @@ def make(fake: FakeEmacsclient, timeout: float = 10.0) -> tuple[Goatbetween, lis
 def test_reports_only_on_change_and_stops_when_the_chat_dies(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: transition-rejected.Tab.status
+    # obligation: surface-exposure.TabForPeople
     goat, reports = make(fake_emacsclient)
     assert "looking for it" in goat.line()
     fake_emacsclient.answer_chat("Fix", "idle")
@@ -88,6 +93,8 @@ def test_reports_only_on_change_and_stops_when_the_chat_dies(
 def test_unreachable_emacs_reports_error_and_keeps_trying(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.ReportTrouble
+    # obligation: rule-failure.GiveUpOnANewChatEmacsFailedToCreate.2
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
     assert goat.step()
@@ -103,6 +110,7 @@ def test_unreachable_emacs_reports_error_and_keeps_trying(
 def test_an_error_while_polling_shows_and_keeps_trying(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-failure.RefuseWhenSavedChatsCannotBeSearched.1
     goat, _ = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "idle")
     assert goat.step()
@@ -116,13 +124,26 @@ def test_an_error_while_polling_shows_and_keeps_trying(
 
 
 def test_attach_refused_raises(fake_emacsclient: FakeEmacsclient) -> None:
-    goat, _ = make(fake_emacsclient)
+    # obligation: rule-failure.RefuseChatThatHasATab.2
+    asked: list[str] = []
+
+    def others(chat_id: str) -> list[str]:
+        asked.append(chat_id)
+        return ["t5"]
+
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, others=others)
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
     with pytest.raises(ChatError, match="2 chats"):
         goat.step()
+    # No one chat was found, so no one chat's tabs are asked for.
+    assert asked == []
 
 
 def test_submit_reports_working_at_once(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.AcceptMessage
+    # obligation: rule-success.DeliverMessage
+    # obligation: transition-edge.Message.waiting.delivered
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
@@ -166,6 +187,7 @@ class SlowChats(Chats):
 
 
 def test_submit_reports_working_before_it_asks_emacs() -> None:
+    # obligation: rule-success.AcceptMessage
     """herdr.el blocks the chat's Emacs on the core's answer to a send, which
     waits for the turn to start: the report must not wait for Emacs."""
     reports: list[str] = []
@@ -223,6 +245,7 @@ def test_submit_to_a_blocked_chat_keeps_it_blocked(fake_emacsclient: FakeEmacscl
 
 
 def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-failure.DeliverMessage.2
     goat, reports = make(fake_emacsclient)
     assert not goat.submit("early")
     assert reports == [osc("Fix", "running"),
@@ -241,6 +264,7 @@ def test_a_lost_message_is_reported_until_one_gets_through(
     # goatbetween.allium, LoseMessageLoudly and DeliverMessage.
     # obligation: rule-success.LoseMessageLoudly
     # obligation: transition-edge.Message.waiting.undelivered
+    # obligation: rule-failure.LoseMessageLoudly.1
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
@@ -294,6 +318,7 @@ def test_a_poll_does_not_report_an_old_loss_over_a_resend(
 def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
     goat, reports = make(fake_emacsclient)
     fake_emacsclient.answer_chat("Fix", "running", turns=0)
     goat.step()
@@ -311,6 +336,7 @@ def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(
 def test_stop_stops_a_running_chat_and_polls_show_it_end(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-failure.InterruptStopsTheTurn.1
     goat, reports = make(fake_emacsclient)
     assert not goat.stop()
     assert fake_emacsclient.called("stop") == 0
@@ -355,6 +381,8 @@ def test_a_submit_emacs_does_not_answer_is_lost_and_not_sent_again(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.LoseMessageLoudly
+    # obligation: transition-rejected.Message.status
+    # obligation: rule-failure.DeliverMessage.1
     goat, reports = make(fake_emacsclient, timeout=0.3)
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
@@ -383,6 +411,8 @@ def test_close_does_not_wait_for_a_hung_poll(fake_emacsclient: FakeEmacsclient) 
 
 
 def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-failure.ReportActivity.1
+    # obligation: rule-failure.ReportTrouble.1
     goat, reports = make(fake_emacsclient)
     assert not goat.close()
     fake_emacsclient.answer_chat("Fix", "running")
@@ -399,6 +429,7 @@ def test_close_kills_the_chat_and_ignores_errors(fake_emacsclient: FakeEmacsclie
 def test_the_tab_is_labelled_once_with_the_chat_before_it_reports(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: when-set.AttachToOpenChat.Tab.chat
     labels: list[tuple[str, int]] = []
     reports: list[str] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
@@ -434,6 +465,8 @@ def test_a_chat_with_a_tab_already_is_refused_and_left_open(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
     # obligation: rule-success.RefuseChatThatHasATab
+    # obligation: when-presence.Tab.chat
+    # obligation: entity-optional.Tab.chat
     labels: list[str] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=labels.append, others=lambda c: ["t5"])
@@ -458,6 +491,7 @@ def test_a_chat_whose_tabs_hc_cannot_list_is_refused(fake_emacsclient: FakeEmacs
 
 
 def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-failure.RefuseChatThatHasATab.3
     asked: list[str] = []
     labels: list[str] = []
 
@@ -473,13 +507,66 @@ def test_a_chat_with_no_other_tab_gets_this_one(fake_emacsclient: FakeEmacsclien
 
 
 def test_a_new_chat_is_created_once_never_attached(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.AttachToNewChat
+    # obligation: when-set.AttachToNewChat.Tab.chat
+    # obligation: when-presence.Tab.chat
+    # obligation: entity-optional.Tab.chat
+    # obligation: entity-optional.Tab.wanted
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "Empty chat", "status": "idle"})
     reports: list[str] = []
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), None, "/w", reports.append)
     assert goat.line() == "ECA chat · creating a new chat in Emacs"
+    assert goat.chat_id is None
     assert goat.step() and goat.step()
     assert (fake_emacsclient.called("create"), fake_emacsclient.called("attach")) == (1, 0)
     assert goat.chat_id == "c1"
     assert reports == [osc("Empty chat", "idle")]
+
+
+def test_a_new_chat_is_not_refused_for_another_tab(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-failure.RefuseChatThatHasATab.1
+    # A chat made for this tab has no other: hc is not asked.
+    asked: list[str] = []
+
+    def others(chat_id: str) -> list[str]:
+        asked.append(chat_id)
+        return ["t5"]
+
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), None, "/w",
+                       lambda _: None, others=others)
+    assert goat.step()
+    assert (goat.chat_id, asked) == ("c1", [])
+
+
+def test_a_new_chat_emacs_then_fails_to_poll_is_polled_again_not_made_again(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # obligation: rule-failure.GiveUpOnANewChatEmacsFailedToCreate.1
+    # Once the new chat is there, an Emacs that fails is trouble, not the end of the tab.
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    reports: list[str] = []
+    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), None, "/w", reports.append)
+    assert goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert goat.step()
+    assert reports[-1] == View.error("Empty chat", "emacsclient exited 1: can't find socket").osc()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    assert goat.step()
+    assert reports[-1] == osc("Empty chat", "idle")
+    assert fake_emacsclient.called("create") == 1
+
+
+def test_a_send_waits_30_s_for_the_chat_by_default() -> None:
+    # obligation: config-default.attach_timeout
+    goat = Goatbetween(Chats(Emacs(client="/nonexistent")), "Fix", "/w", lambda _: None)
+    assert goat.attach_timeout == 30

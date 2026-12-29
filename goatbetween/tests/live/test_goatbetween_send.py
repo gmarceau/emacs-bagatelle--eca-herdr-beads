@@ -47,6 +47,9 @@ def turns_ended(hc_core: HcCore, address: str) -> int:
 def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
+    # obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
+    # obligation: surface-guarantee.TabForAgents.WaitFollowsTheTurn
+    # obligation: rule-success.DeliverMessage
     chat_id, address = open_chat(hc_core, emacs_daemon, "Fix the tests")
     text = '<hc from="t9 lead">Run «the» tests,\nthen "report" \\ back</hc>'
 
@@ -66,6 +69,9 @@ def test_a_send_becomes_the_chats_prompt_and_wait_ends_with_its_turn(
 def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
+    # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
+    # obligation: entity-relationship.Chat.prompts
+    # obligation: rule-entity-creation.DeliverMessage.1
     chat_id, address = open_chat(hc_core, emacs_daemon, "Busy")
     hc_core.send(address, "first")
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)

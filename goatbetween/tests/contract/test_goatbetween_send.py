@@ -75,6 +75,8 @@ def turns_ended(hc_core: HcCore, address: str) -> int:
 def test_the_screen_is_the_status_line_and_the_draft(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: surface-guarantee.TabForAgents.NoTranscript
+    # obligation: surface-exposure.TabForPeople
     address = open_tab(hc_core, fake_emacsclient, "idle")
     line = ('ECA chat "Fix the tests" · idle · no transcript here: '
             "instead of hc read, ask it to hc send you its result")
@@ -88,6 +90,8 @@ def test_the_screen_is_the_status_line_and_the_draft(
 def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: surface-guarantee.TabForAgents.WaitFollowsTheTurn
+    # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
     address = open_tab(hc_core, fake_emacsclient, "running")
     ended = turns_ended(hc_core, address)
 

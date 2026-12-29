@@ -26,6 +26,8 @@ def messages(emacs: Emacs) -> str:
 def test_hc_interrupt_stops_the_turn_and_hc_kill_closes_the_chat(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
+    # obligation: rule-success.InterruptStopsTheTurn
+    # obligation: rule-success.KillClosesTheChat
     chat_id, address = open_chat(hc_core, emacs_daemon, "Fix the tests")
     hc_core.send(address, "go")
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
@@ -45,6 +47,7 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
     hc_core: HcCore, emacs_daemon: Emacs, tmp_path: Path,
 ) -> None:
     # obligation: rule-success.KillBeforeAttach
+    # obligation: when-set.KillBeforeAttach.Tab.outcome
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = saved_chat(emacs_daemon, "Reopening")
     # A file tells that it is reopening: Emacs may answer nothing meanwhile.
@@ -56,7 +59,10 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
         f' (write-region "" nil "{opening}") (sleep-for 2))))')
     address = start(hc_core, emacs_daemon, chat_id)
     wait_until(opening.exists, timeout=15)
-    hc_core.hc("kill", "--json", address)
+    killed = json.loads(hc_core.hc("kill", "--json", address))
+    # The tab ended as a finished one, not a refused one (exit 1).
+    assert (killed["state"], killed["reason"]) == ("finished", "killed")
+    assert killed["exit_code"] != 1
     # Emacs says so only when it closes a live chat buffer: the chat did
     # reopen, then closed.
     wait_until(lambda: 'closed chat "Reopening"' in messages(emacs_daemon), timeout=10)

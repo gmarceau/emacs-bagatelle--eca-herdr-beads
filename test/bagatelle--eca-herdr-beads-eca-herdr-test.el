@@ -74,6 +74,9 @@ buffer-local variables the fake buffers get (an untitled chat is
   "The pid of a goatbetween that runs: this Emacs's own.")
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/by-title-or-id ()
+  ;; obligation: rule-success.AttachToOpenChat
+  ;; obligation: rule-failure.AttachToNewChat.1
+  ;; obligation: rule-failure.RefuseAmbiguousTitle.2
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle)
                                             ("c2" "Other" running))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
@@ -85,6 +88,9 @@ buffer-local variables the fake buffers get (an untitled chat is
     (should-not created)))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/creates-a-missing-chat ()
+  ;; obligation: rule-success.CreateChatForNewTitle
+  ;; obligation: when-set.CreateChatForNewTitle.Tab.chat
+  ;; obligation: entity-optional.Chat.title
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (let ((refreshed nil))
       (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
@@ -149,6 +155,8 @@ list of its method, its params and its success callback."
     (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/always-a-new-untitled-chat ()
+  ;; obligation: rule-success.AttachToNewChat
+  ;; obligation: entity-optional.Chat.title
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (let ((refreshed nil))
       (cl-letf (((symbol-function 'eca-chat--invalidate-tab-line-cache)
@@ -190,6 +198,7 @@ list of its method, its params and its success callback."
                      '("eca-herdr: closed chat \"Fix the tests\": its goatbetween (pid 99999999) is gone, killed before it got the chat"))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/keeps-a-chat-open-before ()
+  ;; obligation: rule-success.KillBeforeAttach
   ;; A chat open before the tab came stays open, its goatbetween gone or not.
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
@@ -199,6 +208,7 @@ list of its method, its params and its success callback."
     (should (buffer-live-p (car buffers)))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/looks-again-after-a-delay ()
+  ;; obligation: rule-success.KillBeforeAttach
   ;; The goatbetween runs as the attach ends, and is killed just after.
   (gm/bagatelle-eca-herdr-test-with-chats nil
     (let ((timers nil))
@@ -238,6 +248,7 @@ list of its method, its params and its success callback."
       (should (buffer-live-p (car created))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
+  ;; obligation: rule-success.RefuseAmbiguousTitle
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
     (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
                                       (gm/bagatelle-eca-herdr-goatbetween-attach "Same" "/w" gm/bagatelle-eca-herdr-test--pid)))
@@ -304,6 +315,8 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
        (when (buffer-live-p opened) (kill-buffer opened)))))
 
 (ert-deftest gm/bagatelle-eca-herdr--id-p/uuids-and-subagent-ids ()
+  ;; obligation: rule-failure.RefuseUnknownId.2
+  ;; obligation: invariant.NoChatIsTitledWithAnId
   (should (gm/bagatelle-eca-herdr--id-p gm/bagatelle-eca-herdr-test--id))
   ;; ECA's own subagent chats have 64 hex digits.
   (should (gm/bagatelle-eca-herdr--id-p (make-string 64 ?a)))
@@ -314,6 +327,10 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
   (should-not (gm/bagatelle-eca-herdr--id-p (concat gm/bagatelle-eca-herdr-test--id "x"))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/reopens-a-saved-chat-in-the-background ()
+  ;; obligation: rule-success.ReopenSavedChat
+  ;; obligation: rule-failure.RefuseUnknownId.3
+  ;; obligation: transition-edge.Chat.saved.open
+  ;; obligation: config-default.show_chats
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . (,gm/bagatelle-eca-herdr-test--id)) ("/w"))
@@ -336,6 +353,9 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should shown))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-live-id-needs-no-server ()
+  ;; obligation: rule-success.AttachToOpenChat
+  ;; obligation: rule-failure.ReopenSavedChat.3
+  ;; obligation: transition-rejected.Chat.presence
   (gm/bagatelle-eca-herdr-test-with-chats `((,gm/bagatelle-eca-herdr-test--id "Live" idle))
     (gm/bagatelle-eca-herdr-test-with-server '()
       (should (equal (gm/bagatelle-eca-herdr-test-decode
@@ -352,6 +372,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-saved-title-is-reopened ()
   ;; obligation: rule-success.ReopenSavedChat
   ;; obligation: rule-failure.CreateChatForNewTitle.3
+  ;; obligation: rule-failure.AttachToOpenChat.3
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Saved")))
@@ -370,6 +391,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-title-of-an-open-and-a-saved-chat ()
   ;; obligation: rule-success.RefuseAmbiguousTitle
   ;; obligation: rule-failure.AttachToOpenChat.2
+  ;; obligation: rule-failure.ReopenSavedChat.2
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Twice" idle))
     (gm/bagatelle-eca-herdr-test-with-server
         `(("/a" . ((,gm/bagatelle-eca-herdr-test--id . "Twice"))))
@@ -408,6 +430,9 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/an-unknown-id-is-an-error ()
   ;; obligation: rule-success.RefuseUnknownId
+  ;; obligation: rule-failure.CreateChatForNewTitle.2
+  ;; obligation: rule-failure.RefuseUnknownId.2
+  ;; obligation: invariant.NoChatIsTitledWithAnId
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Other" idle))
     (gm/bagatelle-eca-herdr-test-with-server '(("/a") ("/w"))
       (should (equal (gm/bagatelle-eca-herdr-test-decode
@@ -423,6 +448,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should (equal requests '(("/w" "chat/list") ("/a" "chat/list")))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/a-slow-server-is-an-error ()
+  ;; obligation: rule-success.RefuseWhenSavedChatsCannotBeSearched
   (gm/bagatelle-eca-herdr-test-with-chats '()
     (gm/bagatelle-eca-herdr-test-with-server `(("/w" . (,gm/bagatelle-eca-herdr-test--id)))
       (let ((gm/bagatelle-eca-herdr-test--slow t) (gm/bagatelle-eca-herdr-open-timeout 3))
@@ -455,6 +481,61 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
       (should (equal (cadr (should-error (gm/bagatelle-eca-herdr--session-for "/w")))
                      "No running ECA session")))))
 
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/never-looks-for-a-chat ()
+  ;; obligation: rule-failure.AttachToOpenChat.1
+  ;; obligation: rule-failure.ReopenSavedChat.1
+  ;; obligation: rule-failure.RefuseAmbiguousTitle.1
+  ;; obligation: rule-failure.RefuseUnknownId.1
+  ;; obligation: rule-failure.CreateChatForNewTitle.1
+  ;; A tab for a new chat gets a new, untitled one, whatever chats there are.
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))
+    (gm/bagatelle-eca-herdr-test-with-server
+        `(("/w" . ((,gm/bagatelle-eca-herdr-test--id . "Same"))))
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-create
+                       "/w" gm/bagatelle-eca-herdr-test--pid))
+                     '((chat_id . "new-id"))))
+      (should-not requests)
+      (should (= (length created) 1))
+      (with-current-buffer (car created)
+        (should-not (bound-and-true-p eca-chat--custom-title))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/outside-every-session ()
+  ;; obligation: rule-success.RefuseNewChatOutsideEverySession
+  ;; obligation: rule-failure.RefuseNewChatOutsideEverySession.1
+  ;; obligation: rule-failure.RefuseNewChatOutsideEverySession.2
+  ;; obligation: rule-failure.AttachToNewChat.2
+  ;; obligation: rule-failure.CreateChatForNewTitle.4
+  ;; A new chat needs a session that holds the cwd; a chat there already does not.
+  (let ((session-for (symbol-function 'gm/bagatelle-eca-herdr--session-for))
+        (outside "No ECA session holds /elsewhere; the sessions hold: /a /w"))
+    (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+      (gm/bagatelle-eca-herdr-test-with-server '(("/a") ("/w"))
+        (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--session-for) session-for))
+          (dolist (call (list (lambda () (gm/bagatelle-eca-herdr-goatbetween-create
+                                          "/elsewhere" gm/bagatelle-eca-herdr-test--pid))
+                              (lambda () (gm/bagatelle-eca-herdr-goatbetween-attach
+                                          "Brand new" "/elsewhere"
+                                          gm/bagatelle-eca-herdr-test--pid))))
+            (should (equal (gm/bagatelle-eca-herdr-test-decode (funcall call))
+                           `((error . ,outside)))))
+          (should-not created)
+          (should (equal (gm/bagatelle-eca-herdr-test-decode
+                          (gm/bagatelle-eca-herdr-goatbetween-attach
+                           "Fix the tests" "/elsewhere" gm/bagatelle-eca-herdr-test--pid))
+                         '((chat_id . "c1"))))
+          (should (equal (gm/bagatelle-eca-herdr-test-decode
+                          (gm/bagatelle-eca-herdr-goatbetween-create
+                           "/w/sub" gm/bagatelle-eca-herdr-test--pid))
+                         '((chat_id . "new-id")))))))))
+
+(ert-deftest gm/bagatelle-eca-herdr/config-defaults ()
+  ;; obligation: config-default.reopen_timeout
+  ;; obligation: config-default.show_chats
+  (should (equal (eval (car (get 'gm/bagatelle-eca-herdr-open-timeout 'standard-value)) t)
+                 10))
+  (should-not (eval (car (get 'gm/bagatelle-eca-herdr-display-chats 'standard-value)) t)))
+
 ;; A fake session here is (FOLDER . CHAT-BUFFERS).
 (ert-deftest gm/bagatelle-eca-herdr-chats-in/the-holding-sessions-chats-newest-first ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("old" "Old one" idle)
@@ -475,6 +556,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
           (should-not (gm/bagatelle-eca-herdr-chats-in "/w")))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-open-limit/one-request-per-server-and-one ()
+  ;; obligation: rule-success.ReportTrouble
   (let ((gm/bagatelle-eca-herdr-open-timeout 3)
         (eca--sessions (list (list "/w") (list "/x"))))
     (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--require-eca) #'ignore)
@@ -484,6 +566,7 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
                      '((seconds . 9)))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-status/live-and-gone ()
+  ;; obligation: entity-fields.Chat
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" waiting-approval))
     (should (equal (gm/bagatelle-eca-herdr-test-decode
                     (gm/bagatelle-eca-herdr-goatbetween-status "c1"))
@@ -514,6 +597,9 @@ each as (CHAT-ID . TEXT)."
        ,@body)))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/sends-the-text-unchanged ()
+  ;; obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
+  ;; obligation: entity-fields.Prompt
+  ;; obligation: surface-exposure.ChatInEca
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
     (gm/bagatelle-eca-herdr-test-with-prompts
       (let ((text "<hc from=\"t3 lead\">Run «the» tests\n\\ \"now\"</hc>"))
@@ -525,6 +611,9 @@ each as (CHAT-ID . TEXT)."
         (should-not queued)))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/queues-while-busy ()
+  ;; obligation: entity-fields.Prompt
+  ;; obligation: rule-entity-creation.DeliverMessage.1
+  ;; obligation: surface-exposure.ChatInEca
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
     (gm/bagatelle-eca-herdr-test-with-prompts
       (with-current-buffer (car buffers) (setq-local eca-chat--chat-loading t))
@@ -572,6 +661,9 @@ killed under."
          ,@body))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-stop/stops-a-running-turn ()
+  ;; obligation: rule-success.InterruptStopsTheTurn
+  ;; obligation: rule-failure.InterruptStopsTheTurn.2
+  ;; obligation: derived.Chat.is_busy
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running)
                                             ("c2" "Asking" waiting-answer)
                                             ("c3" "Quiet" idle))
@@ -597,6 +689,9 @@ killed under."
                      '((error . "No live chat gone")))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-close/stops-then-kills-the-buffer ()
+  ;; obligation: rule-success.KillClosesTheChat
+  ;; obligation: rule-failure.ClosingTheChatEndsItsTab.1
+  ;; obligation: transition-rejected.Chat.presence
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
     (gm/bagatelle-eca-herdr-test-with-stops
       (with-current-buffer (car buffers)

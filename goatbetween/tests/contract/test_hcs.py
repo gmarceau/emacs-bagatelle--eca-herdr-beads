@@ -68,6 +68,9 @@ def hcs(hc_core: HcCore, cwd: Path, *args: str, exit: int = 0) -> str:
 def test_a_launched_task_names_its_sender(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: surface-guarantee.TabForAgents.LaunchersWaitForTheChat
+    # obligation: invariant.AgentMessagesNameTheirSender
+    # obligation: rule-entity-creation.AcceptMessage.1
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
     fake_emacsclient.answer_json("goatbetween-status",
@@ -86,6 +89,8 @@ def test_a_launched_task_names_its_sender(
 def test_a_resume_that_finds_no_chat_says_it_failed(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: surface-guarantee.TabForAgents.LaunchersWaitForTheChat
+    # obligation: when-set.RefuseUnknownId.Tab.outcome
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "No chat has the id x"})
     prepare_home(hc_core, fake_emacsclient)
 

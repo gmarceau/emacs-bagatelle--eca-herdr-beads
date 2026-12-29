@@ -23,6 +23,8 @@ def start(hc_core: HcCore, fake: FakeEmacsclient) -> str:
 def test_the_tab_shows_the_chat_and_follows_its_state(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.ReportActivity
+    # obligation: surface-exposure.TabForAgents
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     address = start(hc_core, fake_emacsclient)
     # The tab reports idle as it starts, then the chat's own state.
@@ -43,6 +45,9 @@ def test_the_tab_shows_the_chat_and_follows_its_state(
 def test_the_tab_ends_when_the_chat_dies(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: transition-edge.Tab.attached.ended
+    # obligation: invariant.AttachedTabHasAnOpenChat
+    # obligation: rule-success.ClosingTheChatEndsItsTab
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     start(hc_core, fake_emacsclient)
     wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)

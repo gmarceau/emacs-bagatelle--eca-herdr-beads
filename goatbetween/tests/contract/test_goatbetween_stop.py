@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+from plumbum import ProcessExecutionError
+
 from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_send import chat_answers
 from tests.contract.test_goatbetween_tab import start
@@ -71,7 +74,12 @@ def exit_note(address: str) -> str:
 def test_hc_interrupt_stops_the_turn(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.InterruptStopsTheTurn
+    # obligation: surface-provides.TabForAgents
+    # obligation: entity-optional.Tab.parent
     address = open_tab(hc_core, fake_emacsclient)
+    # A tab started by no terminal has no parent.
+    assert hc_core.get(address)["parent"] is None
     result = json.loads(hc_core.hc("interrupt", "--json", address))
     assert fake_emacsclient.called("stop") == 1
     # hc saw the tab go idle after its Esc.
@@ -82,6 +90,8 @@ def test_hc_interrupt_stops_the_turn(
 def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: rule-success.KillClosesTheChat
+    # obligation: rule-success.TellTheParent
     log = tmp_path / "lead.log"
     lead = parent(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
@@ -99,12 +109,29 @@ def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
 def test_the_end_of_the_chat_reaches_the_parent(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: rule-success.ClosingTheChatEndsItsTab
+    # obligation: rule-success.TellTheParent
+    # obligation: entity-optional.Tab.parent
+    # obligation: surface-exposure.TabForAgents
+    # obligation: when-presence.Tab.outcome
+    # obligation: rule-failure.AcceptMessage.1
+    # obligation: rule-failure.AcceptTypedMessage.1
+    # obligation: surface-provides.TabForAgents
+    # obligation: transition-terminal.Tab.status
     log = tmp_path / "lead.log"
     lead = parent(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
-    assert hc_core.get(address)["parent"] == lead.env["HC_TERMINAL_ID"]
+    got = hc_core.get(address)
+    assert got["parent"] == lead.env["HC_TERMINAL_ID"]
+    # A live tab has no outcome yet.
+    assert (got["state"], got["exit_code"]) == ("live", None)
 
     fake_emacsclient.set_answers(GONE)
     assert wait_for(lambda: note(log), timeout=10) == exit_note(address)
     got = hc_core.get(address)
     assert (got["state"], got["reason"], got["exit_code"]) == ("finished", "exited", 0)
+    # An ended tab takes no more text, from an agent or a person, and no Esc.
+    for command in (["send", address, "late"], ["keys", address, "x"],
+                    ["interrupt", address]):
+        with pytest.raises(ProcessExecutionError, match="has finished"):
+            hc_core.hc(*command)

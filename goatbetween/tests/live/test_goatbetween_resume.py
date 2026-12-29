@@ -27,6 +27,12 @@ def titles(emacs: Emacs) -> str:
 def test_a_killed_tab_resumes_by_id_with_its_history(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
+    # obligation: transition-edge.Chat.open.saved
+    # obligation: transition-edge.Chat.saved.open
+    # obligation: rule-success.ReopenSavedChat
+    # obligation: rule-success.KillClosesTheChat
+    # obligation: config-default.show_chats
+    # obligation: invariant.NoChatIsTitledWithAnId
     chat_id, address = open_chat(hc_core, emacs_daemon, "Fix the tests")
     hc_core.send(address, "go")
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
@@ -56,6 +62,7 @@ def saved_chat(emacs: Emacs, title: str) -> str:
 def test_a_title_given_to_a_new_chat_survives_its_closing(emacs_daemon: Emacs) -> None:
     # obligation: rule-success.CreateChatForNewTitle
     # obligation: rule-success.ReopenSavedChat
+    # obligation: when-set.CreateChatForNewTitle.Tab.chat
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chats = Chats(emacs_daemon)
     chat_id = chats.attach("Given title", "/w")

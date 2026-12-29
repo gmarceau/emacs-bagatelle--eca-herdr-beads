@@ -17,6 +17,7 @@ def new_chat(fake: FakeEmacsclient, timeout: float = 10.0) -> Goatbetween:
 def test_close_before_the_chat_is_found_returns_at_once(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-failure.KillClosesTheChat.1
     # Emacs, which closes a chat it opens for a goatbetween gone meanwhile,
     # cleans up after a kill during the attach: the tab only has to end.
     goat = new_chat(fake_emacsclient)
@@ -39,6 +40,7 @@ def test_a_create_emacs_does_not_answer_fails_and_is_not_tried_again(
 
 def test_a_create_emacs_cannot_be_reached_for_fails(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
+    # obligation: rule-failure.ReportTrouble.2
     fake_emacsclient.answer("goatbetween-create", "", exit=1, stderr="can't find socket")
     with pytest.raises(ChatError, match="could not create a new chat: emacsclient exited 1") as err:
         new_chat(fake_emacsclient).step()

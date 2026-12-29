@@ -31,6 +31,7 @@ def test_decode_turns_a_malformed_answer_into_chat_error(printed: str) -> None:
 
 
 def test_attach_sends_chat_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-entity-creation.StartTab.1
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
     assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
     assert fake_emacsclient.calls() == [
@@ -41,6 +42,7 @@ def test_attach_sends_chat_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> Non
 
 
 def test_attach_has_the_time_ecas_servers_may_take(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.ReportTrouble
     # Reopening a saved chat asks each ECA server: Emacs answers late, not hung.
     fake_emacsclient.answer_json("goatbetween-open-limit", {"seconds": 3})
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=0.4)
@@ -83,6 +85,7 @@ def test_state_counts_turns(fake_emacsclient: FakeEmacsclient) -> None:
 
 
 def test_submit_sends_the_text_as_base64(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": True})
     text = '<hc from="t3 lead">Run «the» tests\n"now"</hc>'
     assert chats(fake_emacsclient).submit("c1", text) is True

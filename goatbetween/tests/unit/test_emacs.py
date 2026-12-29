@@ -22,7 +22,6 @@ def test_eval_raises_when_emacsclient_fails(fake_emacsclient: FakeEmacsclient) -
 
 
 def test_eval_raises_when_emacs_does_not_answer_in_time(fake_emacsclient: FakeEmacsclient) -> None:
-    # obligation: config-default.emacs_timeout
     fake_emacsclient.answer("", "t", sleep=5)
     began = time.monotonic()
     with pytest.raises(EmacsError, match="Emacs gave no answer within 0.3 s"):

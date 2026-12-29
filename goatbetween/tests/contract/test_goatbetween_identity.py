@@ -29,6 +29,8 @@ def as_the_chat(hc_core: HcCore, chat_id: str) -> HcCore:
 def test_the_tab_is_labelled_with_its_chat_and_the_cores_socket(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: transition-edge.Tab.starting.attached
+    # obligation: when-set.AttachToOpenChat.Tab.chat
     address = open_tab(hc_core, fake_emacsclient, "idle")
     assert hc_core.get(address)["labels"] == {"eca.chat": "c1", "eca.socket": hc_core.socket}
     assert as_the_chat(hc_core, "c1").env["HC_TERMINAL_ID"] == address
@@ -37,6 +39,7 @@ def test_the_tab_is_labelled_with_its_chat_and_the_cores_socket(
 def test_what_the_chat_runs_is_the_tabs_child_and_its_exit_note_reaches_the_chat(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.WhatTheChatStartsIsTheTabsChild
     address = open_tab(hc_core, fake_emacsclient, "idle")
     chat = as_the_chat(hc_core, "c1")
 
@@ -52,6 +55,7 @@ def test_what_the_chat_runs_is_the_tabs_child_and_its_exit_note_reaches_the_chat
 def test_a_send_from_the_chat_is_tagged_with_the_tab(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: rule-success.ChatSendsAsItsTab
     address = open_tab(hc_core, fake_emacsclient, "idle")
     chat = as_the_chat(hc_core, "c1")
     log = tmp_path / "typed"
@@ -68,6 +72,9 @@ def test_a_send_from_the_chat_is_tagged_with_the_tab(
 def test_a_name_is_not_an_identity_and_empty_variables_are_none(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.ChatWithNoTabSendsAsNobody
+    # obligation: rule-failure.WhatTheChatStartsIsTheTabsChild.1
+    # obligation: entity-optional.Message.sender
     address = open_tab(hc_core, fake_emacsclient, "idle")
     for env in ({"HC_TERMINAL_ID": "goat", "HC_TERMINAL_SOCKET": hc_core.socket},
                 {"HC_TERMINAL_ID": "", "HC_TERMINAL_SOCKET": ""}):

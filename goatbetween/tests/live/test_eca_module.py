@@ -51,6 +51,8 @@ def eca_server(hc_core: HcCore, tmp_path: Path) -> Iterator[EcaServer]:
 def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, eca_server: EcaServer,
 ) -> None:
+    # obligation: rule-success.ChatSendsAsItsTab
+    # obligation: rule-failure.ChatWithNoTabSendsAsNobody.1
     address = open_tab(hc_core, fake_emacsclient, "idle")
     # A tab reports idle before it has its chat: wait for its label.
     wait_until(lambda: "eca.chat" in hc_core.get(address).get("labels", {}), timeout=10)
@@ -61,6 +63,9 @@ def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
 def test_a_chat_without_a_tab_runs_its_commands_as_no_tab(
     hc_core: HcCore, eca_server: EcaServer,
 ) -> None:
+    # obligation: rule-success.ChatWithNoTabSendsAsNobody
+    # obligation: rule-failure.ChatSendsAsItsTab.1
+    # obligation: rule-failure.WhatTheChatStartsIsTheTabsChild.1
     assert eca_server.command("c2", "/hc-tab") == "HC_TERMINAL_ID= HC_TERMINAL_SOCKET="
 
 
@@ -73,10 +78,15 @@ def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
 @pytest.mark.parametrize(("fake_hc", "why"), [
     ('echo "the core is unavailable" >&2; exit 5', "the core is unavailable"),
     ("echo not JSON", "printed no JSON"),
-], ids=["hc fails", "hc prints no JSON"])
+    # A tab labelled with the chat, but not with its core's socket.
+    ('case "$1" in ls) echo \'{"terminals": [{"address": "t1"}]}\';;'
+     ' get) echo \'{"labels": {"eca.chat": "c3"}}\';; *) exit 9;; esac',
+     "tab t1 has no eca.socket label"),
+], ids=["hc fails", "hc prints no JSON", "tab has no socket label"])
 def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
     tmp_path: Path, fake_hc: str, why: str,
 ) -> None:
+    # obligation: rule-success.RefuseToSendWhenTheTabIsUnknown
     """Its hc commands fail and say why; its other commands still run."""
     require_eca()
     fake = tmp_path / "bin" / "hc"

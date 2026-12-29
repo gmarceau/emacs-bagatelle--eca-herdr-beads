@@ -22,8 +22,9 @@ from tests.support import FakeEmacsclient, wait_until
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
 
-def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None]) -> tuple[int, str]:
-    """Run the tab on piped keys; `drive` types on another thread.
+def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
+            chat: str | None = "Fix") -> tuple[int, str]:
+    """Run the tab of `chat` (None: a new chat) on piped keys; `drive` types on another thread.
 
     Return the exit code and what went to `out`.
     """
@@ -31,7 +32,7 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None]) -> tuple[
 
     async def main(pipe: PipeInput) -> int:
         with create_app_session(input=pipe, output=DummyOutput()):
-            return await tab.run(Chats(Emacs(client=fake.path)), "Fix", "/w", out,
+            return await tab.run(Chats(Emacs(client=fake.path)), chat, "/w", out,
                                  interval=0.05)
 
     with create_pipe_input() as pipe:
@@ -55,6 +56,7 @@ def typist(fake: FakeEmacsclient, *keys: str) -> Callable[[PipeInput], None]:
 
 
 def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
     fake_emacsclient.answer_chat("Fix", "idle")
     text = '<hc from="t3 lead">line one\nline «two»</hc>'
     code, out = run_tab(fake_emacsclient,
@@ -65,6 +67,10 @@ def test_a_paste_then_enter_goes_to_the_chat_whole(fake_emacsclient: FakeEmacscl
 
 
 def test_typed_keys_build_a_line_with_backspace(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: rule-success.AcceptTypedMessage
+    # obligation: rule-failure.AcceptTypedMessage.2
+    # obligation: rule-entity-creation.AcceptTypedMessage.1
+    # obligation: surface-provides.TabForPeople
     fake_emacsclient.answer_chat("Fix", "idle")
     # A blank line is not sent.
     code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "   \r", "hellp\x7fo\r"))
@@ -83,18 +89,53 @@ def test_a_dumb_terminal_still_closes_the_tab(
     assert fake_emacsclient.submitted() == ["hi"]
 
 
-def test_a_refused_attach_exits_1_and_says_why(fake_emacsclient: FakeEmacsclient) -> None:
-    fake_emacsclient.answer_json("goatbetween-attach", {"error": "2 chats are titled \"Fix\""})
-    code, out = run_tab(fake_emacsclient, lambda pipe: None)
+def fails(entry: str, error: str) -> Callable[[FakeEmacsclient], None]:
+    """Return what makes Emacs answer the entry point `entry` with `error`."""
+    return lambda fake: fake.answer_json(f"goatbetween-{entry}", {"error": error})
+
+
+def unreachable(fake: FakeEmacsclient) -> None:
+    """Make emacsclient fail to reach Emacs."""
+    fake.answer("", "", exit=1, stderr="can't find socket")
+
+
+@pytest.mark.parametrize(("chat", "refuse", "said"), [
+    ("Fix", fails("attach", '2 chats are titled "Fix": c1, c2; name one by its id'),
+     '2 chats are titled "Fix": c1, c2; name one by its id'),
+    ("Fix", fails("attach", "No live or saved ECA chat has the id x"),
+     "No live or saved ECA chat has the id x"),
+    ("Fix", fails("attach", "The ECA server of /a failed chat/list (waiting at most 10s): down"),
+     "The ECA server of /a failed chat/list (waiting at most 10s): down"),
+    (None, fails("create", "No ECA session holds /w; the sessions hold: /a"),
+     "No ECA session holds /w; the sessions hold: /a"),
+    (None, unreachable, "could not create a new chat: emacsclient exited 1: can't find socket"),
+], ids=["ambiguous title", "unknown id", "server fails", "outside every session",
+        "emacs fails to create"])
+def test_a_refused_attach_exits_1_and_says_why(
+    fake_emacsclient: FakeEmacsclient, chat: str | None,
+    refuse: Callable[[FakeEmacsclient], None], said: str,
+) -> None:
+    # obligation: transition-edge.Tab.starting.ended
+    # obligation: rule-success.RefuseAmbiguousTitle
+    # obligation: when-set.RefuseAmbiguousTitle.Tab.outcome
+    # obligation: when-set.RefuseUnknownId.Tab.outcome
+    # obligation: when-set.RefuseWhenSavedChatsCannotBeSearched.Tab.outcome
+    # obligation: when-set.RefuseNewChatOutsideEverySession.Tab.outcome
+    # obligation: when-set.GiveUpOnANewChatEmacsFailedToCreate.Tab.outcome
+    refuse(fake_emacsclient)
+    code, out = run_tab(fake_emacsclient, lambda pipe: None, chat)
     assert code == 1
     # The tab reported idle as it started, before it looked for the chat.
-    assert out == (View("Fix", "idle", None, STARTING).osc()
-                   + 'eca-herdr-goatbetween: 2 chats are titled "Fix"\n')
+    title = "a new chat" if chat is None else chat
+    assert out == (View(title, "idle", None, STARTING).osc()
+                   + f"eca-herdr-goatbetween: {said}\n")
 
 
 def test_the_tab_reports_before_it_asks_emacs_for_its_chat(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
+    # obligation: rule-success.StartTab
+    # obligation: rule-entity-creation.StartTab.1
     """herdr.el starts the tab from the chat's Emacs and waits for its first
     report, so the tab reports idle before Emacs answers it."""
     fake_emacsclient.answer("goatbetween-attach", "", exit=1, stderr="can't find socket")
@@ -127,6 +168,8 @@ def stopper(fake: FakeEmacsclient, stop_key: str) -> Callable[[PipeInput], None]
 def test_esc_and_ctrl_c_stop_the_turn_and_keep_the_draft(
     fake_emacsclient: FakeEmacsclient, stop_key: str,
 ) -> None:
+    # obligation: rule-success.InterruptStopsTheTurn
+    # obligation: surface-provides.TabForPeople
     fake_emacsclient.answer_chat("Fix", "running")
     code, _ = run_tab(fake_emacsclient, stopper(fake_emacsclient, stop_key))
     assert code == 0
@@ -147,6 +190,8 @@ def test_alt_keys_edit_and_do_not_stop_the_turn(fake_emacsclient: FakeEmacsclien
 def test_a_hangup_closes_the_chat_and_ends_the_tab(
     fake_emacsclient: FakeEmacsclient, signum: int,
 ) -> None:
+    # obligation: rule-success.KillClosesTheChat
+    # obligation: rule-failure.KillBeforeAttach.1
     fake_emacsclient.answer_chat("Fix", "running")
 
     def drive(pipe: PipeInput) -> None:
@@ -158,3 +203,21 @@ def test_a_hangup_closes_the_chat_and_ends_the_tab(
     assert fake_emacsclient.called("close") == 1
     # The tab is gone, and so are its signal handlers.
     assert signal.getsignal(signum) in (signal.SIG_DFL, signal.default_int_handler)
+
+
+def test_a_hangup_before_the_chat_is_found_ends_the_tab_and_closes_nothing(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # obligation: when-set.KillBeforeAttach.Tab.outcome
+    # The tab ends as a finished one once Emacs answers; Emacs closes the
+    # chat it opened for a tab gone by then (the ERT and live tests).
+    fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=0.5)
+
+    def drive(pipe: PipeInput) -> None:
+        wait_until(lambda: fake_emacsclient.called("attach") > 0)
+        os.kill(os.getpid(), signal.SIGHUP)
+
+    code, out = run_tab(fake_emacsclient, drive)
+    assert code == 0
+    assert fake_emacsclient.called("close") == 0
+    assert "eca-herdr-goatbetween:" not in out

@@ -22,6 +22,10 @@ def add_subagent_eca(hc_core: HcCore, fake: FakeEmacsclient) -> None:
 def test_the_template_starts_a_tab_on_a_new_chat_and_the_task_comes_as_a_send(
     hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
+    # obligation: rule-success.AttachToNewChat
+    # obligation: rule-entity-creation.AcceptMessage.1
+    # obligation: entity-optional.Message.sender
+    # obligation: invariant.AgentMessagesNameTheirSender
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
     fake_emacsclient.answer_json("goatbetween-status",
