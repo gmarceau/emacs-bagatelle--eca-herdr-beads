@@ -17,6 +17,12 @@ def stops(emacs: Emacs, chat_id: str) -> int:
                           f' (fake-eca--buffer "{chat_id}"))'))
 
 
+def messages(emacs: Emacs) -> str:
+    """Return the text of Emacs's *Messages* buffer."""
+    return str(json.loads(emacs.eval(
+        '(with-current-buffer (messages-buffer) (buffer-substring-no-properties (point-min) (point-max)))')))
+
+
 def test_hc_interrupt_stops_the_turn_and_hc_kill_closes_the_chat(
     hc_core: HcCore, emacs_daemon: Emacs,
 ) -> None:
@@ -43,14 +49,17 @@ def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
     chat_id = saved_chat(emacs_daemon, "Reopening")
     # A file tells that it is reopening: Emacs may answer nothing meanwhile.
     opening = tmp_path / "opening"
+    # It takes 2 s, longer than hc's second before the SIGKILL.
     emacs_daemon.eval(
         "(advice-add 'eca-api-request-sync :before"
         " (lambda (_session &rest args) (when (equal (plist-get args :method) \"chat/open\")"
-        f' (write-region "" nil "{opening}") (sleep-for 4))))')
+        f' (write-region "" nil "{opening}") (sleep-for 2))))')
     address = start(hc_core, emacs_daemon, chat_id)
     wait_until(opening.exists, timeout=15)
     hc_core.hc("kill", "--json", address)
-    time.sleep(6)  # longer than the reopening takes
+    # Emacs says so only when it closes a live chat buffer: the chat did
+    # reopen, then closed.
+    wait_until(lambda: 'closed chat "Reopening"' in messages(emacs_daemon), timeout=10)
     assert titles(emacs_daemon) == ""
 
 
