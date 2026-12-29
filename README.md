@@ -207,7 +207,7 @@ a chat for a given session, or read chat titles and workspace folders:
 `eca--sessions`, `eca-chat--title` and `eca-chat--custom-title`. To
 reopen a saved chat, the goatbetween attach also uses
 `eca-api-request-sync` (bounded by `eca-api-response-timeout`) for
-`chat/list`, `chat/open` and `chat/update`,
+`chat/list` and `chat/open`, `eca-api-request-async` for `chat/update`,
 `eca-chat--begin-opening`, `eca-chat--finish-opening` and
 `eca-chat--handle-open-response`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.

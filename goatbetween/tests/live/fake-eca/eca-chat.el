@@ -161,6 +161,11 @@ and does nothing for a chat that has had no prompt yet."
            (list :found t :title (nth 2 saved))))))
     (_ (error "The fake ECA server has no method %s" method))))
 
+(cl-defun eca-api-request-async (session &key method params success-callback)
+  "Answer METHOD with PARAMS as SESSION's server would, to SUCCESS-CALLBACK."
+  (funcall success-callback
+           (eca-api-request-sync session :method method :params params)))
+
 (defun eca-chat--handle-open-response (session _from-buffer chat-id response)
   "Show the chat CHAT-ID that SESSION's server reopened with RESPONSE; return it."
   (unless (plist-get response :found)

@@ -5,7 +5,7 @@ import shutil
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.support import GOATBETWEEN, HcCore, wait_for
+from tests.support import GOATBETWEEN, HcCore, wait_for, wait_until
 
 
 def start(hc_core: HcCore, emacs: Emacs, chat: str, name: str = "goat") -> str:
@@ -41,8 +41,10 @@ def test_the_tab_follows_the_chat_until_its_buffer_dies(
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = json.loads(emacs_daemon.eval('(fake-eca-add-chat "Fix the tests")'))
     address = start(hc_core, emacs_daemon, "Fix the tests")
-    wait_for(lambda: hc_core.find("goat", "idle"), timeout=15)
-    assert 'ECA chat "Fix the tests" · idle' in hc_core.hc("read", address)
+    # The tab reports idle before it has its chat; its screen tells them apart.
+    wait_until(lambda: 'ECA chat "Fix the tests" · idle' in hc_core.hc("read", address),
+               timeout=15)
+    assert hc_core.find("goat", "idle")
 
     emacs_daemon.eval(f'(fake-eca-set-status "{chat_id}" (quote running))')
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)

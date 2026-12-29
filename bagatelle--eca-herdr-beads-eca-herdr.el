@@ -89,6 +89,7 @@ error instead of leaving Emacs waiting."
 (defvar eca-chat--custom-title)
 (defvar eca-api-response-timeout)
 (declare-function eca-api-request-sync "eca-api" (session &rest args))
+(declare-function eca-api-request-async "eca-api" (session &rest args))
 (declare-function eca-chat--begin-opening "eca-chat" (session chat-id))
 (declare-function eca-chat--finish-opening "eca-chat" (session chat-id))
 (declare-function eca-chat--handle-open-response "eca-chat"
@@ -237,15 +238,28 @@ offers them.  Answer nil when ECA is not loaded or runs no session."
             (eca-vals eca--sessions))))
       (sort chats (lambda (a b) (time-less-p (nth 2 b) (nth 2 a)))))))
 
-(defun gm/bagatelle-eca-herdr--tell-title (&rest _)
-  "Tell ECA's server the title this new chat was given, as `eca-chat-rename' does.
-Run when a turn of the chat ends, so that the server knows the chat.
-On an error, try again when the next turn ends."
-  (gm/bagatelle-eca-herdr--server-request
-   (eca-session) "chat/update"
-   (list :chatId eca-chat--id :title gm/bagatelle-eca-herdr--untold-title))
+(defun gm/bagatelle-eca-herdr--title-told ()
+  "Stop telling ECA's server the title this chat was given."
   (setq-local gm/bagatelle-eca-herdr--untold-title nil)
   (remove-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--tell-title t))
+
+(defun gm/bagatelle-eca-herdr--tell-title (&rest _)
+  "Tell ECA's server the title this new chat was given, as `eca-chat-rename' does.
+Run when a turn of the chat ends, so that the server knows the chat;
+until it answers, every turn's end tells it again.  A chat renamed
+since then keeps its new title.  ECA runs this in its process filter,
+so do not wait for the answer."
+  (if (not (equal eca-chat--custom-title gm/bagatelle-eca-herdr--untold-title))
+      (gm/bagatelle-eca-herdr--title-told)
+    (let ((buffer (current-buffer)))
+      (eca-api-request-async
+       (eca-session)
+       :method "chat/update"
+       :params (list :chatId eca-chat--id :title gm/bagatelle-eca-herdr--untold-title)
+       :success-callback (lambda (_answer)
+                           (when (buffer-live-p buffer)
+                             (with-current-buffer buffer
+                               (gm/bagatelle-eca-herdr--title-told))))))))
 
 (defun gm/bagatelle-eca-herdr--count-turn (&rest _)
   "Count one finished turn of this chat, for its goatbetween."

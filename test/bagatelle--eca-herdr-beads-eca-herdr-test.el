@@ -99,28 +99,49 @@ buffer-local variables the fake buffers get.  The new chats that
       (should (equal gm/bagatelle-eca-herdr--untold-title "Brand «new»"))
       (should (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook)))))
 
-(ert-deftest gm/bagatelle-eca-herdr--tell-title/once-then-again-after-an-error ()
-  (with-temp-buffer
-    (setq-local eca-chat--id "c1")
-    (setq-local gm/bagatelle-eca-herdr--untold-title "Given")
-    (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--tell-title nil t)
-    (let ((requests nil) (down t))
-      (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
-                ((symbol-function 'eca--session-workspace-folders) (lambda (_) '("/w")))
-                ((symbol-function 'eca-api-request-sync)
-                 (lambda (session &rest args)
-                   (push (list session (plist-get args :method) (plist-get args :params))
-                         requests)
-                   (when down (error "Server down")))))
-        (should-error (run-hooks 'eca-chat-finished-hook))
-        (should (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))
-        (setq down nil)
-        (run-hooks 'eca-chat-finished-hook)
-        (run-hooks 'eca-chat-finished-hook)
-        (should (equal requests
-                       (make-list 2 '(session "chat/update" (:chatId "c1" :title "Given")))))
-        (should-not gm/bagatelle-eca-herdr--untold-title)
-        (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))))))
+(defmacro gm/bagatelle-eca-herdr-test-with-untold-title (&rest body)
+  "Run BODY in a fake chat c1 whose given title ECA's server was not told.
+`requests' (bound in BODY) collects each request, newest first, as a
+list of its method, its params and its success callback."
+  (declare (indent 0) (debug t))
+  `(with-temp-buffer
+     (setq-local eca-chat--id "c1")
+     (setq-local eca-chat--custom-title "Given")
+     (setq-local gm/bagatelle-eca-herdr--untold-title "Given")
+     (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--tell-title nil t)
+     (let ((requests nil))
+       (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
+                 ;; ECA runs the hook in its process filter: never wait there.
+                 ((symbol-function 'eca-api-request-sync)
+                  (lambda (&rest _) (ert-fail "Waited for the server")))
+                 ((symbol-function 'eca-api-request-async)
+                  (lambda (_session &rest args)
+                    (push (list (plist-get args :method) (plist-get args :params)
+                                (plist-get args :success-callback))
+                          requests))))
+         ,@body))))
+
+(ert-deftest gm/bagatelle-eca-herdr--tell-title/again-until-the-server-answers ()
+  (gm/bagatelle-eca-herdr-test-with-untold-title
+    (run-hooks 'eca-chat-finished-hook)
+    ;; No answer: the next turn's end tells it again.
+    (run-hooks 'eca-chat-finished-hook)
+    (should (equal (mapcar #'butlast requests)
+                   (make-list 2 '("chat/update" (:chatId "c1" :title "Given")))))
+    ;; The answer comes in whatever buffer is current then.
+    (let ((answered (nth 2 (car requests))))
+      (with-temp-buffer (funcall answered nil)))
+    (should-not gm/bagatelle-eca-herdr--untold-title)
+    (run-hooks 'eca-chat-finished-hook)
+    (should (= (length requests) 2))))
+
+(ert-deftest gm/bagatelle-eca-herdr--tell-title/not-after-a-rename ()
+  (gm/bagatelle-eca-herdr-test-with-untold-title
+    ;; As `eca-chat-rename' does.
+    (setq-local eca-chat--custom-title nil)
+    (run-hooks 'eca-chat-finished-hook)
+    (should-not requests)
+    (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))))
 
 ;; (The fake `eca-chat-title' returns the custom title, nil when unset.)
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/always-a-new-untitled-chat ()
