@@ -90,6 +90,10 @@ An alist of (ID SESSION TITLE PROMPTS).")
   (push prompt fake-eca-prompts)
   (setq eca-chat--chat-loading t))
 
+(defun eca-chat--prompt-field-start-point ()
+  "Return nil: a fake chat has no prompt field, so no draft to keep."
+  nil)
+
 (defun eca-chat--queue-prompt (prompt)
   "Queue PROMPT, after any queued already, for when the turn ends."
   (setq eca-chat--queued-prompt (if eca-chat--queued-prompt

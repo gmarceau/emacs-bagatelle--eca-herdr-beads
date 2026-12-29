@@ -598,6 +598,14 @@ surface TabForAgents {
         -- The chat gets exactly the text sent, newlines and sender
         -- included.
 
+    @guarantee DraftStays
+        -- A send leaves alone what a person is typing in the chat's own
+        -- prompt in Emacs: the draft, its @contexts and the place of
+        -- point in it stay there, and the text goes out without the
+        -- draft's contexts. This holds when the chat is idle, when it
+        -- is busy and sends the queued text at the turn's end, and when
+        -- the send fails.
+
     @guarantee TaskWaitsForTheChat
         -- A launcher gives the task as the template's first message, in
         -- the same `hc run`. The core holds it until the tab's first

@@ -76,6 +76,11 @@ looked: see `gm/bagatelle-eca-herdr--attached'.")
 (defvar-local gm/bagatelle-eca-herdr--untold-title nil
   "The title this new chat was given, until ECA's server is told it.")
 
+(defvar-local gm/bagatelle-eca-herdr--queued-text nil
+  "Non-nil while ECA holds text a goatbetween queued in this chat.
+ECA sends it when the turn ends, and that send must leave the
+person's draft alone too: see `gm/bagatelle-eca-herdr--send-queued'.")
+
 ;; These are ECA's; the ones whose names have a double hyphen are
 ;; internal to ECA.
 (defvar eca--sessions)
@@ -91,6 +96,7 @@ looked: see `gm/bagatelle-eca-herdr--attached'.")
 (declare-function eca-chat--get-last-buffer "eca-chat" (session))
 (declare-function eca-chat--send-prompt "eca-chat" (session prompt))
 (declare-function eca-chat--queue-prompt "eca-chat" (prompt))
+(declare-function eca-chat--prompt-field-start-point "eca-chat" ())
 (declare-function eca-chat--stop-prompt "eca-chat" (session))
 (declare-function eca-chat-buffers "eca-chat" (session))
 (declare-function eca-chat-status "eca-chat" (buffer))
@@ -157,16 +163,70 @@ Show it only when `gm/bagatelle-eca-herdr-display-chats' is non-nil."
       (error "The new chat buffer did not open"))
     buffer))
 
+(defun gm/bagatelle-eca-herdr--keeping-draft (send)
+  "Call SEND with the current chat's prompt field empty, then refill it.
+ECA's sends take the @contexts of whatever the person is typing in
+the prompt field, then clear it.  Set that draft aside so that the
+text goes out alone, then put it back with its text properties (the
+contexts) and the place of point in it, in the buffer and in each
+window showing it, even when SEND signals an error.  Return what SEND
+returns."
+  (let* ((start (eca-chat--prompt-field-start-point))
+         (draft (and start (< start (point-max))
+                     (buffer-substring start (point-max)))))
+    (if (not draft)
+        (funcall send)
+      (let ((offsets
+             (lambda (pos) (and (>= pos start) (- pos start))))
+            here windows)
+        (setq here (funcall offsets (point)))
+        (dolist (window (get-buffer-window-list nil nil t))
+          (push (cons window (funcall offsets (window-point window))) windows))
+        (let ((inhibit-read-only t))
+          (delete-region start (point-max)))
+        (unwind-protect
+            (funcall send)
+          (when (eca-chat--prompt-field-start-point)
+            (let ((inhibit-read-only t))
+              (save-excursion
+                (goto-char (point-max))
+                (insert draft)))
+            (let ((draft-start (- (point-max) (length draft))))
+              (when here (goto-char (+ draft-start here)))
+              (pcase-dolist (`(,window . ,offset) windows)
+                (when (and offset (window-live-p window))
+                  (set-window-point window (+ draft-start offset)))))))))))
+
 (defun gm/bagatelle-eca-herdr--submit-text (buffer text)
   "Send TEXT as the next prompt of chat BUFFER; return non-nil if queued.
 While the chat is busy, ECA queues the text and sends it when the
-turn ends; texts queued together go out as one prompt."
+turn ends; texts queued together go out as one prompt.  Either way
+the person's draft in the prompt field stays there, and its @contexts
+do not go out with TEXT."
   (with-current-buffer buffer
     (let ((queued (and eca-chat--chat-loading t)))
-      (if queued
-          (eca-chat--queue-prompt text)
-        (eca-chat--send-prompt (eca-session) text))
+      (gm/bagatelle-eca-herdr--keeping-draft
+       (lambda ()
+         (if queued
+             (eca-chat--queue-prompt text)
+           (eca-chat--send-prompt (eca-session) text))))
+      (when queued
+        (setq-local gm/bagatelle-eca-herdr--queued-text t))
       queued)))
+
+(defun gm/bagatelle-eca-herdr--send-queued (orig &rest args)
+  "Call ORIG with ARGS, keeping the draft if a goatbetween queued text.
+This is around advice on `eca-chat--send-queued-prompt', which ECA
+calls in a chat when a turn ends.  In a chat where no goatbetween
+queued text, it changes nothing."
+  (if (not gm/bagatelle-eca-herdr--queued-text)
+      (apply orig args)
+    (setq-local gm/bagatelle-eca-herdr--queued-text nil)
+    (gm/bagatelle-eca-herdr--keeping-draft (lambda () (apply orig args)))))
+
+(with-eval-after-load 'eca-chat
+  (advice-add 'eca-chat--send-queued-prompt :around
+              #'gm/bagatelle-eca-herdr--send-queued))
 
 ;;;; Goatbetween entry points (called by the goatbetween program)
 

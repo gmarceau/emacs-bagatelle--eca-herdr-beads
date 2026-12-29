@@ -583,18 +583,80 @@ The servers of `gm/bagatelle-eca-herdr-test--down' fail every request."
   "Return TEXT as the goatbetween sends it: UTF-8 then base64."
   (base64-encode-string (encode-coding-string text 'utf-8) t))
 
+(defvar-local gm/bagatelle-eca-herdr-test--field nil
+  "Where the prompt field of a fake chat buffer starts, or nil.")
+
+(defvar-local gm/bagatelle-eca-herdr-test--queue nil
+  "The text ECA would hold queued in a fake chat buffer.")
+
+(defun gm/bagatelle-eca-herdr-test-draft (buffer before context after)
+  "Give fake chat BUFFER a prompt field holding a draft; return BUFFER.
+The draft is BEFORE, then CONTEXT as an @context (with the
+`eca-chat-context-item' text property ECA puts on one), then AFTER;
+point is at the end of BEFORE.  The field follows a line of history."
+  (with-current-buffer buffer
+    (insert "an earlier turn\n")
+    (setq-local gm/bagatelle-eca-herdr-test--field (point-marker))
+    (insert before
+            (propertize (concat "@" context)
+                        'eca-chat-context-item (list :type "file" :path context))
+            after)
+    (goto-char (+ gm/bagatelle-eca-herdr-test--field (length before)))
+    buffer))
+
+(defun gm/bagatelle-eca-herdr-test-take-prompt ()
+  "Return the contexts in the fake prompt field, then clear it.
+As `eca-chat--send-prompt' and `eca-chat--queue-prompt' do: the first
+reads every `eca-chat-context-item' from the field's start to the end
+of the buffer, and both delete that text."
+  (when gm/bagatelle-eca-herdr-test--field
+    (let ((contexts nil) (pos gm/bagatelle-eca-herdr-test--field))
+      (while (< pos (point-max))
+        (when-let* ((context (get-text-property pos 'eca-chat-context-item)))
+          (cl-pushnew context contexts :test #'equal))
+        (setq pos (next-single-property-change pos 'eca-chat-context-item nil (point-max))))
+      (goto-char gm/bagatelle-eca-herdr-test--field)
+      (delete-region (point) (point-max))
+      (nreverse contexts))))
+
 (defmacro gm/bagatelle-eca-herdr-test-with-prompts (&rest body)
   "Run BODY with ECA's prompt functions stubbed.
 Sent prompts go to `sent' and queued ones to `queued' (bound in BODY),
-each as (CHAT-ID . TEXT)."
+each as (CHAT-ID . TEXT); the contexts each sent prompt took from the
+prompt field go to `sent-contexts'.  Sending and queueing clear the
+prompt field, as in ECA.  `send-queued' (bound in BODY) is ECA's
+`eca-chat--send-queued-prompt', to call at the end of a turn: pass it
+to `gm/bagatelle-eca-herdr--send-queued' as the advised function."
   (declare (indent 0) (debug t))
-  `(let ((sent nil) (queued nil))
+  `(let* ((sent nil) (queued nil) (sent-contexts nil)
+          (send-queued
+           (lambda (session)
+             (when gm/bagatelle-eca-herdr-test--queue
+               (eca-chat--send-prompt session gm/bagatelle-eca-herdr-test--queue)
+               (setq-local gm/bagatelle-eca-herdr-test--queue nil)))))
+     (ignore send-queued)
      (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
+               ((symbol-function 'eca-chat--prompt-field-start-point)
+                (lambda ()
+                  (and gm/bagatelle-eca-herdr-test--field
+                       (marker-position gm/bagatelle-eca-herdr-test--field))))
                ((symbol-function 'eca-chat--send-prompt)
-                (lambda (_session text) (push (cons eca-chat--id text) sent)))
+                (lambda (_session text)
+                  (push (gm/bagatelle-eca-herdr-test-take-prompt) sent-contexts)
+                  (push (cons eca-chat--id text) sent)))
                ((symbol-function 'eca-chat--queue-prompt)
-                (lambda (text) (push (cons eca-chat--id text) queued))))
+                (lambda (text)
+                  (setq-local gm/bagatelle-eca-herdr-test--queue
+                              (if gm/bagatelle-eca-herdr-test--queue
+                                  (concat gm/bagatelle-eca-herdr-test--queue "\n" text)
+                                text))
+                  (gm/bagatelle-eca-herdr-test-take-prompt)
+                  (push (cons eca-chat--id text) queued))))
        ,@body)))
+
+(defun gm/bagatelle-eca-herdr-test-field-text ()
+  "Return the fake prompt field's text, with its properties."
+  (buffer-substring gm/bagatelle-eca-herdr-test--field (point-max)))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/sends-the-text-unchanged ()
   ;; obligation: surface-guarantee.TabForAgents.TextArrivesUnchanged
@@ -623,6 +685,181 @@ each as (CHAT-ID . TEXT)."
                      '((queued . t))))
       (should (equal queued '(("c1" . "next"))))
       (should-not sent))))
+
+;; The person's draft in the chat's own prompt field.  The draft is
+;; "please fix @a.el now" with point after "please ".
+
+(defun gm/bagatelle-eca-herdr-test-a-draft (buffer)
+  "Give fake chat BUFFER the draft \"please fix @a.el now\"; return its text."
+  (with-current-buffer (gm/bagatelle-eca-herdr-test-draft buffer "please fix " "a.el" " now")
+    (goto-char (+ gm/bagatelle-eca-herdr-test--field (length "please ")))
+    (gm/bagatelle-eca-herdr-test-field-text)))
+
+(defun gm/bagatelle-eca-herdr-test-draft-kept (buffer draft)
+  "Check that fake chat BUFFER still holds DRAFT, point after \"please \"."
+  (with-current-buffer buffer
+    (should (equal-including-properties (gm/bagatelle-eca-herdr-test-field-text) draft))
+    (should (= (point) (+ gm/bagatelle-eca-herdr-test--field (length "please "))))
+    (should (equal (buffer-substring-no-properties (point-min) gm/bagatelle-eca-herdr-test--field)
+                   "an earlier turn\n"))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-when-idle ()
+  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers)))
+            (window (selected-window)))
+        (set-window-buffer window (car buffers))
+        (set-window-point window (with-current-buffer (car buffers) (point)))
+        (gm/bagatelle-eca-herdr-goatbetween-submit
+         "c1" (gm/bagatelle-eca-herdr-test-b64 "run the tests"))
+        (should (equal sent '(("c1" . "run the tests"))))
+        (should (equal sent-contexts '(nil)))
+        (gm/bagatelle-eca-herdr-test-draft-kept (car buffers) draft)
+        (should (= (window-point window) (with-current-buffer (car buffers) (point))))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-when-busy ()
+  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers))))
+        (with-current-buffer (car buffers) (setq-local eca-chat--chat-loading t))
+        (gm/bagatelle-eca-herdr-goatbetween-submit
+         "c1" (gm/bagatelle-eca-herdr-test-b64 "run the tests"))
+        (should (equal queued '(("c1" . "run the tests"))))
+        (gm/bagatelle-eca-herdr-test-draft-kept (car buffers) draft)
+        ;; The turn ends: ECA sends what it queued.
+        (with-current-buffer (car buffers)
+          (gm/bagatelle-eca-herdr--send-queued send-queued 'session))
+        (should (equal sent '(("c1" . "run the tests"))))
+        (should (equal sent-contexts '(nil)))
+        (gm/bagatelle-eca-herdr-test-draft-kept (car buffers) draft)))))
+
+(ert-deftest gm/bagatelle-eca-herdr--send-queued/leaves-other-queues-to-eca ()
+  ;; A prompt the person queued, in a chat where no goatbetween queued
+  ;; text, goes out as ECA sends it: with the draft's contexts.
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" running))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (gm/bagatelle-eca-herdr-test-a-draft (car buffers))
+      (with-current-buffer (car buffers)
+        (setq-local gm/bagatelle-eca-herdr-test--queue "mine")
+        (gm/bagatelle-eca-herdr--send-queued send-queued 'session)
+        (should (equal sent '(("c1" . "mine"))))
+        (should (equal sent-contexts '(((:type "file" :path "a.el")))))
+        (should (equal (gm/bagatelle-eca-herdr-test-field-text) ""))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/keeps-the-draft-on-error ()
+  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (let ((draft (gm/bagatelle-eca-herdr-test-a-draft (car buffers))))
+        (cl-letf (((symbol-function 'eca-chat--send-prompt)
+                   (lambda (_session _text)
+                     (gm/bagatelle-eca-herdr-test-take-prompt)
+                     (error "This chat is closed"))))
+          (should (equal (gm/bagatelle-eca-herdr-test-decode
+                          (gm/bagatelle-eca-herdr-goatbetween-submit
+                           "c1" (gm/bagatelle-eca-herdr-test-b64 "x")))
+                         '((error . "This chat is closed")))))
+        (gm/bagatelle-eca-herdr-test-draft-kept (car buffers) draft)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/an-empty-prompt-field ()
+  (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Fix the tests" idle))
+    (gm/bagatelle-eca-herdr-test-with-prompts
+      (with-current-buffer (car buffers)
+        (insert "an earlier turn\n")
+        (setq-local gm/bagatelle-eca-herdr-test--field (point-marker)))
+      (gm/bagatelle-eca-herdr-goatbetween-submit
+       "c1" (gm/bagatelle-eca-herdr-test-b64 "run the tests"))
+      (should (equal sent '(("c1" . "run the tests"))))
+      (with-current-buffer (car buffers)
+        (should (equal (buffer-string) "an earlier turn\n"))))))
+
+;; The same against ECA's own chat buffer, with only its requests to
+;; the server stubbed: this checks that the fake above clears the
+;; field and takes contexts as ECA does.  It loads ECA, so it runs with
+;; the live tests (BAGATELLE_LIVE=1, `task integration-test'), in an
+;; Emacs where ECA being loaded spoils no unit test.
+
+(declare-function eca-create-session "eca-util" (workspace-folders))
+(declare-function eca-chat-mode "eca-chat" ())
+(declare-function eca-chat--send-queued-prompt "eca-chat" (session))
+(declare-function gm/bagatelle-test-deps-newest "test-deps" (elpa package))
+
+(ert-deftest gm/bagatelle-eca-herdr--submit-text/keeps-the-draft-in-ecas-own-chat ()
+  ;; obligation: surface-guarantee.TabForAgents.DraftStays
+  :tags '(live)
+  (unless (equal (getenv "BAGATELLE_LIVE") "1")
+    (ert-skip "Runs only with BAGATELLE_LIVE=1 (task integration-test): it loads ECA"))
+  (let* ((elpa (expand-file-name (or (getenv "HERDR_ELPA_DIR") "~/.emacs.d/elpa")))
+         (home (make-temp-file "eca-home" t))
+         ;; ECA must write nothing to the real ~/.emacs.d.
+         (user-emacs-directory (file-name-as-directory home))
+         (load-path (append (mapcar (lambda (package)
+                                      (or (gm/bagatelle-test-deps-newest elpa package)
+                                          (ert-skip (format "No %s package in %s" package elpa))))
+                                    '("dash" "f" "s" "markdown-mode" "eca"))
+                            load-path))
+         (context-file (expand-file-name "x.el" home))
+         (requests nil)
+         (buffer (generate-new-buffer "eca-chat-test")))
+    (write-region "" nil context-file)
+    (require 'eca-chat)
+    (unwind-protect
+        (let ((session (eca-create-session (list home))))
+          (cl-letf (((symbol-function 'eca-session) (lambda () session))
+                    ((symbol-function 'eca-api-request-async)
+                     (lambda (_session &rest args)
+                       (push (plist-get args :params) requests))))
+            (with-current-buffer buffer
+              (eca-chat-mode)
+              (setq-local eca-chat--id "c1")
+              (let* ((sent-paths
+                      (lambda ()
+                        (mapcar (lambda (context) (plist-get context :path))
+                                (plist-get (car requests) :contexts))))
+                     (type-draft
+                      (lambda ()
+                        (let ((start (eca-chat--prompt-field-start-point)))
+                          (goto-char (point-max))
+                          (insert "please fix "
+                                  (propertize "@x.el" 'eca-chat-context-item
+                                              (list :type "file" :path context-file))
+                                  " now")
+                          (goto-char (+ start (length "please ")))
+                          (buffer-substring start (point-max)))))
+                     (check-kept
+                      (lambda (draft)
+                        (should (equal-including-properties
+                                 (buffer-substring (eca-chat--prompt-field-start-point) (point-max))
+                                 draft))
+                        (should (= (point) (+ (eca-chat--prompt-field-start-point)
+                                              (length "please ")))))))
+                ;; ECA's own send, as the fake does it: it takes the
+                ;; draft's context, and clears the field.
+                (funcall type-draft)
+                (eca-chat--send-prompt session "by hand")
+                (should (member context-file (funcall sent-paths)))
+                (should (= (eca-chat--prompt-field-start-point) (point-max)))
+                (setq-local eca-chat--chat-loading nil)
+                ;; Idle: the text goes out alone, the draft stays.
+                (let ((draft (funcall type-draft)))
+                  (should-not (gm/bagatelle-eca-herdr--submit-text buffer "run the tests"))
+                  (should (equal (plist-get (car requests) :message) "run the tests"))
+                  (should-not (member context-file (funcall sent-paths)))
+                  (funcall check-kept draft)
+                  ;; Busy: queued, then sent when the turn ends.
+                  (setq-local eca-chat--chat-loading t)
+                  (setq requests nil)
+                  (should (gm/bagatelle-eca-herdr--submit-text buffer "and the docs"))
+                  (should-not requests)
+                  (funcall check-kept draft)
+                  (eca-chat--send-queued-prompt session)
+                  (should (equal (plist-get (car requests) :message) "and the docs"))
+                  (should-not (member context-file (funcall sent-paths)))
+                  (funcall check-kept draft))))))
+      (kill-buffer buffer)
+      (delete-directory home t))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-submit/no-such-chat ()
   (gm/bagatelle-eca-herdr-test-with-chats '()

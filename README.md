@@ -209,7 +209,9 @@ reopen a saved chat, the goatbetween attach also uses
 `eca-api-request-sync` (bounded by `eca-api-response-timeout`) for
 `chat/list` and `chat/open`, `eca-api-request-async` for `chat/update`,
 `eca-chat--begin-opening`, `eca-chat--finish-opening` and
-`eca-chat--handle-open-response`. Checked against eca 20261014. The turn end comes
+`eca-chat--handle-open-response`. To keep a person's draft through a
+send, it reads `eca-chat--prompt-field-start-point` and advises
+`eca-chat--send-queued-prompt`. Checked against eca 20261014. The turn end comes
 from the public `eca-chat-finished-hook`, set buffer-locally in the chat.
 The notifications come from the public `eca-chat-tool-call-functions`
 hook and advice after the public `eca-chat-handle-ask-question`; a
@@ -558,6 +560,13 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   running: `hc send --wait` then returns when *that* turn ends, before
   the queued prompt's turn. Use `hc send --if idle` to be sure, or wait
   again.
+- A send leaves alone what you are typing in the chat's own prompt in
+  Emacs. ECA's send would take that draft's @contexts with the text and
+  clear the prompt, so Emacs sets the draft aside while it sends, then
+  puts it back, contexts and point included. For a busy chat it does
+  the same when ECA sends the queued text at the turn's end (around
+  advice on `eca-chat--send-queued-prompt`, active only in a chat where
+  a tab queued text). The text goes out alone, as sent.
 - For about two seconds after the tab starts, hc refuses to type into
   it ("its output has not settled"); retry.
 - The tab reports no status until it has its chat: its first report
