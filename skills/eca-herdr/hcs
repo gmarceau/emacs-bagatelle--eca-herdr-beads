@@ -170,9 +170,9 @@ def start_bead(bead, template, agent, cwd, space_id, on):
 def missing_goatbetween():
     """A hint when the hc core can't find the goatbetween on its PATH (hc
     exec runs with the core's environment, as the template's command does),
-    else None."""
-    out = subprocess.run(["hc", "exec", "which", GOATBETWEEN], capture_output=True, text=True)
-    if out.returncode == 0:
+    else None. None too when hc itself fails: then nobody knows."""
+    found = hc("exec", "which", GOATBETWEEN)
+    if "error" in found or found.get("code") == 0:
         return None
     return (f"  {GOATBETWEEN} is not on the hc core's PATH, so the tab could not start it: "
             f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "

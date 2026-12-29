@@ -442,14 +442,18 @@ def test_a_launch_that_sent_every_task_never_looks_for_the_goatbetween(
     assert "never printed" not in run.out
 
 
-@pytest.mark.parametrize("returncode, found", [(0, True), (1, False)])
-def test_missing_goatbetween_asks_the_core_with_hc_exec(hcs, monkeypatch, returncode, found):
+@pytest.mark.parametrize("reply, found", [
+    ({"code": 0, "stdout": "L2Jpbi9scwo="}, True),
+    ({"code": 1, "stdout": ""}, False),
+    ({"error": {"kind": "usage", "message": "no core"}}, True),  # can't tell: no hint
+])
+def test_missing_goatbetween_asks_the_core_with_hc_exec(hcs, monkeypatch, reply, found):
     """hc exec runs `which` with the core's PATH, the one the template's
     command gets; the hint names the program and how to install it."""
-    run = FakeRun(returncode=returncode)
-    monkeypatch.setattr(hcs.subprocess, "run", run)
+    fake_hc = FakeHC([reply])
+    monkeypatch.setattr(hcs, "hc", fake_hc)
     hint = hcs.missing_goatbetween()
-    assert run.calls[0][0] == ["hc", "exec", "which", "eca-herdr-goatbetween"]
+    assert fake_hc.calls == [("exec", "which", "eca-herdr-goatbetween")]
     if found:
         assert hint is None
     else:

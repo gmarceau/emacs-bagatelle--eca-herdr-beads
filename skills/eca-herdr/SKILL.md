@@ -13,7 +13,8 @@ A child is an `hc` terminal named after its bead. `hcs launch` starts it,
 it reports to you with `hc send`, `hcs done` closes it. Everything else is
 plain `hc`, whose manual is `hc --skill`. It requires beads: `bd` installed, and a
 beads database in the folder given as `--cwd`. This text is what `hcs --skill`
-prints. `hcs` not on PATH: `ln -sf <this skill's dir>/hcs ~/.local/bin/hcs`.
+prints. `hcs` not on PATH: `chmod +x <this skill's dir>/hcs` and
+`ln -sf <this skill's dir>/hcs ~/.local/bin/hcs`.
 
 ## First: you need an address
 

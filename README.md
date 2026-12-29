@@ -287,9 +287,11 @@ Prerequisites:
 
 4. **`hcs` on your `PATH`**: link the `hcs` script of the installed skill
    (`<skill dir>` is where step 3 put it, such as
-   `~/.claude/skills/eca-herdr`):
+   `~/.claude/skills/eca-herdr`). `gh skill install` copies it without
+   its exec bit, so set that first, and again after `gh skill update`:
 
    ```sh
+   chmod +x <skill dir>/hcs
    ln -sf <skill dir>/hcs ~/.local/bin/hcs
    ```
 
