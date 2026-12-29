@@ -282,11 +282,9 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 
 | Task | What it does |
 | --- | --- |
-| `task test` | ERT unit and contract tests in batch Emacs, the goatbetween's unit tests and mypy. No hc core needed |
-| `task test:contract` | The goatbetween's contract tests against a throwaway hc core |
-| `task test:live` | Live tests (ERT tag `live`) against a throwaway hc core, and the goatbetween's live tests against a throwaway Emacs daemon (see below) |
-| `task gate` | Everything to run before a commit, side by side: `test`, `test:contract`, `test:live` (its ERT and goatbetween halves apart), `compile` and `checkdoc`. Prints one line as each ends, then the log of each that failed; exits non-zero when one did |
-| `task test:quick` | While you work: the goatbetween's unit tests and its test files changed since `HEAD`, or the pytest arguments after `--` instead, as in `task test:quick -- tests/live/test_goatbetween_tab.py -k second`. Live tests run when named (it sets `ECA_HERDR_LIVE=1`) |
+| `task test` | The tests to run all the time: ERT unit and fixture tests in batch Emacs, the goatbetween's unit tests and mypy. With pytest arguments after `--`, only those: `task test -- -k lost` |
+| `task integration-test` | The tests to run now and then (see below): against a throwaway hc core, Emacs daemon and ECA server. With pytest arguments after `--`, only those: `task integration-test -- tests/live/test_goatbetween_tab.py` |
+| `task gate` | Everything to run before a merge, side by side: `test`, `integration-test` (its ERT and pytest halves apart), `compile` and `checkdoc`. Prints one line as each ends, then the log of each that failed; exits non-zero when one did |
 | `task typecheck` | mypy --strict on the goatbetween and its tests |
 | `task compile` | Byte-compile the sources, warnings as errors. Leaves no `.elc` |
 | `task checkdoc` | Check the docstrings of the sources and test helpers |
@@ -294,11 +292,16 @@ The tasks run with [go-task](https://taskfile.dev) (`task --list`):
 | `task install:goatbetween` | Put `eca-herdr-goatbetween` on `PATH` (`uv tool install --editable` from this checkout), so herdr.el can start ECA chats |
 | `task clean` | Remove `.elc` and autoloads files |
 
-pytest runs 6 tests at a time (pytest-xdist): `task test:contract
-WORKERS=2` runs 2. `test:quick` runs 3, and `-n 0` after its `--` runs
-one at a time, as `--pdb` needs. `task gate` gives the layers 2
-(unit), 3 (contract) and 4 (live) workers, so that on 8 cores they do
-not starve each other.
+A test belongs in `integration-test`, not `test`, when it is slow, or
+is run seldom for another reason: it needs the machine set up in a
+certain way (`hc` or an ECA server installed), it can disturb other work
+on the machine, or other work can disturb it (a test that starts real
+programs and waits for them can time out under load). Run it before a
+merge and after an update of hc, ECA or herdr.el.
+
+pytest runs 6 tests at a time (pytest-xdist): `task integration-test
+WORKERS=2` runs 2, and `-n 0` after `--` runs one at a time, as `--pdb`
+needs.
 
 The contract tests load [herdr.el](https://github.com/srnnkls/herdr.el)
 from a checkout, and its dependencies (transient, magit-section, compat,
@@ -338,7 +341,7 @@ they are opt-in: they are skipped unless `BAGATELLE_LIVE=1`, and
 `task test` leaves them out. Run them with:
 
 ```sh
-task test:live
+task integration-test
 ```
 
 They need `hc` on `PATH` (or `$HC`) and `python3`. Each test starts its
@@ -621,8 +624,8 @@ Its tests come in three layers, in `goatbetween/tests/`:
 | Layer | Directory | Task | What is real |
 | --- | --- | --- | --- |
 | Unit | `unit/` | `task test` | Nothing: emacsclient is `tests/fake-emacsclient` |
-| Contract | `contract/` | `task test:contract` | A throwaway hc core; emacsclient is still the fake |
-| Live | `live/` | `task test:live` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
+| Contract | `contract/` | `task integration-test` | A throwaway hc core; emacsclient is still the fake |
+| Live | `live/` | `task integration-test` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
 
 - The fake emacsclient (fixture `fake_emacsclient`) writes each call's
   arguments to a log and answers from a list of scripted answers,
@@ -633,7 +636,7 @@ Its tests come in three layers, in `goatbetween/tests/`:
   `/private/tmp`, and stops it and deletes its files at the end. The core you use every day is never touched. It
   needs `hc` on `PATH` (or `$HC`), and warns when `hc --version`
   differs from `test/fixtures/hc-version`. Re-run `task
-  test:contract` after an hc update. Note that `hc run` gives the new
+  integration-test` after an hc update. Note that `hc run` gives the new
   terminal the core's environment, not the caller's: pass settings to
   a program under test as arguments.
 - The `emacs_daemon` fixture starts `emacs -Q` as a daemon with its own

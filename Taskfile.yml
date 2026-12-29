@@ -25,33 +25,24 @@ tasks:
     cmds: [task: test]
 
   test:
-    desc: ERT unit and fixture-contract tests, goatbetween unit tests and mypy (no hc core needed)
+    desc: "The tests to run all the time: fast, on any machine, beside other work (ERT, the goatbetween's unit tests, mypy). With pytest arguments after --, only those (task test -- -k lost)"
+    cmds:
+      - task: '{{if .CLI_ARGS}}test:py{{else}}test:all{{end}}'
+
+  test:all:
+    internal: true
     cmds:
       - >-
         {{.EMACS}} {{range splitList " " .TESTS}}-l {{.}} {{end}}
         --eval '(ert-run-tests-batch-and-exit (quote (not (tag live))))'
-      - task: test:unit:py
+      - task: test:py
       - task: typecheck
 
-  test:unit:py:
-    desc: goatbetween unit tests (pytest, fake emacsclient)
+  test:py:
+    internal: true
     dir: goatbetween
     cmds:
-      - uv run pytest -n {{.WORKERS}} tests/unit
-
-  test:quick:
-    desc: "While you work: the goatbetween's unit tests and the test files changed since HEAD, or the pytest arguments after -- (task test:quick -- tests/live/test_goatbetween_tab.py -k second)"
-    dir: goatbetween
-    env:
-      ECA_HERDR_LIVE: '1'
-    vars:
-      CHANGED:
-        sh: >-
-          { git diff --name-only --relative HEAD -- tests;
-          git ls-files --others --exclude-standard -- tests; }
-          | grep -E '(^|/)test_[^/]*[.]py$' | sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done | tr '\n' ' '
-    cmds:
-      - uv run pytest -n 3 {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}tests/unit {{.CHANGED}}{{end}}
+      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/unit"}}
 
   typecheck:
     desc: mypy --strict on the goatbetween and its tests
@@ -59,20 +50,19 @@ tasks:
     cmds:
       - uv run mypy
 
-  test:contract:
-    desc: goatbetween contract tests against a throwaway hc core (needs hc)
-    dir: goatbetween
+  integration-test:
+    desc: "The tests to run now and then: slow, or needing a machine set up for them (hc, an ECA server), or apt to disturb other work or be disturbed by it. With pytest arguments after --, only those (task integration-test -- tests/live/test_goatbetween_tab.py)"
     cmds:
-      - uv run pytest -n {{.WORKERS}} tests/contract
+      - task: '{{if .CLI_ARGS}}integration-test:py{{else}}integration-test:all{{end}}'
 
-  test:live:
-    desc: Live tests against a throwaway hc core and a fake claude (ERT tag `live'), and a throwaway Emacs daemon (goatbetween)
+  integration-test:all:
+    internal: true
     cmds:
-      - task: test:live:ert
-      - task: test:live:py
+      - task: integration-test:ert
+      - task: integration-test:py
 
-  test:live:ert:
-    desc: ERT live tests (tag `live') against a throwaway hc core and a fake claude
+  integration-test:ert:
+    desc: The ERT half of integration-test (tag `live'), with a fake claude
     env:
       BAGATELLE_LIVE: '1'
     cmds:
@@ -80,24 +70,23 @@ tasks:
         {{.EMACS}} {{range splitList " " .TESTS}}-l {{.}} {{end}}
         --eval '(ert-run-tests-batch-and-exit (quote (tag live)))'
 
-  test:live:py:
-    desc: goatbetween live tests against a throwaway Emacs daemon
+  integration-test:py:
+    desc: The pytest half of integration-test
     dir: goatbetween
     env:
       ECA_HERDR_LIVE: '1'
     cmds:
-      - uv run pytest -n {{.WORKERS}} tests/live
+      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/contract tests/live"}}
 
   gate:
-    desc: "Everything before a commit, side by side: test, test:contract, test:live, compile and checkdoc; prints the log of each that fails"
+    desc: "Everything before a merge, side by side: test, integration-test, compile and checkdoc; prints the log of each that fails"
     vars:
       LOGS:
         sh: mktemp -d
     deps:
       - {task: gate:step, vars: {STEP: test, WORKERS: 2, LOGS: '{{.LOGS}}'}}
-      - {task: gate:step, vars: {STEP: test:contract, WORKERS: 3, LOGS: '{{.LOGS}}'}}
-      - {task: gate:step, vars: {STEP: test:live:ert, LOGS: '{{.LOGS}}'}}
-      - {task: gate:step, vars: {STEP: test:live:py, WORKERS: 4, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: integration-test:ert, LOGS: '{{.LOGS}}'}}
+      - {task: gate:step, vars: {STEP: integration-test:py, WORKERS: 6, LOGS: '{{.LOGS}}'}}
       - {task: gate:step, vars: {STEP: compile, LOGS: '{{.LOGS}}'}}
       - {task: gate:step, vars: {STEP: checkdoc, LOGS: '{{.LOGS}}'}}
     cmds:

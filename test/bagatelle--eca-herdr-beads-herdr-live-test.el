@@ -14,7 +14,7 @@
 ;; draft keeping of `herdr-agent-prompt' can be tested too.
 ;;
 ;; They are tagged `live' and are skipped unless BAGATELLE_LIVE=1.  Run
-;; them with `task test:live'; `task test' leaves them out.  They need
+;; them with `task integration-test'; `task test' leaves them out.  They need
 ;; `hc' on PATH (or $HC) and python3.  They warn when hc is not the
 ;; version the fixtures were recorded with (test/fixtures/hc-version).
 ;; Each wait for text on a screen gives up after
@@ -53,7 +53,7 @@
 (defun gm/bagatelle-live--skip-unless-enabled ()
   "Skip the current test unless BAGATELLE_LIVE is 1."
   (unless (equal (getenv "BAGATELLE_LIVE") "1")
-    (ert-skip "Live tests run only with BAGATELLE_LIVE=1 (task test:live)")))
+    (ert-skip "Live tests run only with BAGATELLE_LIVE=1 (task integration-test)")))
 
 (defun gm/bagatelle-live--hc (&rest args)
   "Run hc with ARGS and return its output; signal an error when it fails."

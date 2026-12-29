@@ -28,9 +28,9 @@ FAKE_ECA = Path(__file__).resolve().parent / "fake-eca"
 
 @pytest.fixture(autouse=True)
 def skip_unless_live() -> None:
-    """Skip unless ECA_HERDR_LIVE=1 (task test:live) and hc is on PATH."""
+    """Skip unless ECA_HERDR_LIVE=1 (task integration-test) and hc is on PATH."""
     if not env_flag("ECA_HERDR_LIVE"):
-        pytest.skip("live tests run only with ECA_HERDR_LIVE=1 (task test:live)")
+        pytest.skip("live tests run only with ECA_HERDR_LIVE=1 (task integration-test)")
     if shutil.which(HC) is None:
         pytest.skip(f"{HC} is not on PATH")
 
