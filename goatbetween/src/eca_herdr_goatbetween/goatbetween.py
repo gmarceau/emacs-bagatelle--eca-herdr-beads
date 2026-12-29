@@ -99,7 +99,10 @@ class Goatbetween:
     talking to Emacs at once.  A submit reports the chat working before
     it waits for Emacs (see `submit`), and until Emacs has the text no
     idle is reported, so a poll that began before it cannot end the
-    turn it started.
+    turn it started.  The short idle of a turn that ended as a queued
+    one started is held back only when that submit reported the tab
+    working: the core saw no turn running before it.  Otherwise it goes
+    out, so the core sees the turn end even while a message waits.
 
     Emacs has a few seconds to answer each call (see `Emacs`): a poll
     it does not answer in time reports an error, and the next poll
@@ -116,7 +119,8 @@ class Goatbetween:
     a template's first message, the task of `hc run subagent-eca
     '<task>'`, until the tab's first report, so the task waits for the
     chat and arrives naming its sender.  A send that arrives before the
-    chat is found waits up to `attach_timeout` seconds for it.  Once the
+    chat is found waits up to `attach_timeout` seconds for it, or until
+    the tab is refused: it is then lost at once.  Once the
     chat is found, `label` gets its id, to label the tab with it
     (nothing to do outside a tab), and None to take the label off.
     Then `others` gets the id too, and returns the other live tabs of
@@ -148,10 +152,14 @@ class Goatbetween:
         self.lock = threading.Lock()
         self.show_lock = threading.Lock()
         self.submitting = 0
+        # Whether a waiting submit reported the tab working: it began the core's turn.
+        self.submit_began_turn = False
         # What the tab reports while the last message sent did not reach the chat.
         self.lost: View | None = None
         self.attached = threading.Event()
         self.attach_timeout = attach_timeout
+        # Why the tab ended before it had its chat: a waiting message is lost for it.
+        self.refusal: str | None = None
 
     @staticmethod
     def starting_title(chat: str | None) -> str:
@@ -173,22 +181,24 @@ class Goatbetween:
             return f'ECA chat "{self.title}" · looking for it in Emacs'
         return self.shown.line()
 
-    def show(self, view: View) -> None:
+    def show(self, view: View, turn_end: bool = False) -> None:
         """Report `view` unless the tab reported it last.
 
         While a submit waits for Emacs, neither an idle view nor the loss
-        of an earlier message is reported.
+        of an earlier message is reported; except the idle of a
+        `turn_end`, unless that submit began the core's turn.
         """
         with self.show_lock:
-            if self.submitting and (view.state == "idle" or view == self.lost):
+            held_idle = view.state == "idle" and (not turn_end or self.submit_began_turn)
+            if self.submitting and (held_idle or view == self.lost):
                 return
             if view != self.shown:
                 self.emit(view.osc())
                 self.shown = view
 
-    def show_status(self, status: str) -> None:
-        """Report the chat as having the ECA `status`, such as idle."""
-        self.show(View.of(ChatState(self.title, status)))
+    def show_status(self, status: str, turn_end: bool = False) -> None:
+        """Report the chat as having the ECA `status`, such as idle (see `show`)."""
+        self.show(View.of(ChatState(self.title, status)), turn_end)
 
     def show_error(self, err: Exception) -> None:
         """Report that talking to Emacs, or hc, failed with `err`."""
@@ -283,7 +293,7 @@ class Goatbetween:
             self.show(self.lost)
             return
         if turn_ended and view.state != "idle":
-            self.show_status("idle")
+            self.show_status("idle", turn_end=True)
         self.show(view)
 
     def step(self) -> bool:
@@ -293,13 +303,16 @@ class Goatbetween:
         hc cannot label the tab, show the error state and return True:
         the next step tries again.
         Raise `ChatError` when Emacs refuses to attach, such as when two
-        chats have the title asked for.
+        chats have the title asked for; a message waiting for the chat
+        is then lost at once.
         """
         with self.lock:
             try:
                 chat = self.poll()
             except (EmacsError, ChatError, HcError) as err:
                 if isinstance(err, ChatError) and self.chat_id is None:
+                    self.refusal = " ".join(str(err).split())
+                    self.attached.set()
                     raise
                 self.show_error(err)
                 return True
@@ -317,18 +330,21 @@ class Goatbetween:
         anything else, so a send made from the chat's own Emacs would
         otherwise wait on itself until it timed out.  Before the chat is
         found (and the tab labelled), wait for it up to `attach_timeout`
-        seconds.  When Emacs fails, or the chat is not found in time, the
-        message is lost: the tab reports an error until a message gets
-        through.
+        seconds.  When Emacs fails, the chat is not found in time, or the
+        tab is refused, the message is lost: the tab reports an error
+        until a message gets through.
         """
         with self.show_lock:
             self.submitting += 1
         failed: Exception | None = None
         try:
             if self.shown is None or self.shown.state in ("idle", "error"):
+                with self.show_lock:
+                    self.submit_began_turn = True
                 self.show_status("running")
             if not self.attached.wait(self.attach_timeout) or self.chat_id is None:
-                failed = ChatError("no chat to send to yet")
+                failed = ChatError("no chat to send to yet" if self.refusal is None
+                                   else f"the tab ended: {self.refusal}")
             else:
                 with self.lock:
                     try:
@@ -340,6 +356,8 @@ class Goatbetween:
                 self.lost = None if failed is None else View.lost(
                     self.title, " ".join(str(failed).split()))
                 self.submitting -= 1
+                if not self.submitting:
+                    self.submit_began_turn = False
         if self.lost is not None:
             self.show(self.lost)
             return False

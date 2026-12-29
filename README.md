@@ -561,7 +561,8 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   counts the turns the chat finishes and, when one ends while the chat
   works on (ECA sent the queued prompt), reports a short `idle`, so hc
   counts a turn ending and `hc wait` from then on follows the queued
-  prompt's turn. But hc ties a send to a busy tab to the turn already
+  prompt's turn; also while another send waits for Emacs, unless that
+  send turned an idle tab `working` (hc then saw no turn to end). But hc ties a send to a busy tab to the turn already
   running: `hc send --wait` then returns when *that* turn ends, before
   the queued prompt's turn. Use `hc send --if idle` to be sure, or wait
   again.
@@ -583,7 +584,9 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   template](#eca-subagents-the-subagent-eca-template)). A text sent
   before the chat is found reports `working`, waits up to 30 seconds
   for the chat (and the tab's labels), then goes; after that it is
-  lost.
+  lost. When the attach is refused, the text is lost at once and the
+  tab ends, printing the refusal and that the message was not
+  delivered.
 - A lost message (the chat not found in time, Emacs unreachable, or
   Emacs failing to pass it on, or not answering within 10 seconds)
   leaves the tab in `error`, saying why,

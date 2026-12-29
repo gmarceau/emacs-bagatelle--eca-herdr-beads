@@ -347,13 +347,18 @@ rule ReportActivity {
 -- the activity: reported idle, waiting agents would read it as finished.
 
 -- A queued prompt starts a turn as the last one ends. The core must still see
--- one turn end, or whoever waits on the tab never hears of it.
+-- one turn end, or whoever waits on the tab never hears of it, also while
+-- another message waits to reach the chat. The one exception: a message
+-- that made the report working (AcceptMessage) began the core's turn, and
+-- a turn end seen before it reaches the chat would end that turn too; the
+-- core saw no turn running before it, so it misses none. After a lost
+-- message the error stands in for the turn end, as for ReportActivity.
 rule ReportTurnEndBeforeQueuedTurn {
     when: QueuedTurnStarted(chat)
     requires: chat.presence = open
 
     ensures:
-        if chat.tab != null:
+        if chat.tab != null and not chat.tab.lost_message:
             TurnEndSeen(tab: chat.tab)
 }
 
@@ -442,6 +447,21 @@ rule LoseMessageLoudly {
     ensures: message.status = undelivered
     ensures: message.recipient.lost_message = true
     ensures: message.recipient.report = error
+}
+
+rule LoseMessagesOfARefusedTab {
+    when: tab: Tab.status transitions_to ended
+    requires: tab.outcome = refused
+
+    -- A tab refused while a message waits for its chat ends at once, not
+    -- after config.attach_timeout: each waiting message is lost loudly, and
+    -- the tab prints both the refusal and that the message was not
+    -- delivered.
+    ensures:
+        for message in tab.messages:
+            if message.status = waiting:
+                message.status = undelivered
+    ensures: tab.lost_message = true
 }
 
 ------------------------------------------------------------

@@ -179,6 +179,8 @@ class Tab:
                 self.loop.remove_signal_handler(signum)
         if self.failure is not None:
             self.write(f"eca-herdr-goatbetween: {self.failure}\n")
+            if self.goat.lost is not None:
+                self.write(f"eca-herdr-goatbetween: {self.goat.lost.words}\n")
         return self.done.result()
 
 
