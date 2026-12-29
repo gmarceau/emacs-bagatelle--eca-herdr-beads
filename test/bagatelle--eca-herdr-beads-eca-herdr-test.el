@@ -198,8 +198,28 @@ list of its method, its params and its success callback."
         ;; Still running, then gone.
         (apply fn args)
         (should (buffer-live-p (car created)))
-        (apply fn (list (car args) (string-to-number gm/bagatelle-eca-herdr-test--dead-pid)))
+        (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--pid-alive-p) #'ignore))
+          (apply fn args))
         (should-not (buffer-live-p (car created)))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/leaves-a-chat-another-tab-took-over ()
+  ;; Tab A reopens the chat and is killed; tab B attaches to it before
+  ;; A's timer looks again: the chat is B's now, and stays open.
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (let ((timers nil))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (_delay _repeat fn &rest args) (push (cons fn args) timers))))
+        (gm/bagatelle-eca-herdr-goatbetween-attach
+         "Brand new" "/w" (number-to-string (emacs-pid)))
+        (should (equal (gm/bagatelle-eca-herdr-test-decode
+                        (gm/bagatelle-eca-herdr-goatbetween-attach
+                         "new-id" "/w" (number-to-string (1+ (emacs-pid)))))
+                       '((chat_id . "new-id")))))
+      (pcase-let ((`((,fn . ,args)) timers))
+        (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr--pid-alive-p)
+                   (lambda (pid) (/= pid (emacs-pid)))))
+          (apply fn args)))
+      (should (buffer-live-p (car created))))))
 
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-attach/errors ()
   (gm/bagatelle-eca-herdr-test-with-chats '(("c1" "Same" idle) ("c2" "Same" idle))

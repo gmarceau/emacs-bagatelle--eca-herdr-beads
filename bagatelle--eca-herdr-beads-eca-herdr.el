@@ -67,6 +67,9 @@ error instead of leaving Emacs waiting."
 goatbetween killed while its attach ends may die just after Emacs
 looked: see `gm/bagatelle-eca-herdr--attached'.")
 
+(defvar-local gm/bagatelle-eca-herdr--pid nil
+  "The pid of the goatbetween that attached to this chat last, or nil.")
+
 (defvar-local gm/bagatelle-eca-herdr--turns 0
   "How many turns this chat finished since a goatbetween attached to it.")
 
@@ -398,8 +401,10 @@ an error.  Else CHAT is a title: see
     (and attributes (not (equal (alist-get 'state attributes) "Z")))))
 
 (defun gm/bagatelle-eca-herdr--close-if-orphaned (buffer pid)
-  "Close chat BUFFER when the goatbetween PID is gone; return non-nil if closed."
+  "Close chat BUFFER when the goatbetween PID is gone; return non-nil if closed.
+A chat that another goatbetween attached to since is left alone."
   (when (and (buffer-live-p buffer)
+             (eql (buffer-local-value 'gm/bagatelle-eca-herdr--pid buffer) pid)
              (not (gm/bagatelle-eca-herdr--pid-alive-p pid)))
     (gm/bagatelle-eca-herdr--close-chat buffer)
     t))
@@ -414,12 +419,14 @@ the answer comes, and would leave the chat open with no tab: when the
 chat was not open before and the process PID no longer runs, close
 the chat and signal an error.  Look again
 `gm/bagatelle-eca-herdr-orphan-delay' seconds later, for a goatbetween
-killed just after.  A chat that was open before stays open.  PID is
+killed just after, unless another goatbetween attached to the chat
+meanwhile.  A chat that was open before stays open.  PID is
 a string of digits, or nil not to watch."
   (let* ((before (gm/bagatelle-eca-herdr--chat-buffers))
          (buffer (funcall open))
          (pid (and pid (string-to-number pid))))
     (with-current-buffer buffer
+      (setq gm/bagatelle-eca-herdr--pid pid)
       (add-hook 'eca-chat-finished-hook #'gm/bagatelle-eca-herdr--count-turn nil t))
     (when (and pid (not (memq buffer before)))
       (when (gm/bagatelle-eca-herdr--close-if-orphaned buffer pid)
