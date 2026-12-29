@@ -13,7 +13,11 @@ dependencies = [
 eca-herdr-goatbetween = "eca_herdr_goatbetween.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "mypy>=1.13"]
+dev = [
+    "pytest>=8",
+    "mypy>=1.13",
+    "pytest-xdist>=3.9.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]

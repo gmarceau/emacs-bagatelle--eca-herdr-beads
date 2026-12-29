@@ -46,7 +46,7 @@ tasks:
     desc: goatbetween contract tests against a throwaway hc core (needs hc)
     dir: goatbetween
     cmds:
-      - uv run pytest tests/contract
+      - uv run pytest -n 6 tests/contract
 
   test:live:
     desc: Live tests against a throwaway hc core and a fake claude (ERT tag `live'), and a throwaway Emacs daemon (goatbetween)
@@ -64,7 +64,7 @@ tasks:
     env:
       ECA_HERDR_LIVE: '1'
     cmds:
-      - uv run pytest tests/live
+      - uv run pytest -n 6 tests/live
 
   install:eca-module:
     desc: Link the ECA module gm/eca-herdr (eca-module/) into ECA's user modules; ECA loads it within seconds
