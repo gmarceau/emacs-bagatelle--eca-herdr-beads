@@ -11,7 +11,6 @@
 --   - How Emacs, the core and ECA's server are reached
 --   - hcs, except what a launcher must do for its task to name its sender
 --   - herdr.el, except the list of chats it offers to resume
---   - The registry and hc shim entry points of the first design (dead code)
 --   - Notifications and the Notmuch labeler
 --
 -- Two principles settle what is not written here: fail fast and loudly
