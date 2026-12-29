@@ -265,6 +265,8 @@ rule CreateChatForNewTitle {
     requires: chats_named(tab.wanted).count = 0
     requires: session_for(tab.cwd) != null
 
+    -- GAP: only Emacs knows this title. ECA is not told, so the chat loses
+    -- it when it is closed.
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),

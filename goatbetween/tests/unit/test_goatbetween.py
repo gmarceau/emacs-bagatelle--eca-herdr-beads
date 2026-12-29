@@ -28,7 +28,9 @@ def osc(title: str, status: str) -> str:
     ("stopping", "working", None),
     ("waiting-approval", "blocked", "permission"),
     ("waiting-answer", "blocked", "question"),
-    ("something-new", "idle", None),
+    # goatbetween.allium, report_of: not idle, which reads as finished.
+    pytest.param("something-new", "error", None,
+                 marks=pytest.mark.xfail(strict=True, reason="dotfiles-smc.7")),
 ])
 def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
     view = View.of(ChatState("T", status))
