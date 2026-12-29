@@ -110,7 +110,7 @@ def test_skill_prints_skill_md_without_frontmatter(
     assert exc.value.code == 0
     out = capsys.readouterr().out
     skill_md = (Path(hcs.HERE) / "SKILL.md").read_text()
-    assert out.startswith("# Subagents run in Herdr tabs")
+    assert out.startswith("# Subagents run in herdr tabs")
     assert "name: eca-herdr" not in out
     assert skill_md.endswith(out)
 
@@ -122,7 +122,7 @@ def test_skill_through_a_symlink(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, str(link), "--skill"],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("# Subagents run in Herdr tabs")
+    assert done.stdout.startswith("# Subagents run in herdr tabs")
 
 
 BAD_ARGV = [

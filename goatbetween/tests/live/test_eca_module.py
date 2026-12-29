@@ -81,7 +81,7 @@ def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
     # A tab labelled with the chat, but not with its core's socket.
     ('case "$1" in ls) echo \'{"terminals": [{"address": "t1"}]}\';;'
      ' get) echo \'{"labels": {"eca.chat": "c3"}}\';; *) exit 9;; esac',
-     "tab t1 has no eca.socket label"),
+     "herdr tab t1 has no eca.socket label"),
 ], ids=["hc fails", "hc prints no JSON", "tab has no socket label"])
 def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
     tmp_path: Path, fake_hc: str, why: str,

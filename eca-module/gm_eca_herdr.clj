@@ -67,7 +67,7 @@
       (when-let [address (some-> terminals first (get "address"))]
         (let [socket (some-> (hc-json ctx "get" "--json" address) (get "labels") (get "eca.socket"))]
           (when-not socket
-            (throw (ex-info (str "tab " address " has no eca.socket label") {})))
+            (throw (ex-info (str "herdr tab " address " has no eca.socket label") {})))
           {:terminal address :socket socket})))))
 
 (defn- refusing-hc
@@ -75,7 +75,7 @@
   runs, that prints why chat `chat-id`'s tab is unknown and returns 1."
   [command chat-id why]
   (str "hc() { printf '%s\\n' "
-       (sh-quote (str "gm/eca-herdr: hc refused: cannot tell which tab chat " chat-id
+       (sh-quote (str "gm/eca-herdr: hc refused: cannot tell which herdr tab chat " chat-id
                       " sends as: " why))
        " >&2; return 1; }\nexport -f hc\n" command))
 
@@ -94,10 +94,10 @@
 
 (def module
   {:id :gm/eca-herdr
-   :description "ECA chats send as their goatbetween tabs in herdr-core."
+   :description "ECA chats send as their goatbetweens, their herdr tabs."
    :event-handlers {:shell/before-exec before-exec}
    :commands
-   {"hc-tab" {:description "Show which herdr-core tab this chat's hc commands go out as, or why they fail."
+   {"hc-tab" {:description "Show which herdr tab this chat's hc commands go out as, or why they fail."
               :handler (fn [ctx _args]
                          (let [{:keys [out err]} (eca/shell! ctx (str "if [ \"$(type -t hc)\" = function ]; then hc; else "
                                                                   "printf 'HC_TERMINAL_ID=%s HC_TERMINAL_SOCKET=%s' \"$HC_TERMINAL_ID\" \"$HC_TERMINAL_SOCKET\"; fi"))]

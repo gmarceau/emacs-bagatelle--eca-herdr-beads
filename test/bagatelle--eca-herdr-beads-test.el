@@ -312,7 +312,7 @@ looked at again."
   "A goatbetween that ends before it has a chat shows what it printed.
 As when a resumed chat has a tab already, or no ECA session holds the
 folder of a new chat.  No chat is shown."
-  (dolist (why '("eca-herdr-goatbetween: this chat already has tab t1p0"
+  (dolist (why '("eca-herdr-goatbetween: this chat already has herdr tab t1p0"
                  "eca-herdr-goatbetween: could not create a new chat: No ECA session holds /w/"))
     (dolist (start (gm/bagatelle-herdr-test-starts))
       (gm/bagatelle-herdr-test-with-core
@@ -337,7 +337,7 @@ folder of a new chat.  No chat is shown."
           ("terminal.read" (cons 'error '(herdr-error "gone")))))
     (funcall (car (gm/bagatelle-herdr-test-starts)))
     (dotimes (_ 3) (pump))
-    (should (string-match-p "t9 ended before it had a chat" (car messages))))
+    (should (string-match-p "t9 ended before it had an ECA chat" (car messages))))
   (let ((gm/bagatelle-herdr-chat-start-seconds 0))
     (gm/bagatelle-herdr-test-with-core
         (lambda (_method _params) (cons 'ok (gm/bagatelle-herdr-test-tab)))
@@ -345,7 +345,7 @@ folder of a new chat.  No chat is shown."
       (dotimes (_ 3) (pump))
       (should-not shown)
       (should-not timers)
-      (should (string-match-p "t9 has no chat after 0s" (car messages))))))
+      (should (string-match-p "t9 has no ECA chat after 0s" (car messages))))))
 
 (ert-deftest gm/bagatelle-herdr-start-chat/a-failed-look-looks-again ()
   "When herdr-core does not answer a look, the next timer looks again."

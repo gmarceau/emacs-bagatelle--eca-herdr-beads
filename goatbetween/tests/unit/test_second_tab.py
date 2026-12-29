@@ -48,7 +48,7 @@ def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
     poll.join(5)
     assert not closed
     assert fake_emacsclient.called("close") == 0
-    assert len(errors) == 1 and "already has tab t5" in str(errors[0])
+    assert len(errors) == 1 and "already has herdr tab t5" in str(errors[0])
 
 
 class FakeCore:
@@ -108,7 +108,7 @@ def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
     assert len(kept) <= 1
     for terminal, why in refused.items():
         other = "t2" if terminal == "t1" else "t1"
-        assert f"already has tab {other}" in why
+        assert f"already has herdr tab {other}" in why
     # A refused tab takes its label off: hc ls names only the tab that kept the chat.
     assert sorted(core.labels) == sorted(kept)
 
@@ -123,6 +123,6 @@ def test_a_refused_tab_whose_label_hc_cannot_remove_says_so(
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=label, others=lambda c: ["t5"])
     fake_emacsclient.answer_chat("Fix", "idle")
-    with pytest.raises(ChatError, match="already has tab t5.*label.*no core"):
+    with pytest.raises(ChatError, match="already has herdr tab t5.*label.*no core"):
         goat.step()
 

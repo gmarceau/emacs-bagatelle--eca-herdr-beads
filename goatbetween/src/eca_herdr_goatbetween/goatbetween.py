@@ -263,11 +263,11 @@ class Goatbetween:
         try:
             taken = others(chat_id)
         except HcError as err:
-            why = f"cannot tell whether chat {chat_id} has a tab already: {err}"
+            why = f"cannot tell whether chat {chat_id} has a herdr tab already: {err}"
         else:
             if not taken:
                 return
-            why = (f"this chat already has tab {taken[0]}"
+            why = (f"this chat already has herdr tab {taken[0]}"
                    " (if that tab was attaching too, it is refused as well)")
         self.found = None
         if self.labelled and self.label is not None:
@@ -344,7 +344,7 @@ class Goatbetween:
                 self.show_status("running")
             if not self.attached.wait(self.attach_timeout) or self.chat_id is None:
                 failed = ChatError("no chat to send to yet" if self.refusal is None
-                                   else f"the tab ended: {self.refusal}")
+                                   else f"the herdr tab ended: {self.refusal}")
             else:
                 with self.lock:
                     try:
@@ -389,7 +389,7 @@ class Goatbetween:
             try:
                 self.label(None)
             except HcError as err:
-                raise HcError(f"the label eca.chat={self.found} stays on this tab: {err}") from err
+                raise HcError(f"the label eca.chat={self.found} stays on this herdr tab: {err}") from err
             self.labelled = False
 
     def close(self) -> bool:

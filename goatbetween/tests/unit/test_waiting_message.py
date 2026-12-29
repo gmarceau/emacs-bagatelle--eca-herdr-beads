@@ -118,7 +118,7 @@ def test_a_refusal_loses_a_waiting_message_at_once() -> None:
     assert time.monotonic() - start < 2
     assert sent == [False]
     assert len(failed) == 1
-    lost = View.lost("Fix", "the tab ended: No live or saved ECA chat has the id x")
+    lost = View.lost("Fix", "the herdr tab ended: No live or saved ECA chat has the id x")
     assert goat.lost == lost
     assert reports == [osc("Fix", "running"), lost.osc()]
 
@@ -143,5 +143,5 @@ def test_a_refused_tab_with_a_waiting_line_ends_at_once_and_says_both(
     assert out.endswith(
         "eca-herdr-goatbetween: No live or saved ECA chat has the id x\n"
         "eca-herdr-goatbetween: message not delivered, send it again:"
-        " the tab ended: No live or saved ECA chat has the id x\n")
+        " the herdr tab ended: No live or saved ECA chat has the id x\n")
     assert fake_emacsclient.submitted() == []

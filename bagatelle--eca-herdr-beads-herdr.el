@@ -145,7 +145,7 @@ are asked once for the whole read."
     (let ((gm/bagatelle-herdr--chats-asked nil))
       (when (and (seq-some #'gm/bagatelle-herdr--chats-of directories)
                  (not (seq-some #'gm/bagatelle-herdr-resumable-chats directories)))
-        (user-error "No ECA chat to resume: each chat of %s already has a tab"
+        (user-error "No ECA chat to resume: each chat of %s already has a herdr tab"
                     (mapconcat #'abbreviate-file-name directories ", ")))
       (funcall read kind directories))))
 
@@ -227,7 +227,7 @@ TAB nil means herdr-core gave no answer.  See
       (let ((said (lambda (text)
                     (message "%s"
                              (or (car (last (split-string (or text "") "\n" t "[ \t\r]+")))
-                                 (format "ECA tab %s ended before it had a chat"
+                                 (format "herdr tab %s ended before it had an ECA chat"
                                          terminal))))))
         (herdr-agent--with-server server-key
           (herdr-request-async
@@ -237,7 +237,7 @@ TAB nil means herdr-core gave no answer.  See
      ((< (float-time) deadline)
       (gm/bagatelle-herdr--show-when-started server-key terminal deadline))
      (t
-      (message "ECA tab %s has no chat after %ss"
+      (message "herdr tab %s has no ECA chat after %ss"
                terminal gm/bagatelle-herdr-chat-start-seconds)))))
 
 (defun gm/bagatelle-herdr--show-chat (entry)
@@ -256,7 +256,7 @@ the tab has no eca.chat label yet, or no chat of that id is open."
                          (gm/bagatelle-eca-herdr--chat-by-id chat-id))))
       (cond
        ((not chat-id)
-        (user-error "ECA tab %s has no eca.chat label yet"
+        (user-error "No eca.chat label yet on herdr tab %s"
                     (alist-get 'terminal_id entry)))
        ((not buffer)
         (user-error "ECA chat %s has no open buffer" chat-id)))

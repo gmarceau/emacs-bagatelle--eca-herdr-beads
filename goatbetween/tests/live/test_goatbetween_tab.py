@@ -62,7 +62,7 @@ def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs
     assert (got["state"], got["exit_code"]) == ("finished", 1)
     # It labelled itself before asking hc, and took the label off again.
     assert "eca.chat" not in got["labels"]
-    assert f"this chat already has tab {first}" in hc_core.hc("read", second)
+    assert f"this chat already has herdr tab {first}" in hc_core.hc("read", second)
     # Ending the refused tab left the chat open, and its first tab live.
     assert hc_core.get(first)["state"] == "live"
     assert json.loads(emacs_daemon.eval("(fake-eca-titles)")) == "One tab"

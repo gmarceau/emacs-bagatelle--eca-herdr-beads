@@ -514,7 +514,7 @@ def test_a_chat_with_a_tab_already_is_refused_and_left_open(
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=labels.append, others=lambda c: ["t5"])
     fake_emacsclient.answer_chat("Fix", "idle")
-    with pytest.raises(ChatError, match="this chat already has tab t5"):
+    with pytest.raises(ChatError, match="this chat already has herdr tab t5"):
         goat.step()
     # Labelled before hc is asked, so a tab attaching at once sees it; then taken off.
     assert labels == ["c1", None]
@@ -529,7 +529,7 @@ def test_a_chat_whose_tabs_hc_cannot_list_is_refused(fake_emacsclient: FakeEmacs
     goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
                        lambda _: None, label=lambda c: None, others=others)
     fake_emacsclient.answer_chat("Fix", "idle")
-    with pytest.raises(ChatError, match="cannot tell whether chat c1 has a tab.*no core"):
+    with pytest.raises(ChatError, match="cannot tell whether chat c1 has a herdr tab.*no core"):
         goat.step()
     assert not goat.close()
 

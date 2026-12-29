@@ -19,11 +19,19 @@ the bridge that makes ECA chats herdr terminals (work in progress, see
   chat is rendered markdown with the markup hidden: you see `name`, and the
   backticks around it are in the buffer but invisible.
 - [herdr](https://github.com/herdrdev/herdr-core) runs coding agents, such
-  as Claude Code, in terminals that stay alive, each in a named tab.
+  as Claude Code, in terminals that stay alive. This README calls such
+  a terminal a herdr tab (see below).
   [herdr.el](https://github.com/srnnkls/herdr.el) is its Emacs client: it
   talks to the herdr core over its socket, lists the agents, picks one
   and types into it. This package goes through herdr.el and never runs
   herdr's `hc` command itself.
+
+  Two things are called a tab, so the word never stands alone here. A
+  *herdr tab* is a terminal of herdr-core and the program it runs: what
+  `hc ls` lists and `hc attach` shows (hc itself says "terminal"). An
+  *Emacs tab* is a tab Emacs draws: one of its tab bar, or of a
+  window's tab line, such as the one ECA shows for each chat above a
+  chat buffer.
 - [beads](https://github.com/gastownhall/beads) is an issue tracker made
   for coding agents. Its command is `bd`. Issues ("beads") have ids such as
   `proj-ee5.10`: the project's prefix, a short hash, then child numbers.
@@ -91,7 +99,7 @@ typing.
 - It asks which agent should get it, with herdr.el's own picker
   (`herdr-read-agent`): state, name, harness, branch and folder, the
   agent used last first. Every agent is offered: Claude Code, Codex,
-  pi, and ECA chats through their goatbetween tabs (see
+  pi, and ECA chats, each through its goatbetween, a herdr tab (see
   [ECA chats in herdr.el](#eca-chats-in-herdrel)).
 - The text is sent to the agent and submitted (`herdr-agent-prompt`),
   and the echo area says `Sent to <name>`. The agent's terminal is not
@@ -245,7 +253,7 @@ bd buffers) and, once expand-region loads, advice on expand-region.
 
 The goatbetween, the ECA module and the `eca-herdr` skill go further: ECA
 chats become herdr terminals, and coding agents launch subagents (Claude
-Code or ECA chats) in visible Herdr tabs, one per bead. Each step below
+Code or ECA chats) in visible herdr tabs, one per bead. Each step below
 installs one part; none of them needs a checkout of this repo.
 
 Prerequisites:
@@ -258,7 +266,7 @@ Prerequisites:
   in (`hcs launch --cwd`); there is no way to use it without beads.
 - For ECA chats: Emacs with the package above, and ECA.
 
-1. **The goatbetween**, the program a chat's Herdr tab runs, as a uv
+1. **The goatbetween**, the program a chat's herdr tab runs, as a uv
    tool in `~/.local/bin`:
 
    ```sh
@@ -270,9 +278,9 @@ Prerequisites:
    shell that finds it if needed.
 
 2. **The ECA module** `gm/eca-herdr`, so a chat's shell commands run as
-   its tab: copy or link `eca-module/gm_eca_herdr.clj` into
+   its herdr tab: copy or link `eca-module/gm_eca_herdr.clj` into
    `~/.config/eca/modules/` (see [The chat sends as its
-   tab](#the-chat-sends-as-its-tab)).
+   herdr tab](#the-chat-sends-as-its-herdr-tab)).
 
 3. **The skill** `skills/eca-herdr`: with the GitHub CLI,
 
@@ -441,8 +449,8 @@ fixtures were recorded with, the run prints a warning and goes on.
 
 ### The goatbetween
 
-Each ECA chat is to get a tab in herdr-core, its *goatbetween* (a
-go-between, and herdr's logo is a goat). The tab shows one status
+Each ECA chat is to get a herdr tab, its *goatbetween* (a
+go-between, and herdr's logo is a goat). The herdr tab shows one status
 line, reports the chat's state to the core (OSC 7501) and carries
 what `hc send` types into it over to the chat in Emacs, through
 emacsclient. It does not render the chat. The program is Python, in
@@ -460,7 +468,7 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   first in the session whose workspace holds `--cwd` (default: the
   directory it runs in), then in the others, and the chat is reopened
   (`chat/open`, as `eca-chat-resume` does) with its history: this is
-  how a tab ended by `hc kill` is resumed. The chat reopens in the
+  how a herdr tab ended by `hc kill` is resumed. The chat reopens in the
   background, unless `gm/bagatelle-eca-herdr-display-chats` is on.
   Emacs waits at most `gm/bagatelle-eca-herdr-open-timeout` seconds
   (default 10) for each server. A server that fails does not stop the
@@ -487,16 +495,17 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   `eca-chat-rename` does) when the chat's first turn ends; from then on
   the title survives closing the chat. A chat closed before its first
   turn ends loses the title.
-- A chat gets one tab. In a herdr-core tab, once it has found an open
+- A chat gets one herdr tab. In a herdr tab, once it has found an open
   or saved chat, the goatbetween labels its tab with the chat, then asks
   the core for the chat's other live tabs (`hc ls --label eca.chat=<chat
   id>`). When there is one, it takes its label off, exits 1 with `this
-  chat already has tab t5`, and leaves the chat open for that tab; when
+  chat already has herdr tab t5`, and leaves the chat open for that
+  one; when
   hc cannot tell, or gives no answer within 10 seconds, it exits 1 too.
-  Of two tabs attaching to one chat at once, at least one sees the
+  Of two herdr tabs attaching to one chat at once, at least one sees the
   other, so both may be refused, never both kept: start one again.
   Killed before that check, it leaves the chat alone. A chat open
-  in Emacs with no tab (such as a lead chat giving itself a tab) gets
+  in Emacs with no herdr tab (such as a lead chat giving itself a tab) gets
   this one.
 - Once it has found the chat, it follows it by id, so renaming the
   chat does not lose it.
@@ -504,19 +513,19 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   and shows one line, such as `ECA chat "Fix the tests" · working · no
   transcript here: instead of hc read, ask it to hc send you its
   result`. Each change also goes to the core as an OSC 7501 report
-  with `app=eca`, so `hc ls` lists the tab as agent `eca`, with ECA's
+  with `app=eca`, so `hc ls` lists the herdr tab as agent `eca`, with ECA's
   status mapped: running or stopping is `working`, waiting for a tool
   approval is `blocked` (kind `permission`), waiting for an answer is
   `blocked` (kind `question`), and idle is `idle`. Any other status is
   `error`, and the line names it: taken for `idle`, it would read as a
   finished turn.
-- The tab's terminal title (OSC 2, `title` in `hc get`) is the chat's
+- The herdr tab's terminal title (OSC 2, `title` in `hc get`) is the chat's
   title, and follows a rename; before it finds the chat, it is the
-  chat asked for, or `a new chat`. So herdr.el's pickers label a tab
-  with no name (`hc run` without `--name`) by its chat; a tab with a
+  chat asked for, or `a new chat`. So herdr.el's pickers label a herdr tab
+  with no name (`hc run` without `--name`) by its chat; a herdr tab with a
   name still shows its name. Control characters in the title become
   spaces, and a blank title becomes `ECA chat`.
-- When the chat buffer is killed, the goatbetween exits 0 and the tab
+- When the chat buffer is killed, the goatbetween exits 0 and the herdr tab
   ends. When Emacs cannot be reached, answers a poll with an error, or
   gives no answer within 10 seconds (a hung Emacs), the line says why,
   the state is `error`, and it keeps trying. Finding the chat may take
@@ -529,12 +538,12 @@ hc run --bg --name fix "$PWD"/goatbetween/.venv/bin/eca-herdr-goatbetween "Fix t
   Emacs cannot be reached, and when it gives no answer in time: Emacs
   may then create it all the same, and asking again could make a
   second one.
-- `hc run` does not pass your environment to the tab, so the Emacs
+- `hc run` does not pass your environment to the herdr tab, so the Emacs
   server is chosen with `--socket` and the client with `--emacsclient`.
 
 #### Sending to the chat
 
-Under the status line the tab has a one-line editor
+Under the status line the herdr tab has a one-line editor
 ([prompt_toolkit](https://python-prompt-toolkit.readthedocs.io/), the
 library under ptpython), so `hc read` shows two lines:
 
@@ -544,77 +553,77 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
 ```
 
 - `hc send fix "Run the tests"` pastes the text and presses Enter. The
-  tab turns on bracketed paste, so a pasted text arrives whole,
+  herdr tab turns on bracketed paste, so a pasted text arrives whole,
   newlines included, and Enter sends it to the chat as its next prompt,
   exactly as it came: the `<hc from="t3 lead">…</hc>` envelope the core
   puts around a message from another agent, and the `<hc>…</hc>` notes
   it types about exited children, reach the chat unchanged.
-- A person can type into the tab too (`hc attach fix`): Backspace
+- A person can type into the herdr tab too (`hc attach fix`): Backspace
   edits, Enter sends, a blank line is not sent. Esc and Ctrl-C stop
-  the chat's turn, and Ctrl-D on an empty line leaves the tab (see
+  the chat's turn, and Ctrl-D on an empty line leaves the herdr tab (see
   below). Ctrl-D with text on the line deletes the character under
   the cursor.
 - `hc send --wait fix "…"` returns when the turn that send started ends.
-  The tab reports `working` as soon as Enter brings the text in, before
+  The herdr tab reports `working` as soon as Enter brings the text in, before
   it hands the text to Emacs, and `idle` once the chat is idle. Until
-  Emacs has the text, the tab reports no `idle`, so a poll that read
+  Emacs has the text, the herdr tab reports no `idle`, so a poll that read
   the chat before the send cannot end the send's turn. Reporting
   first matters when the send comes from the chat's own Emacs (herdr.el,
   `C-c e h`): herdr.el waits for the core's answer without serving
   anything else, and the core answers once the turn starts.
-- Sending to a busy chat queues the text in ECA, which sends it when
-  the turn ends (texts queued together go out as one prompt). The tab
+- Sending to a busy chat queues the text in ECA, which sends it when the
+  turn ends (texts queued together go out as one prompt). The herdr tab
   counts the turns the chat finishes and, when one ends while the chat
   works on (ECA sent the queued prompt), reports a short `idle`, so hc
   counts a turn ending and `hc wait` from then on follows the queued
   prompt's turn; also while another send waits for Emacs, unless that
-  send turned an idle tab `working` (hc then saw no turn to end). But hc ties a send to a busy tab to the turn already
-  running: `hc send --wait` then returns when *that* turn ends, before
-  the queued prompt's turn. Use `hc send --if idle` to be sure, or wait
-  again.
+  send turned an idle herdr tab `working` (hc then saw no turn to end).
+  But hc ties a send to a busy herdr tab to the turn already running:
+  `hc send --wait` then returns when *that* turn ends, before the queued
+  prompt's turn. Use `hc send --if idle` to be sure, or wait again.
 - A send leaves alone what you are typing in the chat's own prompt in
   Emacs. ECA's send would take that draft's @contexts with the text and
   clear the prompt, so Emacs sets the draft aside while it sends, then
   puts it back, contexts and point included. For a busy chat it does
   the same when ECA sends the queued text at the turn's end (around
   advice on `eca-chat--send-queued-prompt`, active only in a chat where
-  a tab queued text). The text goes out without the draft, as sent.
-- For about two seconds after the tab starts, hc refuses to type into
+  a herdr tab queued text). The text goes out without the draft, as sent.
+- For about two seconds after the herdr tab starts, hc refuses to type into
   it ("its output has not settled"); retry.
-- The tab reports no status until it has its chat: its first report
-  is the chat's own state, once the tab is labelled, or an error (Emacs
+- The herdr tab reports no status until it has its chat: its first report
+  is the chat's own state, once the herdr tab is labelled, or an error (Emacs
   cannot be reached, or hc cannot label the tab or gives no answer
   within 10 seconds), so trouble shows at
-  once. Until then `hc ls` lists the tab with no status, and hc holds a
+  once. Until then `hc ls` lists the herdr tab with no status, and hc holds a
   template's first message (see [the subagent-eca
   template](#eca-subagents-the-subagent-eca-template)). A text sent
   before the chat is found reports `working`, waits up to 30 seconds
-  for the chat (and the tab's labels), then goes; after that it is
+  for the chat (and the herdr tab's labels), then goes; after that it is
   lost. When the attach is refused, the text is lost at once and the
-  tab ends, printing the refusal and that the message was not
+  herdr tab ends, printing the refusal and that the message was not
   delivered.
 - A lost message (the chat not found in time, Emacs unreachable, or
   Emacs failing to pass it on, or not answering within 10 seconds)
-  leaves the tab in `error`, saying why,
+  leaves the herdr tab in `error`, saying why,
   until a later message reaches the chat: polls do not replace it with
   `idle`, so a `hc wait` never takes the lost message for a finished
-  turn. The tab keeps no copy of the text: send it again. A text Emacs
-  did not answer for in time may still reach the chat later, so the tab
+  turn. The herdr tab keeps no copy of the text: send it again. A text Emacs
+  did not answer for in time may still reach the chat later, so the herdr tab
   never sends it again itself.
 
-#### Stopping, killing and the end of the tab
+#### Stopping, killing and the end of the herdr tab
 
 - `hc interrupt fix` presses Esc, the stop key of a program that
-  reports its status. Esc, or Ctrl-C, in the tab stops the chat's
+  reports its status. Esc, or Ctrl-C, in the herdr tab stops the chat's
   running turn, as `eca-chat-stop-prompt` does (which also cancels
   questions the turn waits on), and keeps the draft in the editor. The
   chat goes `stopping` (`working`), then `idle`, and `hc interrupt`
   answers `{"key":"esc","outcome":"stopped"}`. A chat with no turn
-  running is left alone; after a Ctrl-C, the tab then says that
+  running is left alone; after a Ctrl-C, the herdr tab then says that
   Ctrl-D leaves it.
 - Ctrl-D on an empty line leaves: the goatbetween exits 0, and the
-  chat stays open in Emacs, a running turn going on, with no tab. A
-  message the tab was handing to Emacs when Ctrl-D came is handed over
+  chat stays open in Emacs, a running turn going on, with no herdr tab. A
+  message the herdr tab was handing to Emacs when Ctrl-D came is handed over
   first; if it did not get through, the goatbetween says so as it
   exits. Ctrl-D before the chat is found leaves too, once Emacs
   answers; Emacs closes a chat it opened for it (see below). This is
@@ -623,43 +632,43 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   after Ctrl-D or because its chat was closed, takes the `eca.chat`
   and `eca.socket` labels off that shell first, and hc stops listing
   the shell as an `eca` agent (hc clears the status itself), so the
-  chat can get a new tab at once.
+  chat can get a new herdr tab at once.
 - With no terminal on stdin, the goatbetween reads no keys: it only
   polls the chat, until the chat is closed or a hangup.
-- `hc kill fix` hangs the tab up, sends SIGTERM half a second later,
+- `hc kill fix` hangs the herdr tab up, sends SIGTERM half a second later,
   and SIGKILL after a second. On the hangup (or the SIGTERM) the
   goatbetween stops the chat's turn, closes the chat and exits 0. It
   does not wait for Emacs to answer anything it asked before. If Emacs
   is busy, it closes the chat when it is free: the goatbetween sends
-  the close from an emacsclient that hc does not kill with the tab, and
+  the close from an emacsclient that hc does not kill with the herdr tab, and
   waits at most half a second for the answer.
-- A tab can be killed while it is still finding its chat (reopening a
+- A herdr tab can be killed while it is still finding its chat (reopening a
   saved chat can take seconds). It is gone before Emacs answers, so
   Emacs closes the chat itself: the goatbetween gives Emacs its pid,
   and Emacs closes a chat it opened for a goatbetween that no longer
   runs. It looks as the attach ends, and again
   `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later, and says so
-  in `*Messages*`. A chat that was open before the tab came stays open,
+  in `*Messages*`. A chat that was open before the herdr tab came stays open,
   and so does a chat another tab took over meanwhile.
 - Closing a chat does not delete it. As when you kill a chat buffer
   yourself, ECA keeps the chat on its server, where it can be resumed.
   To delete it, use `eca-chat-delete` in Emacs.
-- However the tab ends (its chat buffer killed in Emacs, `hc kill`,
+- However the herdr tab ends (its chat buffer killed in Emacs, `hc kill`,
   or Ctrl-D), hc marks it `finished` and, when it was started by another
   terminal (`hc run` from inside one), types a note into that parent:
   `<hc>t2 fix exited (exit 0). Read: hc read t2</hc>`. After `hc kill`
-  the tab's `reason` is `killed`, else `exited`.
+  the herdr tab's `reason` is `killed`, else `exited`.
 
-#### The chat sends as its tab
+#### The chat sends as its herdr tab
 
-What an ECA chat runs with `hc` goes out as the chat's goatbetween
-tab, so the chat is an agent like any other in herdr-core:
+What an ECA chat runs with `hc` goes out as the chat's goatbetween,
+its herdr tab, so the chat is an agent like any other in herdr-core:
 
-- Its `hc send` arrives tagged with the tab, as `<hc from="t2
+- Its `hc send` arrives tagged with the herdr tab, as `<hc from="t2
   fix">…</hc>`, and the receiver can answer with `hc send t2 …`.
-- What it starts with `hc run` is the tab's child. When the child
+- What it starts with `hc run` is the herdr tab's child. When the child
   exits, the core types its note (`<hc>t5 kid exited (exit 0). Last
-  lines: … Read: hc read t5</hc>`) into the tab, and the goatbetween
+  lines: … Read: hc read t5</hc>`) into the herdr tab, and the goatbetween
   hands it to the chat as its next prompt: the chat is woken with a
   new turn. `hc wait --children` from the chat waits on its own
   children.
@@ -667,23 +676,23 @@ tab, so the chat is an agent like any other in herdr-core:
 This takes two pieces, which find each other by convention, with no
 file between them:
 
-1. Once it has found its chat, the goatbetween labels its own tab
+1. Once it has found its chat, the goatbetween labels its own herdr tab
    `eca.chat=<chat id>` and `eca.socket=<the core's socket>` (`hc
    label`; `--hc` names the hc to run). Until then, or when hc fails,
    the line says `hc error, retrying` and it tries again at the next
-   poll. Outside a herdr-core tab it labels nothing.
+   poll. Outside a herdr tab it labels nothing.
 2. The ECA module `gm/eca-herdr`, in `eca-module/gm_eca_herdr.clj`,
    handles ECA's `:shell/before-exec` event, which runs before every
    shell command ECA runs (the shell tool, git, custom tools, hooks).
    For the command's chat it runs `hc ls --label eca.chat=<chat id>`
-   and `hc get` on the tab found, and sets the command's
+   and `hc get` on the herdr tab found, and sets the command's
    `HC_TERMINAL_ID` to the tab's address and `HC_TERMINAL_SOCKET` to
-   its `eca.socket`. hc needs both, and an address: a tab's name in
+   its `eca.socket`. hc needs both, and an address: a herdr tab's name in
    `HC_TERMINAL_ID` is not taken as the sender. A command of a chat
-   with no tab, or of no chat, gets both empty, which hc reads as
+   with no herdr tab, or of no chat, gets both empty, which hc reads as
    unset; otherwise it would send as the terminal Emacs was started
    from. When the lookup fails (hc missing, failing, timing out or
-   printing no JSON, or a tab with no `eca.socket`), the module cannot
+   printing no JSON, or a herdr tab with no `eca.socket`), the module cannot
    tell whether the chat has a tab, so the chat's `hc` commands fail
    and print why (`gm/eca-herdr: hc refused: …`, exit 1). The module
    does this by running the command after an exported bash function
@@ -705,15 +714,15 @@ goatbetween does from its first poll.
 `eca-herdr-goatbetween --new` (instead of a CHAT) always creates a new
 chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
-runs it from the hc core's `PATH` (see [Install](#install)); it lives
-in this repo's `skills/eca-herdr/`. Its body is the subagent protocol, the same as in the
-Claude templates beside it (`subagent.md`). One `hc run`
-from the caller's own tab starts the subagent and gives it its task
-(`hcs launch --agent eca` runs the same):
+runs it from the hc core's `PATH` (see [Install](#install)); it lives in
+this repo's `skills/eca-herdr/`. Its body is the subagent protocol, the
+same as in the Claude templates beside it (`subagent.md`). One `hc run`
+from the caller's own herdr tab starts the subagent and gives it its
+task (`hcs launch --agent eca` runs the same):
 
     hc run --bg --name w1 --cwd <repo> subagent-eca '<bead id>: <title>'
 
-- hc types a template's body and task into the tab as its first
+- hc types a template's body and task into the herdr tab as its first
   message, but only once the tab has reported its status, and the
   goatbetween reports nothing until it has its chat (and its
   `eca.chat` label). So the task waits for the chat, and reaches it in
@@ -721,14 +730,14 @@ from the caller's own tab starts the subagent and gives it its task
   send t3 when done or stuck">…</hc>`. The chat then knows whom to
   report to: it ends with `hc send t3 'REPORT: done — …'`, which
   reaches the caller as `<hc from="t5 w1">REPORT: done — …</hc>` (the
-  chat sends as its tab, above). `hc wait w1` follows the chat's turns
-  as for any goatbetween tab.
+  chat sends as its herdr tab, above). `hc wait w1` follows the chat's turns
+  as for any goatbetween.
 - When the chat is not created (no ECA session holds `--cwd`, Emacs
   fails, or gives no answer within 10 seconds), the goatbetween exits 1
   before it reports, and hc does not send the task: `hc run` answers
   `"first_message": {"sent": false, "reason": "it exited before it was
-  ready"}`, and `hc read w1` shows why. A tab that has not reported
-  within 60 seconds gets the same, with another reason; a new chat's tab
+  ready"}`, and `hc read w1` shows why. A herdr tab that has not reported
+  within 60 seconds gets the same, with another reason; a new chat's herdr tab
   reports or exits well before that. `hc run` exits 0 in both cases:
   check `first_message.sent` (`hcs launch` does, and exits 1).
 
@@ -781,29 +790,30 @@ Its tests come in three layers, in `goatbetween/tests/`:
   reached a model would fail at once rather than call a real one;
   `/hc-tab` answers without a model. A `chatStart` hook in that config
   runs a shell command of the chat's own, and a fake `hc` on its
-  `PATH` makes the tab lookup fail.
+  `PATH` makes the herdr tab lookup fail.
 
 #### ECA chats in herdr.el
 
 herdr.el ([srnnkls/herdr.el](https://github.com/srnnkls/herdr.el)) sees
-ECA chats through their goatbetween tabs, like any other agent:
+ECA chats through their goatbetweens (their herdr tabs), like any
+other agent:
 
 - `bagatelle--eca-herdr-beads-herdr.el` registers the goatbetween as a
   herdr.el harness, `eca-herdr-goatbetween` (label "ECA"), and maps the
-  app `eca` the tabs report to it in `herdr-agent-app-kinds`. The
+  app `eca` the herdr tabs report to it in `herdr-agent-app-kinds`. The
   harness is named after the program because herdr.el starts a harness
-  by running its name. The tab still shows as agent `eca` in `hc ls`.
+  by running its name. The herdr tab still shows as agent `eca` in `hc ls`.
 - herdr.el's lists, pickers and dashboard show ECA chats; `C-c e h`
   and herdr.el's own send commands send to them (the harness has no
-  stash key: a draft typed in the tab's editor goes out with the text).
+  stash key: a draft typed in the herdr tab's editor goes out with the text).
   Its harness column shows `eca-herdr-goatbetween`, since herdr.el
   shows the kind there, not the label.
 - Visiting an ECA chat from herdr.el (`RET`, `o` or a click on its
   dashboard row, and `herdr-toggle-agent`, `herdr-switch-agent`,
-  `herdr-attach-agent`) shows the chat's own Emacs buffer, not its tab
-  in a terminal. The chat is the one whose id the tab's `eca.chat` label
+  `herdr-attach-agent`) shows the chat's own Emacs buffer, not its herdr tab
+  in a terminal. The chat is the one whose id the herdr tab's `eca.chat` label
   names (`gm/bagatelle-herdr--show-chat`, on herdr.el's
-  `herdr-attach-functions`). A tab with no `eca.chat` label yet, or
+  `herdr-attach-functions`). A herdr tab with no `eca.chat` label yet, or
   whose chat has no open buffer, is a `user-error`; there is no fallback
   to a terminal. Other harnesses still attach their terminal.
 - Starting the harness from herdr.el ("Start harness: eca-herdr-goatbetween")
@@ -814,32 +824,32 @@ ECA chats through their goatbetween tabs, like any other agent:
   Emacs (`gm/bagatelle-eca-herdr-chats-in`) and those closed but kept by
   the sessions' ECA servers (`chat/list`,
   `gm/bagatelle-eca-herdr-saved-chats-in`), each once, less those that
-  already have a live goatbetween tab, matched by the tab's `eca.chat`
+  already have a live goatbetween, matched by its herdr tab's `eca.chat`
   label (`gm/bagatelle-herdr-resumable-chats`). Picking a closed chat
   reopens it with its history. Only the servers of the sessions that
   hold the directory are asked, each waited for at most
   `gm/bagatelle-eca-herdr-open-timeout` seconds; one that fails or does
   not answer in time is a `user-error` that names it. ECA's own subagent
   chats are not offered (`chat/list` leaves them out). When every chat
-  has a tab, resuming is a `user-error` that says there is none to
-  resume; when herdr-core cannot list its tabs, it fails rather than
-  offer every chat. The goatbetween still refuses a chat that has a tab.
-- herdr.el normally holds Emacs, on start and resume, until the new tab
+  has a herdr tab, resuming is a `user-error` that says there is none to
+  resume; when herdr-core cannot list its herdr tabs, it fails rather than
+  offer every chat. The goatbetween still refuses a chat that has a herdr tab.
+- herdr.el normally holds Emacs, on start and resume, until the new herdr tab
   reports its status. A goatbetween reports nothing until this same
   Emacs gave it its chat, so the two would wait on each other: the
   package advises `herdr-agent-start-session` to start the goatbetween
   harness with `:wait nil` (as herdr.el's dashboards start agents), and
-  herdr.el takes up the tab's status once it comes. The same advice
+  herdr.el takes up the herdr tab's status once it comes. The same advice
   passes `:attach nil`: the chat is already an Emacs buffer, so start
   and resume (`herdr-agent-start`, `herdr-agent-resume`, the dashboard)
   show no terminal and load no terminal backend.
 - Instead, Emacs then goes to the chat's buffer, as visiting its row
-  does: a timer looks at the new tab, without waiting for herdr-core's
+  does: a timer looks at the new herdr tab, without waiting for herdr-core's
   answer, until it has its `eca.chat` label. Should the goatbetween end
-  first (the chat has a tab already, no ECA session holds the folder),
+  first (the chat has a herdr tab already, no ECA session holds the folder),
   Emacs shows the last line it printed, which says why. After
   `gm/bagatelle-herdr-chat-start-seconds` (30) without either, it says
-  the tab has no chat. Chats started by `hcs`, `hc run` or another agent
+  the herdr tab has no chat. Chats started by `hcs`, `hc run` or another agent
   do not go through herdr.el: they stay in the background
   (`gm/bagatelle-eca-herdr-display-chats`).
 - For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
@@ -848,12 +858,12 @@ ECA chats through their goatbetween tabs, like any other agent:
   --editable` from this checkout into `~/.local/bin`: code changes take
   effect at once, new dependencies need the task again.
 - Setting `herdr-agent-app-kinds` yourself after the package loads
-  drops the mapping: ECA tabs would then show as agent `eca`, a kind
+  drops the mapping: goatbetweens would then show as agent `eca`, a kind
   herdr.el cannot attach.
 
 `goatbetween/tests/live/test_herdr_el.py` checks it in a real Emacs
 running herdr.el and the fake ECA, on a real core: herdr.el lists a
-goatbetween tab and sends to it, and its own start and resume run the
+goatbetween and sends to it, and its own start and resume run the
 goatbetween from the core's `PATH`, with the resume picker offering
 the chats.
 

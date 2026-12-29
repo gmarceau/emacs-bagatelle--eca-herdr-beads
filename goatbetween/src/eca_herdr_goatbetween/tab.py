@@ -30,7 +30,7 @@ from eca_herdr_goatbetween.hc import HcError, OwnTab
 PROMPT = "> "
 
 # What the tab says under its status line after a Ctrl-C with no turn to stop.
-LEAVE_HINT = "no turn to stop · Ctrl-D on an empty line leaves this tab (the chat stays open)"
+LEAVE_HINT = "no turn to stop · Ctrl-D on an empty line leaves this herdr tab (the chat stays open)"
 
 
 class Closed(Exception):

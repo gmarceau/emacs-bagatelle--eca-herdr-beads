@@ -17,7 +17,7 @@ from eca_herdr_goatbetween.hc import OwnTab
 
 
 class GoatbetweenApp(cli.Application):
-    """Stand in for the ECA chat CHAT (its id or its title) in this tab.
+    """Stand in for the ECA chat CHAT (its id or its title) in this herdr tab.
 
     A title matches the open and the saved chats without regard to case:
     "qa twin" finds "QA Twin".  When several chats have the title, it
@@ -28,25 +28,25 @@ class GoatbetweenApp(cli.Application):
     instead of CHAT, always create a new chat there, untitled: ECA
     titles it from its first prompt.  When no ECA session holds --cwd,
     it exits 1 and makes no chat.  The subagent-eca template runs
-    this: the tab reports no status until it has its chat, and herdr-core
-    holds the template's first message (the task) until then.
+    this: the herdr tab reports no status until it has its chat, and
+    herdr-core holds the template's first message (the task) until then.
     Exits when the chat buffer is killed.  Text pasted (as `hc send`
-    does) or typed into the tab goes to the chat as its next prompt when
-    Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
+    does) or typed into the herdr tab goes to the chat as its next prompt
+    when Enter is pressed.  Esc (`hc interrupt`) or Ctrl-C stops the chat's
     turn; with no turn running, Ctrl-C says how to leave.  Ctrl-D on an
     empty line leaves: it exits 0 and the chat stays open in Emacs, its
     turn going on.  A hangup (`hc kill`) or SIGTERM stops the chat,
     kills its buffer and exits 0.  When it ends in a shell that lives
     on, it takes its labels off that shell first, so the chat can get
-    another tab at once.  With no terminal on stdin it reads nothing.
+    another herdr tab at once.  With no terminal on stdin it reads nothing.
 
-    A chat that has a live tab already gets no second one: this exits 1,
-    naming that tab, and leaves the chat open.
+    A chat that has a live herdr tab already gets no second one: this
+    exits 1, naming that tab, and leaves the chat open.
 
-    In a herdr-core tab, the tab is labelled eca.chat=<the chat's id>
+    In a herdr tab, the tab is labelled eca.chat=<the chat's id>
     and eca.socket=<the core's socket>: ECA's module gm/eca-herdr then
-    runs the chat's shell commands as this tab, so its `hc send` and
-    `hc run` go out as the tab and the notes of what it ran come back
+    runs the chat's shell commands as this herdr tab, so its `hc send`
+    and `hc run` go out as the tab and the notes of what it ran come back
     here, as the chat's next prompt.
     """
 

@@ -186,7 +186,7 @@ herdr.el would otherwise ask for a session reference."
   (gm/bagatelle-herdr-contract-resuming '(("/w" ("c1" "Has a tab" (0 300))))
     (let ((err (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
                              :type 'user-error)))
-      (should (string-match-p "already has a tab" (cadr err)))
+      (should (string-match-p "already has a herdr tab" (cadr err)))
       (should-not (string-match-p "open" (cadr err))))
     (should-not offered)
     (should-not prompted)))

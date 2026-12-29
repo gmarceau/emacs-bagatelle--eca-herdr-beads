@@ -271,7 +271,7 @@ eca.chat=c1 shows chat c1, and a tab that ended shows its last line.
 Two shell scripts stand in for goatbetweens."
   :tags '(live)
   (gm/bagatelle-live-with-core
-    (let* ((why "eca-herdr-goatbetween: this chat already has tab t1p0")
+    (let* ((why "eca-herdr-goatbetween: this chat already has herdr tab t1p0")
            (refused (gm/bagatelle-live-run
                      bin "refused"
                      (gm/bagatelle-live-script

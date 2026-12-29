@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""hcs: run beads as visible hc subagents, one Herdr tab per bead.
+"""hcs: run beads as visible hc subagents, one herdr tab per bead.
 
   hcs launch [--on MACHINE] [--cwd DIR] [--agent claude|eca|...] BEAD...
-                     start one tab each; each template asks its child to hc
-                     send its REPORT line to you ($HC_TERMINAL_ID), so hcs
-                     starts nothing without it; exits 1 when a tab did not
+                     start one herdr tab each; each template asks its child to
+                     hc send its REPORT line to you ($HC_TERMINAL_ID), so hcs
+                     starts nothing without it; exits 1 when one did not
                      start or did not get its task.
   hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
 
@@ -12,12 +12,13 @@
 herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
 terminals only as MACHINE/NAME, never by bare name.
 
---agent eca opens a new ECA chat in a goatbetween tab (subagent-eca), whose
-first message hc holds until the chat is there; never with --on.
+--agent eca opens a new ECA chat with a goatbetween as its herdr tab
+(subagent-eca), whose first message hc holds until the chat is there; never
+with --on.
 
-Children ask the user in their tab when stuck; they send REPORT: only when
-done. done skips the tab focused in the visible Herdr window (the user is
-reading it); --force closes that one too.
+Children ask the user in their herdr tab when stuck; they send REPORT: only
+when done. done skips the one focused in the visible Herdr window (the user
+is reading it); --force closes that one too.
 """
 import argparse
 import hashlib
@@ -174,7 +175,7 @@ def missing_goatbetween():
     found = hc("exec", "which", GOATBETWEEN)
     if "error" in found or found.get("code") == 0:
         return None
-    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so the tab could not start it: "
+    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so the herdr tab could not start it: "
             f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
             "or restart the core from a shell that finds it")
 
@@ -190,8 +191,8 @@ def launch(beads, cwd, agent, on=None):
         print("no ECA children on a machine: use a claude agent")
         return False
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
-        print("no HC_TERMINAL_ID: run hcs from a Herdr tab, or give this ECA chat "
-              "a goatbetween tab (hcs --skill), so children can hc send you "
+        print("no HC_TERMINAL_ID: run hcs from a herdr tab, or give this ECA chat "
+              "one, a goatbetween (hcs --skill), so children can hc send you "
               "their REPORT")
         return False
     if on:
@@ -282,7 +283,7 @@ def parse_args(argv):
     subparsers = parser.add_subparsers(dest="cmd", required=True)
     on_help = "run the children on this hc machine (see `hc machine ls`)"
     launch_parser = subparsers.add_parser(
-        "launch", help="start one subagent per bead, named after it, own tab")
+        "launch", help="start one subagent per bead, named after it, in its own herdr tab")
     launch_parser.add_argument("--on", metavar="MACHINE", help=on_help)
     launch_parser.add_argument(
         "--cwd", default=".", type=os.path.abspath,
@@ -294,7 +295,7 @@ def parse_args(argv):
     done_parser.add_argument("--on", metavar="MACHINE", help="the machine the children run on")
     done_parser.add_argument(
         "--force", action="store_true",
-        help="close the focused tab too")
+        help="close the focused herdr tab too")
     done_parser.add_argument("beads", nargs="+", help="beads to finish")
     return parser.parse_args(argv)
 
