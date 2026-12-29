@@ -130,37 +130,35 @@ class Tab:
             code = 1
         self.finish(code)
 
-    async def read_line(self, draft: str) -> str | None:
-        """Return the next line entered, starting from `draft`; None once the tab closes.
+    async def read_line(self) -> str | None:
+        """Return the next line entered; None once the tab closes.
 
         Ctrl-D on an empty line returns "".
         """
         try:
             return await self.session.prompt_async(
-                self.message, default=draft, pre_run=self.close_editor_if_done)
+                self.message, pre_run=self.close_editor_if_done)
         except Closed:
             return None
         except EOFError:
             return ""
 
-    async def submit(self, text: str) -> bool:
-        """Send `text` to the chat; return False when it could not go.
-
-        A blank line is not sent, and counts as gone.
-        """
-        return not text.strip() or await asyncio.to_thread(self.goat.submit, text)
+    async def submit(self, text: str) -> None:
+        """Send `text` to the chat, unless it is blank."""
+        if text.strip():
+            await asyncio.to_thread(self.goat.submit, text)
 
     async def edit(self) -> None:
         """Read lines and submit them until the tab closes.
 
-        A line that could not go stays in the editor.
+        A line that could not go is not kept: the tab reports the loss,
+        and the sender sends it again (see `Goatbetween.submit`).
         """
-        draft = ""
         while not self.done.done():
-            text = await self.read_line(draft)
+            text = await self.read_line()
             if text is None:
                 return
-            draft = "" if await self.submit(text) else text
+            await self.submit(text)
 
     async def run(self) -> int:
         """Run the poll and the editor until the chat is gone; return the exit code."""

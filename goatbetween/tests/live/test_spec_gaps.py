@@ -14,7 +14,7 @@ import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import saved_chat, titles
-from tests.live.test_goatbetween_send import open_chat, prompts
+from tests.live.test_goatbetween_send import open_chat
 from tests.live.test_goatbetween_tab import start
 from tests.support import Background, HcCore, wait_until
 
@@ -37,35 +37,6 @@ def test_a_second_tab_for_a_chat_is_refused(hc_core: HcCore, emacs_daemon: Emacs
     assert (got["state"], got["exit_code"]) == ("finished", 1)
     assert first in hc_core.hc("read", second)
     assert hc_core.get(first)["state"] == "live"
-
-
-def lose_a_message(hc_core: HcCore, emacs: Emacs) -> tuple[str, str]:
-    """Send "first" to a chat while Emacs cannot pass it on; return chat id and tab."""
-    chat_id, address = open_chat(hc_core, emacs, "Lossy")
-    emacs.eval("(advice-add 'eca-chat--send-prompt :override"
-               " (lambda (&rest _) (error \"cannot send\")) '((name . broken)))")
-    hc_core.send(address, "first")
-    time.sleep(2)  # several polls
-    emacs.eval("(advice-remove 'eca-chat--send-prompt 'broken)")
-    return chat_id, address
-
-
-@gap("dotfiles-smc.1")
-def test_a_lost_message_keeps_the_tab_in_error(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-success.LoseMessageLoudly
-    # obligation: transition-edge.Message.waiting.undelivered
-    _, address = lose_a_message(hc_core, emacs_daemon)
-    assert hc_core.get(address)["status"]["state"] == "error"
-
-
-@gap("dotfiles-smc.1")
-def test_a_lost_message_is_not_joined_to_the_next(hc_core: HcCore, emacs_daemon: Emacs) -> None:
-    # obligation: rule-entity-creation.DeliverMessage.1
-    # obligation: transition-terminal.Message.status
-    chat_id, address = lose_a_message(hc_core, emacs_daemon)
-    hc_core.send(address, "second")
-    wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
-    assert prompts(emacs_daemon, chat_id) == ["second"]
 
 
 @gap("dotfiles-smc.2")

@@ -465,9 +465,12 @@ ECA chat "Fix the tests" · idle · no transcript here: instead of hc read, ask 
   chat (herdr.el, starting the tab from the chat's own Emacs, waits for
   that first report). A text sent before the chat is found reports
   `working`, waits up to 30 seconds for the chat (and the tab's
-  labels), then goes; after that it stays in the editor with an error.
-- When Emacs cannot be reached, the text stays in the editor and the
-  state is `error`; press Enter again later.
+  labels), then goes; after that it is lost.
+- A lost message (the chat not found in time, Emacs unreachable, or
+  Emacs failing to pass it on) leaves the tab in `error`, saying why,
+  until a later message reaches the chat: polls do not replace it with
+  `idle`, so a `hc wait` never takes the lost message for a finished
+  turn. The tab keeps no copy of the text: send it again.
 
 #### Stopping, killing and the end of the tab
 

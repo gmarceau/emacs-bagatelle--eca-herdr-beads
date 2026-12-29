@@ -63,6 +63,11 @@ class View:
         """
         return cls(title, "error", None, f"{by} error, retrying: {reason}")
 
+    @classmethod
+    def lost(cls, title: str, reason: str) -> "View":
+        """Return the view of chat `title` when a message did not reach it, for `reason`."""
+        return cls(title, "error", None, f"message not delivered, send it again: {reason}")
+
     def line(self) -> str:
         """Return the status line."""
         return f'ECA chat "{self.title}" · {self.words} · {HINT}'
@@ -82,6 +87,11 @@ class Goatbetween:
     it waits for Emacs (see `submit`), and until Emacs has the text no
     idle is reported, so a poll that began before it cannot end the
     turn it started.
+
+    When a message does not reach the chat, the tab reports an error
+    until a message does: no poll replaces it, so whoever waits on the
+    tab does not take the lost message for a finished turn.  The sender
+    sends it again; the tab keeps no copy.
 
     `announce` reports the tab idle as it starts, before the chat is
     found: herdr.el, starting the tab from the chat's own Emacs, waits
@@ -108,6 +118,8 @@ class Goatbetween:
         self.lock = threading.Lock()
         self.show_lock = threading.Lock()
         self.submitting = 0
+        # What the tab reports while the last message sent did not reach the chat.
+        self.lost: View | None = None
         self.attached = threading.Event()
         self.attach_timeout = attach_timeout
 
@@ -166,12 +178,19 @@ class Goatbetween:
 
         A turn that ended while the chat kept working (ECA sent a queued
         prompt) is reported as a short idle, so the core sees a new turn.
+        After a lost message, the loss is reported instead, except while
+        a submit has the tab reported working.
         """
         self.title = chat.title
         view = View.of(chat)
-        if self.turns is not None and chat.turns > self.turns and view.state != "idle":
-            self.show_status("idle")
+        turn_ended = self.turns is not None and chat.turns > self.turns
         self.turns = chat.turns
+        if self.lost is not None:
+            if not self.submitting:
+                self.show(self.lost)
+            return
+        if turn_ended and view.state != "idle":
+            self.show_status("idle")
         self.show(view)
 
     def step(self) -> bool:
@@ -205,7 +224,8 @@ class Goatbetween:
         otherwise wait on itself until it timed out.  Before the chat is
         found (and the tab labelled), wait for it up to `attach_timeout`
         seconds.  When Emacs fails, or the chat is not found in time, the
-        error shows until the next poll.
+        message is lost: the tab reports an error until a message gets
+        through.
         """
         with self.show_lock:
             self.submitting += 1
@@ -223,9 +243,11 @@ class Goatbetween:
                         failed = err
         finally:
             with self.show_lock:
+                self.lost = None if failed is None else View.lost(
+                    self.title, " ".join(str(failed).split()))
                 self.submitting -= 1
-        if failed is not None:
-            self.show_error(failed)
+        if self.lost is not None:
+            self.show(self.lost)
             return False
         return True
 

@@ -222,13 +222,36 @@ def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEma
     goat, reports = make(fake_emacsclient)
     assert not goat.submit("early")
     assert reports == [osc("Fix", "running"),
-                       View.error("Fix", "no chat to send to yet").osc()]
+                       View.lost("Fix", "no chat to send to yet").osc()]
     fake_emacsclient.answer_chat("Fix", "idle")
     goat.step()
     fake_emacsclient.reset()
     fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
     assert not goat.submit("lost")
-    assert reports[-1] == View.error("Fix", "emacsclient exited 1: can't find socket").osc()
+    assert reports[-1] == View.lost("Fix", "emacsclient exited 1: can't find socket").osc()
+
+
+def test_a_lost_message_is_reported_until_one_gets_through(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    # goatbetween.allium, LoseMessageLoudly and DeliverMessage.
+    goat, reports = make(fake_emacsclient)
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    fake_emacsclient.reset()
+    fake_emacsclient.answer("", "", exit=1, stderr="can't find socket")
+    assert not goat.submit("lost")
+    lost = View.lost("Fix", "emacsclient exited 1: can't find socket").osc()
+    assert reports[-1] == lost
+    fake_emacsclient.reset()
+    fake_emacsclient.answer_chat("Fix", "idle")
+    goat.step()
+    goat.step()
+    assert reports[-1] == lost
+    assert goat.submit("again")
+    assert reports[-1] == osc("Fix", "running")
+    goat.step()
+    assert reports[-1] == osc("Fix", "idle")
 
 
 def test_a_turn_that_ends_while_the_chat_works_reports_a_short_idle(

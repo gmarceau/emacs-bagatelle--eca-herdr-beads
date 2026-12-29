@@ -80,3 +80,30 @@ def test_sends_to_a_busy_chat_are_queued_and_each_turn_ends_in_hc(
     finish_turn(emacs_daemon, chat_id)
     wait_for(lambda: hc_core.find("goat", "idle"), timeout=10)
     assert turns_ended(hc_core, address) == ended + 2
+
+
+def lose_a_message(hc_core: HcCore, emacs: Emacs) -> tuple[str, str]:
+    """Send "first" to a chat while Emacs cannot pass it on; return chat id and tab."""
+    chat_id, address = open_chat(hc_core, emacs, "Lossy")
+    emacs.eval("(advice-add 'eca-chat--send-prompt :override"
+               " (lambda (&rest _) (error \"cannot send\")) '((name . broken)))")
+    hc_core.send(address, "first")
+    time.sleep(2)  # several polls
+    emacs.eval("(advice-remove 'eca-chat--send-prompt 'broken)")
+    return chat_id, address
+
+
+def test_a_lost_message_keeps_the_tab_in_error(hc_core: HcCore, emacs_daemon: Emacs) -> None:
+    # obligation: rule-success.LoseMessageLoudly
+    # obligation: transition-edge.Message.waiting.undelivered
+    _, address = lose_a_message(hc_core, emacs_daemon)
+    assert hc_core.get(address)["status"]["state"] == "error"
+
+
+def test_a_lost_message_is_not_joined_to_the_next(hc_core: HcCore, emacs_daemon: Emacs) -> None:
+    # obligation: rule-entity-creation.DeliverMessage.1
+    # obligation: transition-terminal.Message.status
+    chat_id, address = lose_a_message(hc_core, emacs_daemon)
+    hc_core.send(address, "second")
+    wait_until(lambda: bool(prompts(emacs_daemon, chat_id)), timeout=15)
+    assert prompts(emacs_daemon, chat_id) == ["second"]
