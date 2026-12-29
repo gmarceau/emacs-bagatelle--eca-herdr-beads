@@ -126,26 +126,107 @@ Its program is not a harness: the reported app makes it an agent, and
                                                  (herdr-agents)))
                      "eca")))))
 
+(defmacro gm/bagatelle-herdr-contract-resuming (chats &rest body)
+  "Run BODY where the directories' open ECA chats are CHATS, on the fixture core.
+CHATS maps a directory to the chats `gm/bagatelle-eca-herdr-chats-in'
+answers for it.  The core is the fixture `terminal-list', whose tab t6
+is labelled eca.chat=c1.  Within BODY, `asked' lists the directories
+asked for, `offered' the choices the picker offered, and `prompted'
+the prompts of `read-string'; the picker takes the last choice."
+  (declare (indent 1) (debug t))
+  `(let (asked offered prompted)
+     (gm/bagatelle-herdr-contract-with-core "terminal-list"
+       (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+                  (lambda (directory)
+                    (push directory asked)
+                    (cdr (assoc directory ,chats))))
+                 ((symbol-function 'completing-read)
+                  (lambda (_prompt collection &rest _)
+                    (setq offered (all-completions "" collection))
+                    (car (last offered))))
+                 ((symbol-function 'read-string)
+                  (lambda (prompt &rest _) (push prompt prompted) "typed")))
+         ,@body))))
+
 (ert-deftest gm/bagatelle-herdr-contract/resume-offers-the-directorys-chats ()
   "The resume picker of herdr.el offers the goatbetween's ECA chats.
 It asks `gm/bagatelle-eca-herdr-chats-in' for the directory's chats and
 answers the chosen one's id, which resume passes to the goatbetween."
-  (let (asked offered)
-    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
-               (lambda (directory)
-                 (push directory asked)
-                 '(("c2" "Newer chat" (0 200)) ("c1" "Fix the tests" (0 100)))))
-              ((symbol-function 'completing-read)
-               (lambda (_prompt collection &rest _)
-                 (setq offered (all-completions "" collection))
-                 (car (last offered)))))
-      (let ((herdr-agent-names-file (make-temp-file "bagatelle-names-")))
-        (unwind-protect
-            (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c1"))
-          (delete-file herdr-agent-names-file))))
-    (should (equal asked '("/w")))
+  (gm/bagatelle-herdr-contract-resuming
+      '(("/w" ("c3" "Newer chat" (0 200)) ("c2" "Fix the tests" (0 100))))
+    (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c2"))
+    (should (member "/w" asked))
     (should (= (length offered) 2))
     (should (string-match-p "Newer chat" (car offered)))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-leaves-out-chats-with-a-tab ()
+  "The resume picker leaves out a chat whose goatbetween tab is live.
+The fixture's tab t6 is labelled eca.chat=c1, as a real core reports
+it: herdr.el gives it to us in the entry's tokens."
+  (gm/bagatelle-herdr-contract-resuming
+      '(("/w" ("c1" "Has a tab" (0 300)) ("c2" "Fix the tests" (0 100))))
+    (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "c2"))
+    (should (= (length offered) 1))
+    (should-not (string-match-p "Has a tab" (car offered)))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-with-every-chat-tabbed-is-user-error ()
+  "When every open chat has a tab, resuming says so, and reads nothing.
+herdr.el would otherwise ask for a session reference."
+  (gm/bagatelle-herdr-contract-resuming '(("/w" ("c1" "Has a tab" (0 300))))
+    (let ((err (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
+                             :type 'user-error)))
+      (should (string-match-p "already has a tab" (cadr err))))
+    (should-not offered)
+    (should-not prompted)))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-looks-at-every-directory ()
+  "One directory's chats all tabbed leaves the other directories' chats on offer.
+The dashboard's resume reads among a directory and its worktrees."
+  (gm/bagatelle-herdr-contract-resuming
+      '(("/w" ("c1" "Has a tab" (0 300))) ("/wt" ("c2" "In the worktree" (0 100))))
+    (should (equal (herdr-agent-read-session-among "eca-herdr-goatbetween" '("/w" "/wt"))
+                   '("c2" . "/wt")))
+    (should (= (length offered) 1))))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-without-open-chats-asks-for-a-reference ()
+  "With no open chat at all, herdr.el still asks for a chat's id, as before."
+  (gm/bagatelle-herdr-contract-resuming '()
+    (should (equal (herdr-agent-read-session "eca-herdr-goatbetween" "/w") "typed"))
+    (should prompted)))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-with-an-unreadable-core-fails ()
+  "When the core cannot list its tabs, resuming signals, and offers nothing."
+  (gm/bagatelle-herdr-contract-resuming '(("/w" ("c2" "Fix the tests" (0 100))))
+    (cl-letf (((symbol-function 'herdr-api-terminal-list)
+               (lambda (&rest _) (signal 'herdr-error '("no core")))))
+      (let ((err (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w"))))
+        (should (string-match-p "no core" (error-message-string err)))))
+    (should-not offered)
+    (should-not prompted)))
+
+(ert-deftest gm/bagatelle-herdr-contract/resume-of-other-harnesses-unchanged ()
+  "Another harness's resume picker asks the core nothing."
+  (gm/bagatelle-herdr-contract-resuming '()
+    (cl-letf (((symbol-function 'herdr-api-terminal-list)
+               (lambda (&rest _) (error "The core should not be asked")))
+              ((symbol-function 'herdr-agent-claude-sessions)
+               (lambda (_) '(("s1" "Claude session" (0 1))))))
+      (let ((herdr-agent-harnesses
+             (cons '("claude" :sessions herdr-agent-claude-sessions) herdr-agent-harnesses)))
+        (should (equal (herdr-agent-read-session "claude" "/w") "s1"))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-resume-with-every-chat-tabbed ()
+  "The dashboard's resume (C-u r) says there is no chat to resume, and starts nothing."
+  (require 'herdr-status)
+  (gm/bagatelle-herdr-contract-starting
+    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+               (lambda (_directory) '(("c1" "Has a tab" (0 100)))))
+              ((symbol-function 'herdr-status--worktrees) #'ignore)
+              ((symbol-function 'completing-read)
+               (lambda (&rest _) (error "Nothing should be offered"))))
+      (should-error (herdr-status-new-agent "eca-herdr-goatbetween" "/w" nil t)
+                    :type 'user-error)
+      (should-not awaited))))
 
 (ert-deftest gm/bagatelle-herdr-contract/exited-agent-only-in-all ()
   "An exited Claude is not in the default answer, only in `:all t''s.
@@ -448,7 +529,7 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
   "The dashboard starts and resumes an ECA chat without a terminal too."
   (require 'herdr-status)
   (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
-             (lambda (_directory) '(("c1" "Fix the tests" (0 100)))))
+             (lambda (_directory) '(("c2" "Fix the tests" (0 100)))))
             ((symbol-function 'completing-read)
              (lambda (_prompt collection &rest _)
                (car (all-completions "" collection)))))

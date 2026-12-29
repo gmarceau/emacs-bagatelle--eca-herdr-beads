@@ -640,6 +640,28 @@ surface TabForPeople {
         TabInterrupted(tab) when tab.status = attached
 }
 
+-- herdr.el's resume picker for the goatbetween harness: the dashboard's
+-- C-u r and herdr-agent-read-session. It reads among a directory and,
+-- from the dashboard, the other worktrees of its repository.
+surface ResumeInHerdr {
+    facing person: Terminal
+    context chat: Chat where presence = open and tab = null
+
+    exposes:
+        chat.id
+        chat.title
+
+    @guarantee OffersOnlyChatsWithoutATab
+        -- Offered: the open chats of the sessions whose folders hold one
+        -- of the directories, newest first, less each chat a live tab's
+        -- eca.chat label names. RefuseChatThatHasATab stays the guard
+        -- for a tab that came since. When the directories have open
+        -- chats but each has a tab, the picker says there is none to
+        -- resume rather than ask for an id; with no open chat at all it
+        -- asks for an id, as for a saved chat. When the core cannot list
+        -- its tabs, the picker fails rather than offer every chat.
+}
+
 surface ChatInEca {
     facing server: EcaServer
     context chat: Chat where session = server

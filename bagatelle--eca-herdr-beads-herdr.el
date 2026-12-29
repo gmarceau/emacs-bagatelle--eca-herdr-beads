@@ -43,7 +43,10 @@
 ;; ECA chats like any agent; starting the harness runs
 ;; `eca-herdr-goatbetween --new' (a new chat), and resuming it runs
 ;; `eca-herdr-goatbetween CHAT', offering the live ECA chats of the
-;; directory (`gm/bagatelle-eca-herdr-chats-in').  The program must be
+;; directory (`gm/bagatelle-eca-herdr-chats-in') that have no live
+;; goatbetween tab yet, matched by the tab's eca.chat label
+;; (`gm/bagatelle-herdr-resumable-chats').  When each of them has
+;; one, resuming signals `user-error' rather than ask for a chat id.  The program must be
 ;; on herdr-core's PATH: `task install:goatbetween' puts it there.
 ;; herdr.el starts it without waiting for its first report (advice on
 ;; `herdr-agent-start-session'): the goatbetween reports nothing until
@@ -84,10 +87,43 @@ is the goatbetween's program name.")
  gm/bagatelle-herdr-goatbetween-harness
  :label "ECA"
  :arguments '((start "--new") (resume :reference))
- :sessions #'gm/bagatelle-eca-herdr-chats-in)
+ :sessions #'gm/bagatelle-herdr-resumable-chats)
 
 (add-to-list 'herdr-agent-app-kinds
              (cons "eca" gm/bagatelle-herdr-goatbetween-harness))
+
+(defun gm/bagatelle-herdr--tabbed-chats ()
+  "Return the ids of the ECA chats that have a live goatbetween tab.
+Each is the eca.chat label of a tab herdr-core runs.  A core that
+cannot be asked signals its error: an unfiltered list would offer
+chats whose resume the goatbetween refuses."
+  (delq nil (mapcar (lambda (entry) (alist-get 'eca.chat (alist-get 'tokens entry)))
+                    (herdr-terminal-entries))))
+
+(defun gm/bagatelle-herdr-resumable-chats (directory)
+  "Return the ECA chats of DIRECTORY that resuming may offer.
+They are those of `gm/bagatelle-eca-herdr-chats-in' that have no live
+goatbetween tab: the goatbetween refuses a chat that has one."
+  (let ((tabbed (gm/bagatelle-herdr--tabbed-chats)))
+    (seq-remove (lambda (chat) (member (car chat) tabbed))
+                (gm/bagatelle-eca-herdr-chats-in directory))))
+
+(defun gm/bagatelle-herdr--refuse-when-every-chat-has-a-tab
+    (read kind directories)
+  "Call READ with KIND and DIRECTORIES, unless no ECA chat is left to resume.
+Around advice for `herdr-agent-read-session-among', through which
+herdr.el's resume pickers read.  For the goatbetween harness, when
+DIRECTORIES have open chats but each has a live tab, signal
+`user-error': herdr.el would otherwise ask for a session reference,
+as if the directories had no chat."
+  (when (and (equal kind gm/bagatelle-herdr-goatbetween-harness)
+             (seq-some #'gm/bagatelle-eca-herdr-chats-in directories)
+             (not (seq-some #'gm/bagatelle-herdr-resumable-chats directories)))
+    (user-error "No ECA chat to resume: each open chat already has a tab"))
+  (funcall read kind directories))
+
+(advice-add 'herdr-agent-read-session-among :around
+            #'gm/bagatelle-herdr--refuse-when-every-chat-has-a-tab)
 
 (defun gm/bagatelle-herdr--start-goatbetween-without-waiting
     (start kind name &rest args)

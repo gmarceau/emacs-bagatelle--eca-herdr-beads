@@ -125,15 +125,19 @@ def test_herdr_el_starts_and_resumes_eca_chats(
                      ' (setq eca-chat--custom-title "Renamed"))')
     wait_until(lambda: herdr(herdr_emacs, goat_core, label) == "Renamed", timeout=10)
 
-    # Resume: herdr.el's picker offers the directory's chats; the chosen
+    # Resume: herdr.el's picker offers the directory's chats, less the
+    # renamed one, whose tab the core runs (dotfiles-5px.21); the chosen
     # one's tab follows that chat.
     old_id = json.loads(herdr_emacs.eval('(fake-eca-add-chat "Old chat")'))
-    picked = herdr(herdr_emacs, goat_core,
-                   "(cl-letf (((symbol-function (quote completing-read))"
-                   " (lambda (_p collection &rest _)"
-                   "  (seq-find (lambda (c) (string-match-p \"Old chat\" c))"
-                   "            (all-completions \"\" collection)))))"
-                   f' (herdr-agent-read-session "{HARNESS}" "{project}"))')
+    offered, picked = herdr(herdr_emacs, goat_core,
+                            "(let* ((offered nil)"
+                            "       (picked (cl-letf (((symbol-function (quote completing-read))"
+                            "  (lambda (_p collection &rest _)"
+                            "   (setq offered (all-completions \"\" collection))"
+                            "   (seq-find (lambda (c) (string-match-p \"Old chat\" c)) offered))))"
+                            f'  (herdr-agent-read-session "{HARNESS}" "{project}"))))'
+                            " (list offered picked))")
+    assert len(offered) == 1 and "Old chat" in offered[0]
     assert picked == old_id
     resumed = herdr(herdr_emacs, goat_core,
                     f'(herdr-agent-session-terminal (herdr-agent-resume "{HARNESS}" nil'

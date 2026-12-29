@@ -118,7 +118,7 @@ is recorded only.  Every call goes to `gm/bagatelle-herdr-test-calls'."
   (let ((harness (cdr (assoc "eca-herdr-goatbetween" herdr-agent-harnesses))))
     (should (equal (plist-get harness :label) "ECA"))
     (should (equal (plist-get harness :arguments) '((start "--new") (resume :reference))))
-    (should (eq (plist-get harness :sessions) #'gm/bagatelle-eca-herdr-chats-in)))
+    (should (eq (plist-get harness :sessions) #'gm/bagatelle-herdr-resumable-chats)))
   (should (equal (cdr (assoc "eca" herdr-agent-app-kinds)) "eca-herdr-goatbetween")))
 
 (ert-deftest gm/bagatelle-herdr-goatbetween-harness/started-without-waiting ()
