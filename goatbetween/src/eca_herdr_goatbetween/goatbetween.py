@@ -268,13 +268,13 @@ class Goatbetween:
             if not taken:
                 return
             why = (f"this chat already has herdr tab {taken[0]}"
-                   " (if that tab was attaching too, it is refused as well)")
+                   " (if that herdr tab was attaching too, it is refused as well)")
         self.found = None
         if self.labelled and self.label is not None:
             try:
                 self.label(None)
             except HcError as err:
-                why += f"; and the label eca.chat={chat_id} stays on this tab: {err}"
+                why += f"; and the label eca.chat={chat_id} stays on this herdr tab: {err}"
         raise ChatError(why)
 
     def report(self, chat: ChatState) -> None:

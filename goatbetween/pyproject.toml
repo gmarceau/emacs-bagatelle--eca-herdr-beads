@@ -1,7 +1,7 @@
 [project]
 name = "eca-herdr-goatbetween"
 version = "0.1.0"
-description = "The goatbetween: a herdr-core tab that stands in for an ECA chat"
+description = "The goatbetween: a herdr tab that stands in for an ECA chat"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [

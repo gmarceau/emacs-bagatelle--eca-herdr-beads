@@ -45,13 +45,13 @@ class GoatbetweenApp(cli.Application):
     another herdr tab at once.
 
     A chat that has a live herdr tab already gets no second one: this
-    exits 1, naming that tab, and leaves the chat open.
+    exits 1, naming that herdr tab, and leaves the chat open.
 
-    In a herdr tab, the tab is labelled eca.chat=<the chat's id>
-    and eca.socket=<the core's socket>: ECA's module gm/eca-herdr then
-    runs the chat's shell commands as this herdr tab, so its `hc send`
-    and `hc run` go out as the tab and the notes of what it ran come back
-    here, as the chat's next prompt.
+    When this runs in a herdr tab, it labels that herdr tab
+    eca.chat=<the chat's id> and eca.socket=<the core's socket>: ECA's
+    module gm/eca-herdr then runs the chat's shell commands as this
+    herdr tab, so its `hc send` and `hc run` go out as the herdr tab and
+    the notes of what it ran come back here, as the chat's next prompt.
     """
 
     PROGNAME = "eca-herdr-goatbetween"
