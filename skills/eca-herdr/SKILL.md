@@ -44,6 +44,16 @@ first.
   work later, it reports again only if you ask.
 - `hcs done <bead>...` closes them, and each one's `<bead>-reviewer`. It skips the herdr tab focused in the
   visible Herdr window, which the user is reading: never `--force` that one.
+- `hcs resume <bead> [message]` brings back a bead's child after its herdr
+  tab was closed (by `hcs done` or by the user), with its context: its saved
+  session, in a new herdr tab named after the bead, its parent you. It gets
+  `message` (by default, to wait for the user) and is told to `hc send` its
+  next `REPORT:` to you. Use it when the user has comments on a child's work,
+  instead of launching a new child that knows nothing. It refuses, saying
+  why, when the bead's herdr tab is live (`hc send` it instead) or no session
+  is found; bead authors only, on the host only (no `--on`). It finds the
+  session by a hack, the latest saved transcript that starts with the bead's
+  task: give the `--cwd` the child was launched with.
 - `hcs register`, run from an ECA chat, gives the chat its herdr tab so it
   can lead: see [ECA chats](#eca-chats).
 - It needs `bd` and a beads database in `--cwd`. `hcs` comes with the
@@ -116,7 +126,7 @@ work there, such as yours.
 
 Run `hc machine ls` before launching. A machine listed is a `herdr-smolvm`
 VM the user wants agents confined to: give `--on <machine>` to `hcs launch`
-and `hcs done`, for every member of a team. With several, take the one named `<project folder>-<8 hex
+and `hcs done` (`hcs resume` refuses it, for now), for every member of a team. With several, take the one named `<project folder>-<8 hex
 chars>`, or ask. Never launch on the host instead, not even when the VM
 launch fails or the child is stuck: tell the user and stop.
 

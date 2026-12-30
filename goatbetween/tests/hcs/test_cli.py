@@ -182,14 +182,15 @@ BAD_ARGV = [
     ["launch", "--effort", "bogus", "b1"],  # unknown effort level
     ["wait", "b1"],  # hc wait --children replaces it
     ["hold", "b1"],  # gone: the agent just does not close a herdr tab being read
-    ["resume", "b1"],  # gone: launch a new child on the bead
+    ["resume"],  # missing bead
+    ["resume", "b1", "hi", "b2"],  # one bead, one message
     ["done"],  # missing beads
 ]
 
 
 def prog_of(argv: list[str]) -> str:
     """The command a usage error in `argv` is said for: hcs, or its subcommand."""
-    return f"hcs {argv[0]}" if argv and argv[0] in ("launch", "done", "register") else "hcs"
+    return f"hcs {argv[0]}" if argv and argv[0] in ("launch", "done", "register", "resume") else "hcs"
 
 
 @pytest.mark.parametrize("argv", BAD_ARGV, ids=lambda argv: " ".join(argv) or "<empty>")

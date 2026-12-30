@@ -19,8 +19,8 @@ HARNESSES = ("claude", "eca")
 ONE_BEAD = "that does one bead (task = its name, the bead id and title)"
 
 
-# prelude.md ships beside this module: in the package, a link to the
-# skill's own file in skills/eca-herdr/, which the build copies in.
+# prelude.md and resume.md ship beside this module: in the package, links
+# to the skill's own files in skills/eca-herdr/, which the build copies in.
 HERE = local.path(__file__).dirname
 
 # The program an ECA child's herdr tab runs, found on the hc core's PATH.
@@ -29,6 +29,15 @@ GOATBETWEEN = "eca-herdr-goatbetween"
 
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+# The label `hcs resume` gives a resumed child's herdr tab: the id of the
+# session to resume (Claude's session id, ECA's chat id). A template's
+# command is fixed, so the resume template's command reads it back.
+RESUME_LABEL = "hcs.resume"
+# The shell words of that id, read with hc get in the herdr tab: hc sets a
+# terminal's labels before its command starts.
+RESUMED_ID = ('"$(hc get \"$HC_TERMINAL_ID\" --json | sed -n '
+              f"'s/.*\"{re.escape(RESUME_LABEL)}\":\"\\([^\"]*\\)\".*/\\1/p')\"")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,6 +70,28 @@ class Child:
                    else f"{GOATBETWEEN} --new")
         return " ".join([program, *self.flags()])
 
+    def resumed_description(self) -> str:
+        """The resume template's description: what it runs, then its task."""
+        listed = ", ".join(f"{flag} {value}" for flag, value in self.chosen())
+        what = (f"Claude Code subagent ({listed})" if listed and self.harness == "claude" else
+                "Claude Code subagent" if self.harness == "claude" else "ECA chat")
+        return (f"{what} resumed on the session its {RESUME_LABEL} label names "
+                "(task = a message from whoever resumed it)")
+
+    def resume_template(self) -> str:
+        """The hc template's name that resumes such a child: subagent-claude-opus-resume."""
+        return f"{self.template()}-resume"
+
+    def resume_command(self) -> str:
+        """The shell command line the resumed child's herdr tab runs: Claude
+        Code on the session RESUME_LABEL names, with the model, effort and
+        agent given; or the goatbetween on that ECA chat, which keeps its own
+        model and agent."""
+        if self.harness == "claude":
+            return " ".join(["claude --permission-mode auto", *self.flags(), "--resume",
+                             RESUMED_ID])
+        return f"{GOATBETWEEN} {RESUMED_ID}"
+
     def __str__(self) -> str:
         """What hcs says the child runs, as hcs options: 'claude --model opus'."""
         return " ".join([self.harness, *self.flags()])
@@ -80,6 +111,15 @@ def template_text(child: Child) -> str:
     prelude = cast(str, (HERE / "prelude.md").read("utf-8"))  # str: an encoding is given
     return (f"---\nname: {child.template()}\ndescription: {child.description()}\n"
             f"command: {child.command()}\n---\n{prelude}")
+
+
+def resume_template_text(child: Child) -> str:
+    """The hc template file that resumes `child` (see Child.resume_command):
+    its frontmatter, then resume.md beside this script."""
+    body = cast(str, (HERE / "resume.md").read("utf-8"))  # str: an encoding is given
+    return (f"---\nname: {child.resume_template()}\n"
+            f"description: {child.resumed_description()}\n"
+            f"command: {child.resume_command()}\n---\n{body}")
 
 
 # Lists, one name a line, the Claude Code agents of the machine's home and of

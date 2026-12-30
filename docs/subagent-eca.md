@@ -80,6 +80,7 @@ then exits 1 before it reports, and hc does not send the task:
 | --- | --- |
 | `hcs launch` | Starts one subagent per bead, named after it, in its own herdr tab, and claims the bead for it. With `--name`, it starts a team's reviewer (`<bead>-reviewer`) or its integrator (`integrator`, with no bead), for the skill team-of-n-agents |
 | `hcs done <bead>` | Kills and removes the bead's herdr tab, and the bead's reviewer too |
+| `hcs resume <bead> [message]` | Brings back the bead's child after its herdr tab was closed: its saved session (Claude Code's, or the ECA chat), in a new herdr tab named after the bead, sends it the message, and makes you its parent. Refused when the bead's herdr tab is live or no session is found. It finds the session by a hack, to be replaced: the latest saved transcript whose first message is the bead's task |
 | `hcs register` | Run from an ECA chat, registers the chat with herdr by giving it a herdr tab, so it can lead children. Prints what it did and what works now |
 | `hcs --skill` | Prints how agents are meant to use it |
 

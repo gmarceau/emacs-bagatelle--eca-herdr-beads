@@ -25,13 +25,13 @@ from plumbum import CommandNotFound, cli, colors, local
 from plumbum.cli.application import ShowCompletion, ShowHelp, ShowHelpAll, ShowVersion
 from plumbum.commands.processes import ProcessTimedOut
 
-from eca_herdr_goatbetween import bd, config, harness, herdr
+from eca_herdr_goatbetween import bd, config, harness, herdr, sessions
 from eca_herdr_goatbetween.chat import ChatError
 from eca_herdr_goatbetween.config import HcsSettings
 from eca_herdr_goatbetween.emacs import Emacs, EmacsError
 from eca_herdr_goatbetween.errors import (ChildFailed, CLIError, HcFailed, HerdrError,
                                           ModelLineError, Refusal, UsageError)
-from eca_herdr_goatbetween.harness import EFFORTS, GOATBETWEEN, HARNESSES
+from eca_herdr_goatbetween.harness import EFFORTS, GOATBETWEEN, HARNESSES, RESUME_LABEL
 
 # SKILL.md ships beside this module: in the package, a link to the skill's
 # own file in skills/eca-herdr/, which the build copies in.
@@ -212,6 +212,10 @@ def start(ready: Ready, cwd: str, space_id: str, on: str | None,
     return sent, py_.compact([unsent, unclaimed])
 
 
+NO_CALLER = ("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, run "
+             "`hcs register` first, so children can hc send you their REPORT")
+
+
 def launch(beads: list[str], cwd: str, given: dict[str, str], on: str | None = None,
            name: str | None = None, *, settings: HcsSettings) -> None:
     """One herdr tab per bead via hc run, named after it, each bead's child
@@ -225,8 +229,7 @@ def launch(beads: list[str], cwd: str, given: dict[str, str], on: str | None = N
     unsent or its bead unclaimed (ChildFailed each), or what stopped the
     launch."""
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
-        raise Refusal("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
-                      "run `hcs register` first, so children can hc send you their REPORT")
+        raise Refusal(NO_CALLER)
     units = [(name, beads[0] if beads else None)] if name else [(bead, bead) for bead in beads]
     planned = plan(units, cwd, given, on, Emacs(timeout=settings.eca_timeout))
     refused = [child for child in planned if isinstance(child, ChildFailed)]
@@ -264,6 +267,75 @@ def start_all(to_start: list[Ready], cwd: str, on: str | None,
         elif isinstance(on_path, Exception):
             failed.append(on_path)
     return failed
+
+
+# The task of a resumed child when `hcs resume` is given no MESSAGE.
+RESUME_MESSAGE = "Wait for the user, here in your herdr tab."
+
+
+def saved_session(child: harness.Child, cwd: str, bead: str) -> sessions.Session | None:
+    """The saved session of the child `bead` started in `cwd` (see the module
+    sessions, a hack): Claude Code's or ECA's, as `child` runs."""
+    return (sessions.claude_session(cwd, bead) if child.harness == "claude" else
+            sessions.eca_chat(bead))
+
+
+def no_session(child: harness.Child, cwd: str, bead: str) -> str:
+    """Why `hcs resume` refuses a bead with no saved session (see saved_session)."""
+    where = (f"Claude Code's transcripts in {sessions.claude_projects(cwd)}"
+             if child.harness == "claude" else f"ECA's saved chats in {sessions.eca_chats()}")
+    return (f"{bead}: no session to resume: none of {where} starts with its task, "
+            f"'Your name: {bead}' (a child launched with --harness "
+            f"{'eca' if child.harness == 'claude' else 'claude'}? another --cwd?); "
+            "hcs launch starts a new child")
+
+
+def resume(bead: str, message: str | None, cwd: str, given: dict[str, str],
+           on: str | None = None, *, settings: HcsSettings) -> None:
+    """`hcs resume`: start the saved session of the child `bead` again, in a
+    new herdr tab named `bead`, in its Herdr space, its parent whoever runs
+    this, as `hcs launch` would start it: its harness, model, effort and
+    agent from `given` and the bead's Model: line (see plan; a resumed ECA
+    chat keeps its own model and agent). The session is the latest whose
+    first message is the bead's task (see the module sessions, a hack); the
+    resume template's command finds its id in the herdr tab's label
+    RESUME_LABEL. The child's first message is resume.md, then `message`
+    (default RESUME_MESSAGE). Claims nothing. Prints a line saying what it
+    resumed. Raises a Refusal, saying why, and starts nothing, when there
+    is no caller to report to, with `on` (not yet), when `bead` has a live
+    herdr tab, when its bead is refused as launch refuses it, or when no
+    session is saved: never a new child in its place. Raises ChildFailed
+    when hc run failed or the message was not sent."""
+    if not os.environ.get("HC_TERMINAL_ID"):
+        raise Refusal(NO_CALLER)
+    if on:
+        raise Refusal("hcs resume resumes children on this host only, for now: no --on")
+    if (live := herdr.find(bead)) is not None and live.state == "live":
+        raise Refusal(f"{bead} has a live herdr tab, {live.address}: hc send it instead")
+    [planned] = plan([(bead, bead)], cwd, given, None, Emacs(timeout=settings.eca_timeout))
+    if isinstance(planned, ChildFailed):
+        raise planned
+    child = planned.child
+    session = saved_session(child, cwd, bead)
+    if session is None:
+        raise Refusal(no_session(child, cwd, bead))
+    herdr.write_template(child.resume_template(), harness.resume_template_text(child))
+    space_id = herdr.space(cwd, None, settings.layout_timeout)
+    run = attempt(lambda: herdr.run_bg(
+        "--name", bead, "--cwd", cwd, "--label", f"herdr.space={space_id}",
+        "--label", f"herdr.tab=tab-{bead}", "--label", f"{RESUME_LABEL}={session.id}",
+        child.resume_template(), message or RESUME_MESSAGE))
+    if isinstance(run, Exception):
+        raise ChildFailed(bead, "resume failed", run)
+    print(f"{bead}: resumed {run.address} as {child}, session {session.id} "
+          f"(last worked {session.last:%Y-%m-%d %H:%M} UTC)")
+    if not (run.first_message and run.first_message.sent):
+        reason = run.first_message.reason if run.first_message else None
+        unsent = ChildFailed(bead, f"message NOT sent ({reason}); check `hc read {bead}` "
+                                   "before resending")
+        if child.harness == "eca" and harness.goatbetween_on_path() is False:
+            raise ExceptionGroup("hcs resume", [unsent, Refusal(NOT_ON_PATH)])
+        raise unsent
 
 
 def register(name: str, cwd: str, settings: HcsSettings) -> None:
@@ -506,6 +578,11 @@ class Hcs(_Command):
                          Claims BEAD only when NAME is BEAD.
       hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals,
                          and the BEAD-reviewer of each, if there is one
+      hcs resume [--cwd DIR] [options] BEAD [MESSAGE]
+                         bring back BEAD's child after its herdr tab was closed:
+                         its saved session, in a new herdr tab named BEAD, its
+                         parent you; it gets MESSAGE. Refused when BEAD's herdr
+                         tab is live or no session is found; never a new child.
       hcs register [--name NAME] [--cwd DIR]
                          run from an ECA chat: register the chat with herdr by
                          giving it a herdr tab, a goatbetween, so it can launch
@@ -610,6 +687,39 @@ class Launch(ChildSwitches, _Subcommand):
         if self.name and len(unique) > 1:
             raise self.usage_error("--name takes at most one BEAD")
         launch(unique, str(local.path(self.cwd)), self.given(), self.on, self.name,
+               settings=config.load().hcs)
+        return 0
+
+
+@Hcs.subcommand("resume")
+class Resume(ChildSwitches, _Subcommand):
+    """Bring back the child of BEAD whose herdr tab was closed, with its
+    context: its saved session, in a new herdr tab named BEAD.
+
+    Its parent is now you: it gets MESSAGE (default: to wait for the user),
+    after a note to hc send its REPORT to you. --harness, --model, --effort
+    and --agent come from the command line, else the bead's Model: line, as
+    for launch; a resumed ECA chat keeps its own model and agent.
+
+    The session is found by a hack, to be replaced: the latest of the
+    harness's saved transcripts (Claude Code's for --cwd, or ECA's) whose
+    first message is the task hcs launch gave BEAD. Refused, saying why,
+    never a new child in its place: when BEAD has a live herdr tab, when no
+    session is found, with --on (not yet). Bead authors only, not a
+    BEAD-reviewer or the integrator; the bead is not claimed again.
+    """
+
+    USAGE = "    {progname} [SWITCHES] BEAD [MESSAGE]\n"
+
+    on = cli.SwitchAttr[str | None]("--on", str, argname="MACHINE",
+                                    help="refused: hcs resume runs children on this host only")
+    cwd = cli.SwitchAttr(
+        "--cwd", str, argname="DIR", default=".",
+        help="the working directory the child was launched with (default: here)")
+
+    def main(self, bead: str, message: str = "") -> int:
+        """Resume BEAD's child."""
+        resume(bead, message or None, str(local.path(self.cwd)), self.given(), self.on,
                settings=config.load().hcs)
         return 0
 
