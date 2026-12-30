@@ -20,9 +20,6 @@ from eca_herdr_goatbetween.errors import HcFailed, HerdrError
 
 _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
-# Seconds `hc connect` has to give the Herdr layout.
-LAYOUT_TIMEOUT = 30.0
-
 
 class _Payload(BaseModel):
     """A JSON object hc prints: frozen, its fields not named here ignored."""
@@ -192,6 +189,17 @@ def get(terminal: str) -> Terminal:
     return call(Terminal, "get", terminal)
 
 
+def find(terminal: str) -> Terminal | None:
+    """`hc get`: the terminal at address `terminal`, or None when hc has none
+    (not_found); HcFailed when hc fails otherwise."""
+    try:
+        return get(terminal)
+    except HcFailed as err:
+        if err.kind == "not_found":
+            return None
+        raise
+
+
 def ls(*args: str) -> list[Terminal]:
     """`hc ls` with `args` (such as --label KEY=VALUE): the live terminals."""
     return call(Terminals, "ls", *args).terminals
@@ -217,14 +225,14 @@ def run_bg(*args: str) -> Started:
     return call(Started, "run", "--bg", *args)
 
 
-def herdr_layout(on: str | None) -> Layout:
+def herdr_layout(on: str | None, timeout: float) -> Layout:
     """The machine's Herdr layout: its core's 'herdr-app' document, read (never
-    written) with doc.get over `hc connect`. Raises HerdrError when it can't
-    be read."""
+    written) with doc.get over `hc connect`, which has `timeout` seconds.
+    Raises HerdrError when it can't be read."""
     where = f" on {on}" if on else ""
     params = {"name": "herdr-app", **({"on": on} if on else {})}
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "doc.get", "params": params})
-    ran = run_hc(["connect"], stdin=request + "\n", timeout=LAYOUT_TIMEOUT)
+    ran = run_hc(["connect"], stdin=request + "\n", timeout=timeout)
     if ran.code != 0:
         raise HerdrError(f"cannot read the Herdr layout{where}: hc connect exited {ran.code}: "
                          f"{ran.err.strip()}")
@@ -253,19 +261,18 @@ def first_terminal(node: Node) -> str | None:
     return next(filter(None, map(first_terminal, node.children)), None)
 
 
-def space(cwd: str, on: str | None) -> str:
+def space(cwd: str, on: str | None, layout_timeout: float) -> str:
     """The Herdr space id for children working in cwd: the first space (in
     Herdr's order) whose first terminal is now in the same project (git root of
     cwd, else cwd), else a fixed id made from the project, which Herdr turns
     into a new space, the same one for the next child."""
     wanted = project(cwd, on)
-    for spc in herdr_layout(on).spaces:
+    for spc in herdr_layout(on, layout_timeout).spaces:
         terminal = next(filter(None, (first_terminal(tab.root) for tab in spc.tabs)), None)
         if not terminal:
             continue
-        try:
-            got = get(address(terminal, on))
-        except HcFailed:
+        got = find(address(terminal, on))
+        if got is None:
             continue
         where = (got.foreground and got.foreground.cwd) or got.cwd  # live, else start
         if where and project(where, on) == wanted:

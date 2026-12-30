@@ -13,14 +13,13 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.input.base import PipeInput
 from prompt_toolkit.output import DummyOutput
 
+from eca_herdr_goatbetween import state as gb
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
-from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween import state as gb
 from eca_herdr_goatbetween.osc import title
 from eca_herdr_goatbetween.own_tab import OwnTab
 from eca_herdr_goatbetween.state import View
-from tests.support import FakeEmacsclient, wait_until
+from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
@@ -37,8 +36,8 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
 
     async def main(pipe: PipeInput) -> int:
         with create_app_session(input=pipe, output=DummyOutput()):
-            return await tab.run(Chats(Emacs(client=fake.path)), chat, "/w", out,
-                                 interval=0.05, own=own)
+            return await tab.run(Chats(emacs(client=fake.path)), chat, "/w", out,
+                                 interval=0.05, own=own, attach_timeout=ATTACH_TIMEOUT)
 
     with create_pipe_input() as pipe:
         driver = threading.Thread(target=drive, args=(pipe,))

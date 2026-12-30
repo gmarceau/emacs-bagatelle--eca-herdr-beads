@@ -6,9 +6,8 @@ import time
 from prompt_toolkit.input.base import PipeInput
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
-from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.state import Goatbetween, View
-from tests.support import FakeEmacsclient, wait_until
+from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs, wait_until
 from tests.unit.test_state import osc
 from tests.unit.test_tab import run_tab
 
@@ -17,7 +16,7 @@ class HeldChats(Chats):
     """Chats whose poll answers `answer`, and waits for `release` while `hold` is set."""
 
     def __init__(self) -> None:
-        super().__init__(Emacs(client="/nonexistent"))
+        super().__init__(emacs(client="/nonexistent"))
         self.answer = ChatState("Fix", "running", 0)
         self.polling = threading.Event()
         self.release = threading.Event()
@@ -42,7 +41,7 @@ def test_a_turn_end_shows_while_a_message_is_handed_to_emacs() -> None:
     lock: the core still sees the turn before it end."""
     reports: list[str] = []
     chats = HeldChats()
-    goat = Goatbetween(chats, "Fix", "/w", reports.append)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append, attach_timeout=ATTACH_TIMEOUT)
     goat.step()
     assert reports == [osc("Fix", "running")]
     chats.hold = True
@@ -66,7 +65,7 @@ def test_a_turn_end_read_before_a_send_does_not_end_its_turn() -> None:
     reports: list[str] = []
     chats = HeldChats()
     chats.answer = ChatState("Fix", "idle", 0)
-    goat = Goatbetween(chats, "Fix", "/w", reports.append)
+    goat = Goatbetween(chats, "Fix", "/w", reports.append, attach_timeout=ATTACH_TIMEOUT)
     goat.step()
     chats.hold = True
     chats.answer = ChatState("Fix", "running", 1)

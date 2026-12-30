@@ -22,16 +22,6 @@ from eca_herdr_goatbetween.own_tab import HcError
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 
-# Seconds a send that arrives before the chat is found waits for it.
-ATTACH_TIMEOUT = 30.0
-
-# Seconds herdr-core holds a template's first message for the herdr
-# tab's first report (hc 0.1.23; it cannot be changed).  A new chat's
-# herdr tab reports within two answers of Emacs (the create, then a
-# poll), each at most `EMACS_TIMEOUT`, and one of hc (the label), at
-# most `HC_TIMEOUT`, or ends: well within this.
-HC_FIRST_MESSAGE_LIMIT = 60.0
-
 # Seconds a closing herdr tab waits for Emacs to answer the close: `hc
 # kill` sends SIGTERM half a second after the hangup and SIGKILL after
 # a second.  A busy Emacs gets the close later all the same.
@@ -134,9 +124,8 @@ class Goatbetween:
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
                  label: Callable[[str | None], None] | None = None,
-                 others: Callable[[str], list[str]] | None = None,
-                 attach_timeout: float = ATTACH_TIMEOUT, model: str = "",
-                 agent: str = "") -> None:
+                 others: Callable[[str], list[str]] | None = None, *,
+                 attach_timeout: float, model: str = "", agent: str = "") -> None:
         self.chats = chats
         self.chat = chat
         self.cwd = cwd

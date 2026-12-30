@@ -2,9 +2,13 @@
 
 import os
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
+from misty_config import load as load_config
 
+from eca_herdr_goatbetween import cli, config, hcs
 from eca_herdr_goatbetween.cli import GoatbetweenApp
 from tests.support import GOATBETWEEN, FakeEmacsclient
 
@@ -89,3 +93,41 @@ def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
     [create] = [call for call in fake_emacsclient.calls() if "goatbetween-create" in call[-1]]
     assert create[-1].startswith('(gm/bagatelle-goatbetween-create "/w" "')
     assert create[-1].endswith('" "m9" "plan")')
+
+
+BAD_SETTINGS = """\
+goatbetween: {emacs_timeout: 25, hc_timeout: 10, attach_timeout: 30}
+hcs: {eca_timeout: 30, layout_timeout: 30, claim_timeout: 60, register_timeout: 30}
+"""
+
+
+def bad_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """config.load reads `BAD_SETTINGS`, whose goatbetween timeouts add up
+    past what hc waits for a new herdr tab's first report."""
+    (tmp_path / "default.yml").write_text(BAD_SETTINGS)
+    monkeypatch.setattr(config, "load",
+                        lambda: load_config(tmp_path, config.Settings))
+
+
+def test_bad_settings_are_said_on_stderr_exit_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    bad_settings(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "argv", ["eca-herdr-goatbetween", "--new"])
+    with pytest.raises(SystemExit) as exit_:
+        cli.main()
+    assert exit_.value.code == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("eca-herdr-goatbetween: bad settings: ")
+    assert "must stay under" in err  # pydantic's lines, after misty-config's
+
+
+def test_hcs_says_bad_settings_on_stderr_exit_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    bad_settings(monkeypatch, tmp_path)
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    assert hcs.main(["hcs", "launch", "b1"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("hcs: bad settings: ")
+    assert "must stay under" in err  # pydantic's lines, after misty-config's

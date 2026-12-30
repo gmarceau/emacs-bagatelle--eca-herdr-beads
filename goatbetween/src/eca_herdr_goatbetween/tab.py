@@ -52,14 +52,14 @@ class Tab:
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, out: TextIO,
                  interval: float = 1.0, own: OwnTab | None = None, model: str = "",
-                 agent: str = "") -> None:
+                 agent: str = "", *, attach_timeout: float) -> None:
         self.loop = asyncio.get_running_loop()
         self.out = out
         self.interval = interval
         self.goat = Goatbetween(chats, chat, cwd, self.emit,
                                 label=None if own is None else own.label,
                                 others=None if own is None else own.others,
-                                model=model, agent=agent)
+                                attach_timeout=attach_timeout, model=model, agent=agent)
         # Naming the output keeps prompt_toolkit off its path for a dumb
         # terminal (TERM=dumb), which runs an app other than
         # `session.app`, so the herdr tab could never close its editor.
@@ -234,7 +234,8 @@ class Tab:
 
 
 async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: float = 1.0,
-              own: OwnTab | None = None, model: str = "", agent: str = "") -> int:
+              own: OwnTab | None = None, model: str = "", agent: str = "", *,
+              attach_timeout: float) -> int:
     """Run the herdr tab of `chat` until the chat is gone; return the exit code.
 
     A `chat` of None is a new chat, created when the herdr tab starts,
@@ -245,4 +246,5 @@ async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: f
     tab hung up or left it (Ctrl-D), 1 when Emacs refused to attach or
     the chat has a herdr tab already.
     """
-    return await Tab(chats, chat, cwd, out, interval, own, model, agent).run()
+    return await Tab(chats, chat, cwd, out, interval, own, model, agent,
+                     attach_timeout=attach_timeout).run()

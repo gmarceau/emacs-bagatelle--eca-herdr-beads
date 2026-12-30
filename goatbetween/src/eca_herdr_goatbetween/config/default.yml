@@ -1,0 +1,22 @@
+# The settings of eca-herdr-goatbetween and hcs, in seconds. Override any
+# of them in local.yml beside this file (gitignored): it is deep-merged
+# over this one. A value '${VAR}' is the environment variable VAR.
+
+goatbetween:
+  # Emacs has this long to answer a call; past it, it is taken for hung.
+  emacs_timeout: 10
+  # hc has this long to answer the goatbetween (a label, a listing).
+  hc_timeout: 10
+  # A send that arrives before the chat is found waits this long for it.
+  attach_timeout: 30
+
+hcs:
+  # Emacs has this long to say which models and agents ECA offers.
+  eca_timeout: 30
+  # hc connect has this long to give the Herdr layout.
+  layout_timeout: 30
+  # bd has this long to claim a bead for its child.
+  claim_timeout: 60
+  # hcs register waits this long for the goatbetween to find its chat
+  # (Emacs may wait emacs_timeout for each ECA server).
+  register_timeout: 30

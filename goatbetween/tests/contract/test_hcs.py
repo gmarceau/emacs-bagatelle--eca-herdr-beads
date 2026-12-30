@@ -111,10 +111,11 @@ def test_a_launched_task_names_its_sender(
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1")
-    # No beads database in tmp_path: the claim fails, said on the line.
-    assert out == (f"w1: started {goat_core.get('w1')['address']} as eca; "
-                   "bead NOT claimed: Error: no beads database found\n")
+    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
+              exit=1)
+    # No beads database in tmp_path: the claim fails, said after the started line.
+    assert out == (f"w1: started {goat_core.get('w1')['address']} as eca\n"
+                   "w1: bead NOT claimed: Error: no beads database found\n")
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     body = PRELUDE.read_text()
     assert fake_emacsclient.submitted() == [first_message(lead, body, "Your name: w1\nBead: w1")]
@@ -135,7 +136,7 @@ def test_a_team_launches_by_name_and_done_closes_a_bead_with_its_reviewer(
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
     eca = ("launch", "--harness", "eca", "--cwd", str(tmp_path))
 
-    hcs(as_lead, tmp_path, *eca, "w1")
+    hcs(as_lead, tmp_path, *eca, "w1", exit=1)  # its claim fails: no beads database
     out = hcs(as_lead, tmp_path, *eca, "--name", "w1-reviewer", "w1")
     assert out == f"w1-reviewer: started {goat_core.get('w1-reviewer')['address']} as eca\n"
     out = hcs(as_lead, tmp_path, *eca, "--name", "integrator")
@@ -164,7 +165,7 @@ def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_se
 
     out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
               exit=1)
-    assert "but task NOT sent (it exited before it was ready)" in out
+    assert "w1: task NOT sent (it exited before it was ready)" in out
     assert fake_emacsclient.submitted() == []
 
 
@@ -177,7 +178,7 @@ def test_a_launch_whose_goatbetween_is_not_installed_says_how_to_install_it(
 
     out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
               exit=1)
-    assert "but task NOT sent (it exited before it was ready)" in out
+    assert "w1: task NOT sent (it exited before it was ready)" in out
     assert "eca-herdr-goatbetween is not on the hc core's PATH" in out
     assert "uv tool install" in out
 

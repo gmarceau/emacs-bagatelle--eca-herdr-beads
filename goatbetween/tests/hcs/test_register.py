@@ -2,8 +2,9 @@
 gives itself a herdr tab, a goatbetween, and the output says what was done.
 
 hc is never run: herdr.hc is a stub answering by hc command, with a list of
-answers for `get` (one per poll). space() and missing_goatbetween() are
-stubbed too; time.sleep does nothing.
+answers for `get` (one per poll). space() and goatbetween_on_path() are
+stubbed too; time.sleep does nothing. register raises when it refuses:
+`give` runs it through hcs.outcome, as main does, for what the user sees.
 """
 
 from collections.abc import Mapping
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from eca_herdr_goatbetween import harness, herdr
+from tests.support import HCS_SETTINGS
 
 LS_EMPTY: dict[str, Any] = {"terminals": []}
 RUN_OK: dict[str, Any] = {"address": "t5"}
@@ -54,27 +56,30 @@ def chat(monkeypatch: pytest.MonkeyPatch, hcs: ModuleType) -> ModuleType:
     goatbetween installed, and no real sleeping."""
     monkeypatch.setenv("ECA_CHAT_ID", "c1")
     monkeypatch.setenv("HC_TERMINAL_ID", "")
-    monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
-    monkeypatch.setattr(harness, "missing_goatbetween", lambda: None)
+    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
+    monkeypatch.setattr(harness, "goatbetween_on_path", lambda: True)
     monkeypatch.setattr(hcs.time, "sleep", lambda seconds: None)
     return hcs
 
 
 def give(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-         stub: StubHC, name: str = "orchestrator", **kwargs: Any) -> tuple[bool, str]:
-    """Run register from /proj with hc stubbed by `stub`; what it returned and printed."""
+         stub: StubHC, name: str = "orchestrator", **settings: Any) -> tuple[bool, str]:
+    """Run register from /proj with hc stubbed by `stub`, and the shipped
+    settings but for `settings`; whether it registered, and what it printed."""
     monkeypatch.setattr(herdr, "hc", stub)
-    returned = hcs.register(name, "/proj", **kwargs)
-    return returned, capsys.readouterr().out
+    given = HCS_SETTINGS.model_copy(update=settings)
+    code = hcs.outcome(lambda: hcs.register(name, "/proj", given) or 0)
+    return code == 0, capsys.readouterr().out
 
 
 def test_main_routes_register(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """`hcs register` needs no argument: name orchestrator, cwd here; exit 1 on refusal."""
     got: list[tuple[str, str]] = []
 
-    def register(name: str, cwd: str) -> bool:
+    def register(name: str, cwd: str, settings: Any) -> None:
         got.append((name, cwd))
-        return len(got) > 1
+        if len(got) == 1:
+            raise hcs.Refusal("no")
 
     monkeypatch.setattr(hcs, "register", register)
     assert hcs.main(["hcs", "register"]) == 1
@@ -154,11 +159,12 @@ def test_refused_when_the_chat_has_a_herdr_tab(
 def test_refused_without_the_goatbetween(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(harness, "missing_goatbetween", lambda: "  it is not on the PATH")
+    monkeypatch.setattr(harness, "goatbetween_on_path", lambda: False)
     stub = StubHC()
     returned, out = give(chat, monkeypatch, capsys, stub)
     assert not returned
-    assert out == "it is not on the PATH\n"
+    assert out.startswith("eca-herdr-goatbetween is not on the hc core's PATH, so no herdr "
+                          "tab can start it: install it (uv tool install")
     assert stub.runs() == []
 
 
@@ -185,7 +191,7 @@ def test_gives_up_after_the_timeout(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     stub = StubHC(gets=[LIVE])
-    returned, out = give(chat, monkeypatch, capsys, stub, timeout=0)
+    returned, out = give(chat, monkeypatch, capsys, stub, register_timeout=0)
     assert not returned
     assert "has not found this chat within 0 s" in out
     assert "hc kill t5" in out

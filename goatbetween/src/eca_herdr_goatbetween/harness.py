@@ -7,12 +7,12 @@ import shlex
 from collections.abc import Sequence
 from typing import cast
 
-from plumbum import CommandNotFound, local
+from plumbum import local
 
 from eca_herdr_goatbetween import herdr
-from eca_herdr_goatbetween.chat import ChatError, Chats, Choices
-from eca_herdr_goatbetween.emacs import Emacs, EmacsError
-from eca_herdr_goatbetween.errors import HarnessError, HcFailed
+from eca_herdr_goatbetween.chat import Chats, Choices
+from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.errors import HarnessError
 
 HARNESSES = ("claude", "eca")
 
@@ -26,8 +26,6 @@ HERE = local.path(__file__).dirname
 # The program an ECA child's herdr tab runs, found on the hc core's PATH.
 GOATBETWEEN = "eca-herdr-goatbetween"
 
-GOATBETWEEN_INSTALL = ("uv tool install 'git+https://github.com/gmarceau/"
-                       "emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'")
 
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -99,32 +97,20 @@ true
 
 def claude_agents(cwd: str, on: str | None) -> list[str]:
     """The Claude Code agents a child working in cwd on the machine can be
-    (see CLAUDE_AGENTS_SH), read there with hc exec. Raises HarnessError when
-    hc can't run the listing."""
-    try:
-        ran = herdr.exec_on(on, "sh", "-c", CLAUDE_AGENTS_SH, "sh", cwd)
-    except HcFailed as err:
-        raise HarnessError(f"cannot list Claude Code's agents: {err.message}") from err
+    (see CLAUDE_AGENTS_SH), read there with hc exec. Raises HcFailed when hc
+    can't run the listing, HarnessError when the listing fails."""
+    ran = herdr.exec_on(on, "sh", "-c", CLAUDE_AGENTS_SH, "sh", cwd)
     if ran.code != 0:
-        raise HarnessError(f"cannot list Claude Code's agents: the listing exited {ran.code}")
+        raise HarnessError(f"the listing of Claude Code's agents exited {ran.code}")
     text = base64.b64decode(ran.stdout).decode()
     return sorted({line.strip().strip("'\"") for line in text.splitlines() if line.strip()})
 
 
-# Seconds Emacs has to say which models and agents ECA offers.
-ECA_TIMEOUT = 30.0
-# The Emacs hcs asks: the default server, by the emacsclient on PATH.
-EMACS = Emacs(timeout=ECA_TIMEOUT)
-
-
-def eca_choices(cwd: str) -> Choices:
+def eca_choices(cwd: str, emacs: Emacs) -> Choices:
     """The models and agents ECA's session for cwd offers a new chat, asked of
-    Emacs (gm/bagatelle-goatbetween-choices). Raises HarnessError when Emacs
-    or ECA can't say."""
-    try:
-        return Chats(EMACS).call(Choices, "choices", cwd)
-    except (ChatError, EmacsError, CommandNotFound, OSError) as err:
-        raise HarnessError(str(err)) from err
+    `emacs` (gm/bagatelle-goatbetween-choices). ChatError, EmacsError and
+    plumbum's CommandNotFound go to the caller."""
+    return Chats(emacs).call(Choices, "choices", cwd)
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -148,46 +134,35 @@ def close_to(value: str, known: Sequence[str]) -> str:
     return f"{', '.join(close)} (closest of {len(known)})"
 
 
-def refusal(child: Child, cwd: str, on: str | None) -> str | None:
-    """Why `child` can't be started, or None. Checks what can be checked
-    before any herdr tab starts: Claude's agent, ECA's model and agent."""
+def check(child: Child, cwd: str, on: str | None, emacs: Emacs) -> None:
+    """Check what can be checked before any herdr tab starts: Claude's agent,
+    ECA's model and agent (asked of `emacs`). Raises HarnessError, saying
+    why, when `child` can't be started; what fails while asking goes to the
+    caller."""
     if child.harness == "eca":
         if on:  # a goatbetween needs the host's Emacs
-            return "no ECA children on a machine: use --harness claude"
+            raise HarnessError("no ECA children on a machine: use --harness claude")
         if child.effort:
-            return "no --effort with --harness eca: ECA's variants differ per model"
+            raise HarnessError("no --effort with --harness eca: ECA's variants differ per model")
         if not (child.model or child.agent):
-            return None
-        try:
-            choices = eca_choices(cwd)
-        except HarnessError as err:
-            return f"cannot ask ECA which models and agents it has: {err}"
+            return
+        choices = eca_choices(cwd, emacs)
         for flag, value, known in (("model", child.model, choices.models),
                                    ("agent", child.agent, choices.agents)):
             if value and value not in known:
-                return (f"no ECA {flag} {value}; ECA's session for {cwd} has: "
-                        f"{close_to(value, known)}")
-        return None
+                raise HarnessError(f"no ECA {flag} {value}; ECA's session for {cwd} has: "
+                                   f"{close_to(value, known)}")
+        return
     if child.agent:
         known = claude_agents(cwd, on)
         if child.agent not in known:
             where = f" on {on}" if on else ""
-            return (f"no Claude Code agent {child.agent}{where}; there are: "
-                    f"{close_to(child.agent, known)}")
-    return None
+            raise HarnessError(f"no Claude Code agent {child.agent}{where}; there are: "
+                               f"{close_to(child.agent, known)}")
 
 
-def missing_goatbetween() -> str | None:
-    """A hint when the hc core can't find the goatbetween on its PATH (hc
-    exec runs with the core's environment, as the template's command does),
-    else None. None too when hc itself fails: then nobody knows."""
-    try:
-        found = herdr.exec_on(None, "which", GOATBETWEEN)
-    except HcFailed:
-        return None
-    if found.code == 0:
-        return None
-    return (f"  {GOATBETWEEN} is not on the hc core's PATH, so no herdr tab can start it: "
-            f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
-            "or restart the core from a shell that finds it")
-
+def goatbetween_on_path() -> bool:
+    """Whether the hc core finds the goatbetween on its PATH (hc exec runs
+    with the core's environment, as the template's command does). HcFailed
+    when hc can't say."""
+    return herdr.exec_on(None, "which", GOATBETWEEN).code == 0

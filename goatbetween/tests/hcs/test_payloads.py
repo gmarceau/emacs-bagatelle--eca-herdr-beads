@@ -1,10 +1,13 @@
 """What hcs makes of payloads that are not what it expects, and how a
-CLIError ends hcs: one line on stderr, exit 2 (dotfiles-zzd)."""
+failure ends hcs: one line on stderr, exit 2; a bug, in a traceback
+(dotfiles-zzd)."""
 
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from plumbum import local
 
 from eca_herdr_goatbetween import bd, herdr
 from eca_herdr_goatbetween.errors import HcFailed, HerdrError
@@ -62,7 +65,7 @@ def test_a_failure_hcs_cannot_go_on_from_is_one_line_on_stderr_exit_2(
     monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "write_template", lambda name, text: None)
 
-    def space(cwd: str, on: str | None) -> str:
+    def space(cwd: str, on: str | None, timeout: float) -> str:
         raise HerdrError("cannot read the Herdr layout: hc connect exited 1: no server")
 
     monkeypatch.setattr(herdr, "space", space)
@@ -70,6 +73,46 @@ def test_a_failure_hcs_cannot_go_on_from_is_one_line_on_stderr_exit_2(
     out, err = capsys.readouterr()
     assert (out, err) == ("", "hcs: cannot read the Herdr layout: hc connect exited 1: "
                               "no server\n")
+
+
+def test_hc_not_on_path_is_one_line_on_stderr_exit_2(
+    hcs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """plumbum's own CommandNotFound, from the real run_hc: said, no traceback."""
+    with local.env(PATH=str(tmp_path)):
+        assert hcs.main(["hcs", "done", "x"]) == 2
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", "hcs: hc not found on PATH\n")
+
+
+def test_hc_connect_past_its_timeout_is_one_line_on_stderr_exit_2(
+    hcs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The layout read past its timeout: plumbum's ProcessTimedOut, said."""
+    slow = tmp_path / "hc"
+    slow.write_text("#!/bin/sh\nexec /bin/sleep 5\n")
+    slow.chmod(0o755)
+    with local.env(PATH=str(tmp_path)):
+        assert hcs.outcome(lambda: herdr.herdr_layout(None, 0.2) and 0) == 2
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", "hcs: hc gave no answer in time: hc connect\n")
+
+
+def test_a_bug_in_hcs_still_ends_in_a_traceback(hcs: ModuleType) -> None:
+    """Only FAILURES are said; anything else is a bug, and goes on as itself,
+    alone or in a group of children's failures."""
+    def bug() -> int:
+        raise TypeError("a bug")
+
+    with pytest.raises(TypeError):
+        hcs.outcome(bug)
+
+    def group() -> int:
+        raise ExceptionGroup("hcs launch", [HerdrError("said"), TypeError("a bug")])
+
+    with pytest.raises(ExceptionGroup) as raised:
+        hcs.outcome(group)
+    assert [type(err) for err in raised.value.exceptions] == [TypeError]
 
 
 def test_options_may_follow_the_bead_names(
@@ -80,9 +123,8 @@ def test_options_may_follow_the_bead_names(
     got: list[Any] = []
 
     def launch(beads: list[str], cwd: str, given: Any, on: str | None,
-               name: str | None = None) -> bool:
+               name: str | None = None, *, settings: Any) -> None:
         got.append((beads, given, on))
-        return True
 
     monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "b1", "--model", "opus", "b2", "--on", "vm"]) == 0

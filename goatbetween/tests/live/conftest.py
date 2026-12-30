@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from eca_herdr_goatbetween.emacs import Emacs
-from tests.support import HC, REPO, env_flag
+from tests.support import HC, REPO, emacs, env_flag
 
 FAKE_ECA = Path(__file__).resolve().parent / "fake-eca"
 
@@ -66,7 +66,7 @@ def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
             if daemon.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("the Emacs daemon did not start")
             time.sleep(0.1)
-        yield Emacs(socket=socket)
+        yield emacs(socket=socket)
     finally:
         if daemon is not None:
             daemon.terminate()

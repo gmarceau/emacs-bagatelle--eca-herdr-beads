@@ -167,7 +167,20 @@ They come in three layers, in `goatbetween/tests/`:
 `hcs`'s own unit tests are in `goatbetween/tests/hcs/`, run by `task
 test`. They never run hc or bd: they stub `herdr.hc` (one JSON call),
 `herdr.run_hc` (every hc command), `bd.run_bd` (every bd command), or the
-module function a test is not about.
+module function a test is not about. `launch`, `finish` and `register`
+raise what failed; the tests run them through `hcs.outcome`, the one
+place that says errors, as `main` does, and check what the user would
+see and the exit code.
+
+### Settings
+
+The goatbetween's and `hcs`'s timeouts are settings, read with
+[misty-config](https://github.com/gmarceau/misty-config-py) from
+`goatbetween/src/eca_herdr_goatbetween/config/default.yml`, which says
+what each one is, deep-merged with a `local.yml` beside it when there is
+one (git ignores it). Each entry point loads them once and passes them
+down; bad settings are said on stderr, exit 2. The tests use the
+shipped ones (`tests/support.py`).
 
 ### The fake emacsclient
 

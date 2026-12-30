@@ -18,11 +18,26 @@ from typing import Any, Literal
 
 from plumbum import ProcessExecutionError, local
 
+from eca_herdr_goatbetween import config
+from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.osc import report
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
+# The goatbetween's settings as shipped (config/default.yml), and local.yml
+# when there is one.
+SETTINGS = config.load().goatbetween
+ATTACH_TIMEOUT = SETTINGS.attach_timeout
+# hcs's settings as shipped.
+HCS_SETTINGS = config.load().hcs
+HC_TIMEOUT = SETTINGS.hc_timeout
+
+
+def emacs(client: str = "emacsclient", socket: str | None = None,
+          timeout: float = SETTINGS.emacs_timeout) -> Emacs:
+    """An Emacs with the shipped emacs_timeout unless `timeout` is given."""
+    return Emacs(client, socket, timeout=timeout)
 # This checkout's eca-herdr skill: the prelude hcs writes into every
 # template, the body after its frontmatter.
 SKILL = REPO / "skills" / "eca-herdr"

@@ -8,12 +8,12 @@ from collections.abc import Callable
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState, decode, elisp_string
-from eca_herdr_goatbetween.emacs import Emacs, EmacsError
-from tests.support import FakeEmacsclient, wait_until
+from eca_herdr_goatbetween.emacs import EmacsError
+from tests.support import FakeEmacsclient, emacs, wait_until
 
 
 def chats(fake: FakeEmacsclient) -> Chats:
-    return Chats(Emacs(client=fake.path, socket="/tmp/s"))
+    return Chats(emacs(client=fake.path, socket="/tmp/s"))
 
 
 def test_elisp_string_escapes_quotes_and_backslashes() -> None:
@@ -48,7 +48,7 @@ def test_attach_has_the_time_ecas_servers_may_take(fake_emacsclient: FakeEmacscl
     fake_emacsclient.answer_json("goatbetween-open-limit", {"seconds": 3})
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"}, sleep=0.4)
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c2"}, sleep=0.4)
-    slow = Chats(Emacs(client=fake_emacsclient.path, timeout=0.2))
+    slow = Chats(emacs(client=fake_emacsclient.path, timeout=0.2))
     assert slow.attach("Fix", "/w") == "c1"
     with pytest.raises(EmacsError, match="no answer within 0.2 s"):
         slow.create("/w")

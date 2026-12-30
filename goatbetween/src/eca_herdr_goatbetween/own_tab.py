@@ -10,16 +10,13 @@ convention, with no file between them: the goatbetween labels it
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from plumbum import CommandNotFound
 from plumbum.commands.processes import ProcessTimedOut
 from pydantic import ValidationError
 
 from eca_herdr_goatbetween.herdr import Terminals, run_hc
-
-# Seconds hc has to answer: past that, it is killed and `HcError` raised.
-HC_TIMEOUT = 10.0
 
 CHAT_LABEL = "eca.chat"
 SOCKET_LABEL = "eca.socket"
@@ -33,16 +30,17 @@ class HcError(Exception):
 class OwnTab:
     """The herdr tab this program runs in: its address `terminal` on the core at `socket`.
 
-    `hc` is the hc to run, and `timeout` the seconds it has to answer.
+    `hc` is the hc to run, and `timeout` the seconds it has to answer (the
+    settings' hc_timeout): past that, it is killed and `HcError` raised.
     """
 
     terminal: str
     socket: str
     hc: str = "hc"
-    timeout: float = HC_TIMEOUT
+    timeout: float = field(kw_only=True)
 
     @classmethod
-    def of(cls, env: Mapping[str, str], hc: str = "hc") -> "OwnTab | None":
+    def of(cls, env: Mapping[str, str], timeout: float, hc: str = "hc") -> "OwnTab | None":
         """Return the herdr tab the core says, in `env`, this program runs in; None outside one.
 
         The core sets HC_TERMINAL_ID and HC_TERMINAL_SOCKET in each of its
@@ -52,7 +50,7 @@ class OwnTab:
         socket = env.get("HC_TERMINAL_SOCKET")
         if not terminal or not socket:
             return None
-        return cls(terminal, socket, hc)
+        return cls(terminal, socket, hc, timeout=timeout)
 
     def run(self, *args: str) -> str:
         """Run hc with `args` on this herdr tab's core; return its output.

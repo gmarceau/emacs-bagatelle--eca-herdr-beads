@@ -8,9 +8,10 @@ import asyncio
 import os
 import sys
 
+from misty_config import ConfigError
 from plumbum import cli
 
-from eca_herdr_goatbetween import tab
+from eca_herdr_goatbetween import config, tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.own_tab import OwnTab
@@ -77,13 +78,20 @@ class GoatbetweenApp(cli.Application):
         if (chat == "") != self.new:
             print("eca-herdr-goatbetween: give either CHAT or --new", file=sys.stderr)
             return 2
-        emacs = Emacs(client=self.emacsclient, socket=self.socket)
+        settings = config.load().goatbetween
+        emacs = Emacs(client=self.emacsclient, socket=self.socket, timeout=settings.emacs_timeout)
         return asyncio.run(tab.run(Chats(emacs), chat or None, self.cwd or os.getcwd(),
                                    sys.stdout, interval=self.interval,
-                                   own=OwnTab.of(os.environ, self.hc),
-                                   model=self.model, agent=self.agent))
+                                   own=OwnTab.of(os.environ, settings.hc_timeout, self.hc),
+                                   model=self.model, agent=self.agent,
+                                   attach_timeout=settings.attach_timeout))
 
 
 def main() -> None:
-    """Entry point of the console script."""
-    GoatbetweenApp.run()
+    """Entry point of the console script: bad settings (config/default.yml
+    and local.yml beside it) are said on stderr, exit 2."""
+    try:
+        GoatbetweenApp.run()
+    except ConfigError as err:
+        print(f"eca-herdr-goatbetween: bad settings: {err}", file=sys.stderr)
+        sys.exit(2)

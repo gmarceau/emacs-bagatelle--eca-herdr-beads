@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from eca_herdr_goatbetween.own_tab import HcError, OwnTab
+from tests.support import HC_TIMEOUT
 
 FAKE_HC = """#!/bin/sh
 printf '%s\\n' "$HC_SOCKET" "$@" > "$(dirname "$0")/calls"
@@ -24,33 +25,35 @@ def fake_hc(tmp_path: Path, code: int = 0, out: str = "") -> str:
 
 def test_the_tab_comes_from_the_cores_variables() -> None:
     env = {"HC_TERMINAL_ID": "t7", "HC_TERMINAL_SOCKET": "/s/hc.sock"}
-    assert OwnTab.of(env, "myhc") == OwnTab("t7", "/s/hc.sock", "myhc")
-    assert OwnTab.of({"HC_TERMINAL_ID": "t7"}) is None
-    assert OwnTab.of({"HC_TERMINAL_ID": "", "HC_TERMINAL_SOCKET": ""}) is None
+    assert OwnTab.of(env, HC_TIMEOUT, "myhc") == OwnTab("t7", "/s/hc.sock", "myhc",
+                                                        timeout=HC_TIMEOUT)
+    assert OwnTab.of({"HC_TERMINAL_ID": "t7"}, HC_TIMEOUT) is None
+    assert OwnTab.of({"HC_TERMINAL_ID": "", "HC_TERMINAL_SOCKET": ""}, HC_TIMEOUT) is None
 
 
 def test_label_names_the_chat_and_the_socket_on_that_core(tmp_path: Path) -> None:
-    OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path)).label("chat-1")
+    OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path), timeout=HC_TIMEOUT).label("chat-1")
     assert (tmp_path / "calls").read_text().splitlines() == [
         "/s/hc.sock", "label", "--json", "t7", "eca.chat=chat-1", "eca.socket=/s/hc.sock"]
 
 
 def test_label_none_takes_both_labels_off(tmp_path: Path) -> None:
-    OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path)).label(None)
+    OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path), timeout=HC_TIMEOUT).label(None)
     assert (tmp_path / "calls").read_text().splitlines() == [
         "/s/hc.sock", "label", "--json", "t7", "eca.chat=", "eca.socket="]
 
 
 def test_a_failed_label_raises(tmp_path: Path) -> None:
     with pytest.raises(HcError, match="exited 3"):
-        OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=3)).label("chat-1")
+        OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=3), timeout=HC_TIMEOUT).label("chat-1")
     with pytest.raises(HcError, match="not found"):
-        OwnTab("t7", "/s/hc.sock", str(tmp_path / "nohc")).label("chat-1")
+        OwnTab("t7", "/s/hc.sock", str(tmp_path / "nohc"), timeout=HC_TIMEOUT).label("chat-1")
 
 
 def test_others_lists_the_chats_live_tabs_but_this_one(tmp_path: Path) -> None:
     out = '{"terminals": [{"address": "t5"}, {"address": "t7"}]}'
-    assert OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, out=out)).others("chat-1") == ["t5"]
+    own = OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, out=out), timeout=HC_TIMEOUT)
+    assert own.others("chat-1") == ["t5"]
     assert (tmp_path / "calls").read_text().splitlines() == [
         "/s/hc.sock", "ls", "--json", "--label", "eca.chat=chat-1"]
 
@@ -61,7 +64,8 @@ def test_others_lists_the_chats_live_tabs_but_this_one(tmp_path: Path) -> None:
 ])
 def test_others_raises_when_hc_cannot_tell(tmp_path: Path, code: int, out: str) -> None:
     with pytest.raises(HcError):
-        OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=code, out=out)).others("chat-1")
+        OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=code, out=out),
+               timeout=HC_TIMEOUT).others("chat-1")
 
 
 def hanging_hc(tmp_path: Path) -> str:

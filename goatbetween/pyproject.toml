@@ -5,7 +5,8 @@ description = "The goatbetween: a herdr tab that stands in for an ECA chat"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.15"
 dependencies = [
-    "plumbum>=1.9",
+    "misty-config",
+    "plumbum>=1.9,<3",
     "prompt-toolkit>=3.0.48",
     "pydantic>=2",
     "pydash>=8.1.0",
@@ -28,6 +29,9 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "eca_herdr_goatbetween"
+
+[tool.uv.sources]
+misty-config = { git = "https://github.com/gmarceau/misty-config-py", tag = "v0.3.0" }
 
 [tool.pytest.ini_options]
 addopts = "-p no:cacheprovider"

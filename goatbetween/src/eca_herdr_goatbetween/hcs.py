@@ -1,90 +1,60 @@
-"""hcs: run beads as visible hc subagents, one herdr tab per bead.
+"""hcs: run beads as visible hc subagents, one herdr tab per bead. Its help
+is the docstring of Hcs, below.
 
-  hcs launch [--on MACHINE] [--cwd DIR] [--harness claude|eca]
-             [--model MODEL] [--effort LEVEL] [--agent AGENT] BEAD...
-                     start one herdr tab each and claim each bead for its
-                     child; each template asks its child to hc send its
-                     REPORT line to you ($HC_TERMINAL_ID), so hcs starts
-                     nothing without it; exits 1 when one was refused, did
-                     not start or did not get its task.
-  hcs launch --name NAME [options] [BEAD]
-                     one herdr tab named NAME, for a team: the reviewer of
-                     BEAD (BEAD-reviewer), or the integrator (no BEAD).
-                     Claims BEAD only when NAME is BEAD.
-  hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals,
-                     and the BEAD-reviewer of each, if there is one
-  hcs register [--name NAME] [--cwd DIR]
-                     run from an ECA chat: register the chat with herdr by
-                     giving it a herdr tab, a goatbetween, so it can launch
-                     children and get their REPORTs; its next shell command
-                     has HC_TERMINAL_ID. Prints what it did, in a few lines.
-
---on runs the children on another hc machine (see `hc machine ls`), such as a
-herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
-terminals only as MACHINE/NAME, never by bare name.
-
---harness claude (the default) runs Claude Code. --model and --effort are
-passed to it as they are; --agent must be one of its agents: a .md file in
-~/.claude/agents/ or in the project's .claude/agents/ (by its name:), or a
-plugin's, as PLUGIN:NAME.
-
---harness eca opens a new ECA chat with a goatbetween as its herdr tab, whose
-first message hc holds until the chat is there; never with --on. --model and
---agent must be ones the ECA session working in --cwd offers; no --effort.
-
-Each bead's child gets each of --harness, --model, --effort and --agent from,
-in this order: the command line (for every bead named); else the bead's
-Model: line, such as 'Model: --model opus --effort medium'; else the default
-above. So one launch can start different children, and --effort low on the
-command line keeps the line's --model. A Model: line that is not these options
-alone (an old 'Model: Opus.' among them), or two Model: lines that differ,
-refuse that bead; hcs never guesses.
-
-hcs checks every bead's choices before it starts any herdr tab: --agent, and ECA's
---model, are checked against what the harness has, and a refusal names what
-there is. A refused bead is not started; the others are. The line printed
-for a started bead says what it runs (`started t5 as claude --model opus`).
-Once its herdr tab has started, hcs claims the bead (bd update --claim in
---cwd); a claim that fails is said on that line, and the child runs on.
-
-A team (the skill team-of-n-agents) runs on one machine, so its agents
-reach each other by name: the author `BEAD` (plain hcs launch), its reviewer
-`BEAD-reviewer` and the `integrator` (both with --name). Each child's task
-gives its name and its bead (or none); the prelude, the same for all, leaves
-the role to the name.
-
-Children ask the user in their herdr tab when stuck; they send REPORT: only
-when done. `hcs done` skips the herdr tab focused in the visible Herdr window
-(the user is reading it); --force closes that one too.
-
-A usage error exits 2, with the help. So does a failure hcs cannot go on
-from (hc down, the Herdr layout unreadable), said in one line on stderr.
-
-Agent? Run: hcs --skill
-"""
+This module is hcs's command line: the only one that says anything. The
+modules under it (herdr, bd, harness) raise. `outcome`, under `main`, is
+the one place that says an error (in the words of `describe`); `attempt`
+alone catches one below it, so that one child's failure leaves the
+others going."""
+import inspect
 import os
 import re
 import shlex
 import sys
 import time
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from importlib.metadata import version
-from typing import cast
+from typing import Any, cast
 
 import pydash as py_
-from plumbum import cli, local
+from misty_config import ConfigError
+from plumbum import CommandNotFound, cli, local
+from plumbum.commands.processes import ProcessTimedOut
 
-from eca_herdr_goatbetween import bd, harness, herdr
-from eca_herdr_goatbetween.errors import CLIError, HcFailed
-from eca_herdr_goatbetween.harness import EFFORTS, HARNESSES
-
-HELP = __doc__  # hcs's help: in a class body, __doc__ is the class's
+from eca_herdr_goatbetween import bd, config, harness, herdr
+from eca_herdr_goatbetween.chat import ChatError
+from eca_herdr_goatbetween.config import HcsSettings
+from eca_herdr_goatbetween.emacs import Emacs, EmacsError
+from eca_herdr_goatbetween.errors import (ChildFailed, CLIError, HcFailed, HerdrError,
+                                          ModelLineError, Refusal)
+from eca_herdr_goatbetween.harness import EFFORTS, GOATBETWEEN, HARNESSES
 
 # SKILL.md ships beside this module: in the package, a link to the skill's
 # own file in skills/eca-herdr/, which the build copies in.
 HERE = local.path(__file__).dirname
 README = "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
+GOATBETWEEN_INSTALL = ("uv tool install 'git+https://github.com/gmarceau/"
+                       "emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'")
+NOT_ON_PATH = (f"{GOATBETWEEN} is not on the hc core's PATH, so no herdr tab can start it: "
+               f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
+               "or restart the core from a shell that finds it")
+
+# What hcs says in one line instead of a traceback: its own errors, and
+# those of the programs it runs (hc, bd, emacsclient) and of its settings.
+# Anything else is a bug in hcs, and ends in a traceback.
+FAILURES: tuple[type[Exception], ...] = (CLIError, CommandNotFound, ProcessTimedOut,
+                                         ChatError, EmacsError, ConfigError)
+
+
+def attempt[T](call: Callable[[], T]) -> T | Exception:
+    """`call()`, or what of FAILURES it raised: the one catch below `main`,
+    so that one child's failure leaves the others going; they are raised
+    together, in an ExceptionGroup, once every child had its turn."""
+    try:
+        return call()
+    except FAILURES as err:
+        return err
 
 
 def task_text(name: str, bead: str | None, shown: bd.Bead | None) -> str:
@@ -106,6 +76,8 @@ MODEL_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\**Model:\**[ \t]*(.*?)[ \t]*$",
 MODEL_LINE_HELP = ("a Model: line holds only hcs launch's options: --harness claude|eca, "
                    "--model M, --effort " + "|".join(EFFORTS) + ", --agent A; such as "
                    "'Model: --model opus --effort medium'")
+# What a meta-switch (--help and the like) on a Model: line is, to plumbum.
+META_SWITCH = "-h, --help, --help-all, -v, --version and --completions are no child options"
 
 
 class ChildSwitches:
@@ -141,21 +113,19 @@ class _ModelLine(ChildSwitches, cli.Application):
 
 def model_line_options(text: str) -> dict[str, str]:
     """The child options a Model: line's text gives (see ChildSwitches.given).
-    Raises ValueError, in plumbum's words, when the text is not those
-    options alone."""
-    words = shlex.split(text)
-    if not words or not words[0].startswith("--"):
-        raise ValueError("it does not start with an option")
+    Raises ModelLineError when the text is not those options alone: plumbum's
+    SwitchError, or shlex's ValueError, is its cause."""
     line = _ModelLine("Model:")
     try:
+        words = shlex.split(text)
+        if not words or not words[0].startswith("--"):
+            raise ModelLineError([text])
         # plumbum's own two parsing steps: Application.run would print the
         # error and the help instead of raising it (see dotfiles-2f8).
         switches, rest = line._parse_args(words)
         ordered, _rest = line._validate_args(switches, rest)
-    except cli.SwitchError as err:  # ShowHelp and the like too: they are SwitchErrors
-        said = str(err).splitlines()[0].rstrip(":") if str(err) else \
-            "-h, --help, --help-all, -v, --version and --completions are no child options"
-        raise ValueError(said) from None
+    except (cli.SwitchError, ValueError) as err:  # ShowHelp and the like are SwitchErrors
+        raise ModelLineError([text]) from err
     for set_switch, args in ordered:
         set_switch(line, *args)
     return line.given()
@@ -163,46 +133,14 @@ def model_line_options(text: str) -> dict[str, str]:
 
 def bead_options(shown: bd.Bead | None) -> dict[str, str]:
     """The child options the bead's Model: line gives (from its description,
-    design and notes): {} without one. Raises ValueError, quoting the line,
-    when there are several that differ or the line is not hcs options."""
+    design and notes): {} without one. Raises ModelLineError when there are
+    several that differ or the line is not hcs options."""
     texts = [shown.description, shown.design, shown.notes] if shown else []
     lines: list[str] = py_.uniq([match for text in texts
                                  for match in MODEL_LINE.findall(text or "")])
-    quoted = [f"'{f'Model: {line}'.strip()}'" for line in lines]
     if len(lines) > 1:
-        raise ValueError(f"its Model: lines differ: {'; '.join(quoted)}")
-    if not lines:
-        return {}
-    try:
-        return model_line_options(lines[0])
-    except ValueError as err:
-        raise ValueError(f"its line {quoted[0]} is not hcs options ({err}); "
-                         f"{MODEL_LINE_HELP}") from None
-
-
-def start_bead(name: str, bead: str | None, task: str, child: harness.Child, cwd: str,
-               space_id: str, on: str | None) -> str:
-    """hc run one herdr tab named `name`, then claim `bead` when `name` is the
-    bead (its author; a reviewer or the integrator claims nothing); returns
-    its one-line outcome: started (saying what runs), launch failed, or
-    started with the task unsent, each started one with a failed claim if it
-    failed. A launch that failed claims nothing."""
-    machine_flags = ["--on", on] if on else []
-    try:
-        run = herdr.run_bg(*machine_flags, "--name", name, "--cwd", cwd,
-                           "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{name}",
-                           child.template(), task)
-    except HcFailed as err:
-        return f"{name}: launch failed: {err.message}"
-
-    outcome = f"{name}: started {run.address} as {child}"
-    first = run.first_message
-    if not (first and first.sent):
-        outcome += (f" but task NOT sent ({first.reason if first else None}); "
-                    f"check `hc read {herdr.address(name, on)}` before resending")
-    if bead == name and (why := bd.claim(cwd, bead)):
-        outcome += f"; bead NOT claimed: {why}"
-    return outcome
+        raise ModelLineError(lines)
+    return model_line_options(lines[0]) if lines else {}
 
 
 @dataclass(frozen=True)
@@ -215,139 +153,161 @@ class Ready:
     child: harness.Child
 
 
-@dataclass(frozen=True)
-class Refused:
-    """A child that won't start: its name, and why."""
-
-    name: str
-    why: str
-
-
 def plan(units: Iterable[tuple[str, str | None]], cwd: str, given: dict[str, str],
-         on: str | None) -> list[Ready | Refused]:
+         on: str | None, emacs: Emacs) -> list[Ready | ChildFailed]:
     """What each child runs, checked before any herdr tab starts: `units` are
-    (name, bead or None) pairs; returns one Ready or Refused each, in order.
-    `given` are the options on the command line (see ChildSwitches.given);
-    each one wins over the bead's Model: line, which wins over Child's
-    defaults. A child with no bead has no Model: line."""
-    planned: list[Ready | Refused] = []
-    refusals: dict[harness.Child, str | None] = {}
+    (name, bead or None) pairs; returns one Ready, or ChildFailed 'refused',
+    each, in order. `given` are the options on the command line (see
+    ChildSwitches.given); each one wins over the bead's Model: line, which
+    wins over Child's defaults. A child with no bead has no Model: line.
+    ECA's choices are asked of `emacs`."""
+    planned: list[Ready | ChildFailed] = []
+    checked: dict[harness.Child, Exception | None] = {}
     for name, bead in units:
         shown = bd.read_bead(cwd, bead) if bead else None
-        try:
-            child = harness.Child(**{**bead_options(shown), **given})
-        except ValueError as err:
-            planned.append(Refused(name, str(err)))
+        options = attempt(lambda: bead_options(shown))
+        if isinstance(options, Exception):
+            planned.append(ChildFailed(name, "refused", options))
             continue
-        if child not in refusals:  # one check per child, not per bead
-            refusals[child] = harness.refusal(child, cwd, on)
-        why = refusals[child]
-        planned.append(Refused(name, why) if why else
+        child = harness.Child(**{**options, **given})
+        if child not in checked:  # one check per child, not per bead
+            checked[child] = attempt(lambda: harness.check(child, cwd, on, emacs))
+        why = checked[child]
+        planned.append(ChildFailed(name, "refused", why) if why else
                        Ready(name, bead, task_text(name, bead, shown), child))
     return planned
 
 
+def start(ready: Ready, cwd: str, space_id: str, on: str | None,
+          claim_timeout: float) -> tuple[bool, list[Exception]]:
+    """hc run one herdr tab for `ready`, saying it started, then claim its
+    bead when its name is the bead (its author; a reviewer or the
+    integrator claims nothing). Returns whether the child got its task,
+    and what failed: the launch, which claims nothing, or the task unsent
+    and the claim."""
+    machine_flags = ["--on", on] if on else []
+    run = attempt(lambda: herdr.run_bg(
+        *machine_flags, "--name", ready.name, "--cwd", cwd,
+        "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{ready.name}",
+        ready.child.template(), ready.task))
+    if isinstance(run, Exception):
+        return False, [ChildFailed(ready.name, "launch failed", run)]
+    print(f"{ready.name}: started {run.address} as {ready.child}")
+    failed: list[Exception] = []
+    first = run.first_message
+    sent = bool(first and first.sent)
+    if not sent:
+        failed.append(ChildFailed(
+            ready.name, f"task NOT sent ({first.reason if first else None}); check "
+                        f"`hc read {herdr.address(ready.name, on)}` before resending"))
+    if ready.bead == ready.name:
+        bead = ready.bead
+        claimed = attempt(lambda: bd.claim(cwd, bead, claim_timeout))
+        if isinstance(claimed, Exception):
+            failed.append(ChildFailed(ready.name, "bead NOT claimed", claimed))
+    return sent, failed
+
+
 def launch(beads: list[str], cwd: str, given: dict[str, str], on: str | None = None,
-           name: str | None = None) -> bool:
+           name: str | None = None, *, settings: HcsSettings) -> None:
     """One herdr tab per bead via hc run, named after it, each bead's child
-    from `given` and its Model: line (see plan), one printed line each:
-    refused, started, launch failed, or started with the task unsent. With
-    `name`, one herdr tab named `name`, for at most one bead: a team's
-    reviewer, or with no bead its integrator. With `on`, the children run on
-    that hc machine: --cwd must be a path there (herdr-smolvm mounts a folder
-    at the same path), and the printed hints name the terminal MACHINE/name.
-    Returns whether every child started and got its task."""
+    from `given` and its Model: line (see plan), a line printed for each
+    one started, as it starts. With `name`, one herdr tab named `name`, for
+    at most one bead: a team's reviewer, or with no bead its integrator.
+    With `on`, the children run on that hc machine: --cwd must be a path
+    there (herdr-smolvm mounts a folder at the same path), and the hints
+    name the terminal MACHINE/name. Once every child had its turn, raises
+    what failed, an ExceptionGroup: a child refused, not started, its task
+    unsent or its bead unclaimed (ChildFailed each), or what stopped the
+    launch."""
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
-        print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
-              "run `hcs register` first, so children can hc send you their REPORT")
-        return False
+        raise Refusal("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
+                      "run `hcs register` first, so children can hc send you their REPORT")
     units = [(name, beads[0] if beads else None)] if name else [(bead, bead) for bead in beads]
-    planned = plan(units, cwd, given, on)
-    for refused in planned:
-        if isinstance(refused, Refused):
-            print(f"{refused.name}: refused: {refused.why}")
+    planned = plan(units, cwd, given, on, Emacs(timeout=settings.eca_timeout))
+    failed: list[Exception] = [refused for refused in planned
+                               if isinstance(refused, ChildFailed)]
     to_start = [ready for ready in planned if isinstance(ready, Ready)]
+    started = attempt(lambda: start_all(to_start, cwd, on, settings))
+    failed.extend([started] if isinstance(started, Exception) else started)
+    if failed:
+        raise ExceptionGroup("hcs launch", failed)
+
+
+def start_all(to_start: list[Ready], cwd: str, on: str | None,
+              settings: HcsSettings) -> list[Exception]:
+    """Write the children's templates, then start each child (see start);
+    returns what failed for each. Raises what stops them all: a template
+    that can't be written, the Herdr space that can't be found."""
+    if not to_start:
+        return []
     children: list[harness.Child] = py_.uniq([ready.child for ready in to_start])
     for child in children:
         if on:
             herdr.push_template(child.template(), harness.template_text(child), on)
         else:
             herdr.write_template(child.template(), harness.template_text(child))
-    all_sent = len(to_start) == len(planned)
-    if not to_start:
-        return all_sent
-    space_id = herdr.space(cwd, on)
+    space_id = herdr.space(cwd, on, settings.layout_timeout)
+    failed: list[Exception] = []
     unsent_eca = False
     for ready in to_start:
-        outcome = start_bead(ready.name, ready.bead, ready.task, ready.child, cwd, space_id, on)
-        print(outcome)
-        if "launch failed" in outcome or "task NOT sent" in outcome:
-            all_sent = False
-            unsent_eca = unsent_eca or ready.child.harness == "eca"
-    if unsent_eca and (hint := harness.missing_goatbetween()):
-        print(hint)
-    return all_sent
+        sent, failed_here = start(ready, cwd, space_id, on, settings.claim_timeout)
+        failed.extend(failed_here)
+        unsent_eca = unsent_eca or (not sent and ready.child.harness == "eca")
+    if unsent_eca:
+        on_path = attempt(harness.goatbetween_on_path)
+        if on_path is False:
+            failed.append(Refusal(NOT_ON_PATH))
+        elif isinstance(on_path, Exception):
+            failed.append(on_path)
+    return failed
 
 
-# Seconds `hcs register` waits for the goatbetween to find its chat and label
-# its herdr tab with it: Emacs may wait 10 s for each ECA server.
-TAB_TIMEOUT = 30
-
-
-def register(name: str, cwd: str, timeout: float = TAB_TIMEOUT) -> bool:
+def register(name: str, cwd: str, settings: HcsSettings) -> None:
     """`hcs register`: register the ECA chat running this ($ECA_CHAT_ID)
     with herdr by giving it a herdr tab: a goatbetween named `name` (or the
     first free name after it, see free_name), with no parent, in the Herdr
-    space of cwd's project (see space). Waits until the goatbetween has
-    labelled its herdr tab with the chat, as ECA's module gm/eca-herdr looks
-    it up for the chat's next shell command. On success prints
-    registered_text, what it did; a refusal prints only why. Returns
-    whether the chat has its herdr tab."""
+    space of cwd's project (see space). Waits, up to the register_timeout
+    of `settings`, until the goatbetween has labelled its herdr tab with
+    the chat, as ECA's module gm/eca-herdr looks it up for the chat's next
+    shell command. On success prints registered_text, what it did; raises
+    a Refusal saying why it did not, ChildFailed when hc run failed."""
     chat = os.environ.get("ECA_CHAT_ID")
     if not chat:
-        print("not an ECA chat (no ECA_CHAT_ID): run `hcs register` from an ECA chat's shell "
-              "command; a herdr tab has its HC_TERMINAL_ID already")
-        return False
+        raise Refusal("not an ECA chat (no ECA_CHAT_ID): run `hcs register` from an ECA "
+                      "chat's shell command; a herdr tab has its HC_TERMINAL_ID already")
     if tabs := herdr.chat_tabs(chat):
-        print(f"this chat already has herdr tab {tabs[0]}: its shell commands send as it")
-        return False
-    if hint := harness.missing_goatbetween():
-        print(hint.strip())
-        return False
+        raise Refusal(f"this chat already has herdr tab {tabs[0]}: its shell commands send "
+                      "as it")
+    if not harness.goatbetween_on_path():
+        raise Refusal(NOT_ON_PATH)
     inherited = os.environ.get("HC_TERMINAL_ID")
     wanted, name = name, herdr.free_name(name)
-    space_id = herdr.space(cwd, None)
-    try:
-        run = herdr.run_bg("--no-parent", "--name", name, "--cwd", cwd,
-                           "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{name}",
-                           harness.GOATBETWEEN, "--cwd", cwd, chat)
-    except HcFailed as err:
-        print(f"herdr tab {name}: launch failed: {err.message}")
-        return False
+    space_id = herdr.space(cwd, None, settings.layout_timeout)
+    run = attempt(lambda: herdr.run_bg(
+        "--no-parent", "--name", name, "--cwd", cwd, "--label", f"herdr.space={space_id}",
+        "--label", f"herdr.tab=tab-{name}", GOATBETWEEN, "--cwd", cwd, chat))
+    if isinstance(run, Exception):
+        raise ChildFailed(f"herdr tab {name}", "launch failed", run)
     terminal = run.address
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + settings.register_timeout
     while True:
-        try:
-            got: herdr.Terminal | None = herdr.get(terminal)
-        except HcFailed:
-            got = None
-        if got is None or got.state != "live":
-            print(f"herdr tab {terminal} ({name}) ended before it found this chat:\n"
-                  + herdr.last_lines(terminal))
-            return False
+        got = attempt(lambda: herdr.find(terminal))  # hc can't say: taken for gone
+        if not isinstance(got, herdr.Terminal) or got.state != "live":
+            raise Refusal(f"herdr tab {terminal} ({name}) ended before it found this chat:\n"
+                          + herdr.last_lines(terminal))
         if got.labels.get("eca.chat") == chat:
             break
         if time.monotonic() > deadline:
-            print(f"herdr tab {terminal} ({name}) has not found this chat within {timeout} s; "
-                  f"see `hc read {terminal}`, and `hc kill {terminal}` to give up")
-            return False
+            raise Refusal(f"herdr tab {terminal} ({name}) has not found this chat within "
+                          f"{settings.register_timeout:g} s; see `hc read {terminal}`, and "
+                          f"`hc kill {terminal}` to give up")
         time.sleep(0.2)
     print(registered_text(chat, terminal, wanted, name, cwd, space_id))
     if inherited:  # the module would have set it empty for a chat with no herdr tab
         print(f"but this command had HC_TERMINAL_ID={inherited}, not set by ECA's module "
               "gm/eca-herdr: install it (task install:eca-module in the bagatelle repo), "
               "or the chat's hc commands will not send as this herdr tab")
-    return True
 
 
 def registered_text(chat: str, terminal: str, wanted: str, name: str, cwd: str,
@@ -358,7 +318,7 @@ def registered_text(chat: str, terminal: str, wanted: str, name: str, cwd: str,
     return "\n".join([
         f"registered ECA chat {chat}: herdr tab {terminal} ({name}{taken}), "
         f"space {space_id} (for --cwd {cwd})",
-        f"- {terminal} runs {harness.GOATBETWEEN}, labelled eca.chat={chat}: "
+        f"- {terminal} runs {GOATBETWEEN}, labelled eca.chat={chat}: "
         f"hc send {terminal} becomes a prompt in this chat",
         f"- ECA module gm/eca-herdr sets HC_TERMINAL_ID={terminal} for this chat's next "
         "shell commands: hcs launch works; REPORTs arrive as prompts once your turn ends",
@@ -366,40 +326,54 @@ def registered_text(chat: str, terminal: str, wanted: str, name: str, cwd: str,
     ])
 
 
+def close(terminal: str, force: bool, optional: Collection[str]) -> list[Exception]:
+    """Close `terminal`, saying so in a line; returns what failed of hc's
+    kill and rm (a HerdrError each, in a ChildFailed). Unless forced, the
+    live one focused in the visible Herdr window is skipped: the user is
+    reading it. A finished herdr tab gets hc rm alone (kill would only
+    error), a gone one is 'already closed'; one in `optional` (a bead's
+    reviewer) that hc does not have is skipped without a line. When hc
+    answers get with an error, kill and rm are tried all the same. hc that
+    can't run at all is raised: no terminal can be closed then."""
+    got = attempt(lambda: herdr.find(terminal))
+    if isinstance(got, HcFailed):
+        if terminal in optional:
+            return []
+        got = None
+    elif isinstance(got, Exception):
+        raise got
+    elif got is None:
+        if terminal not in optional:
+            print(f"{terminal}: already closed")
+        return []
+    elif got.state == "live" and not force:
+        here = got.address
+        if "/" in terminal and "/" not in here:  # a machine's herdr tab: the view prefixes it
+            here = f"{terminal.split('/')[0]}/{here}"
+        if here == herdr.focused_terminal():
+            print(f"{terminal}: focused (the user is reading it); skipped")
+            return []
+    failed: list[Exception] = []
+    for command, call in (("kill", herdr.kill), ("rm", herdr.rm)):
+        if command == "kill" and got and got.state == "finished":
+            continue
+        done = attempt(lambda: call(terminal))
+        if isinstance(done, HerdrError):
+            failed.append(ChildFailed(terminal, command, done))
+        elif isinstance(done, Exception):
+            raise done
+    if not failed:
+        print(f"{terminal}: removed")
+    return failed
+
+
 def finish(terminals: Iterable[str], force: bool = False,
            optional: Collection[str] = ()) -> None:
-    """Close each terminal, one printed line each. Unless forced, the live
-    one focused in the visible Herdr window is skipped: the user is reading
-    it. A finished herdr tab gets hc rm alone (kill would only error), a gone one
-    prints 'already closed'. A terminal in `optional` (a bead's reviewer)
-    that hc can't find is skipped without a line."""
-    for terminal in terminals:
-        try:
-            got: herdr.Terminal | None = herdr.get(terminal)
-        except HcFailed as err:
-            if terminal in optional:
-                continue
-            if err.kind == "not_found":
-                print(f"{terminal}: already closed")
-                continue
-            got = None
-        state = got.state if got else None
-        if got and state == "live" and not force:
-            here = got.address
-            if "/" in terminal and "/" not in here:  # a machine's herdr tab: the view prefixes it
-                here = f"{terminal.split('/')[0]}/{here}"
-            if here == herdr.focused_terminal():
-                print(f"{terminal}: focused (the user is reading it); skipped")
-                continue
-        errors = []
-        for command, close in (("kill", herdr.kill), ("rm", herdr.rm)):
-            if command == "kill" and state == "finished":
-                continue
-            try:
-                close(terminal)
-            except HcFailed as err:
-                errors.append(f"{command}: {err.message}")
-        print(f"{terminal}: " + ("; ".join(errors) if errors else "removed"))
+    """Close each terminal (see close), one line each as it goes; then
+    raises what failed, an ExceptionGroup, if anything did."""
+    failed = [err for terminal in terminals for err in close(terminal, force, optional)]
+    if failed:
+        raise ExceptionGroup("hcs done", failed)
 
 
 def skill_text() -> str:
@@ -409,6 +383,43 @@ def skill_text() -> str:
     if text.startswith("---\n"):
         text = text[text.index("\n---\n", 3) + len("\n---\n"):]
     return text.lstrip("\n")
+
+
+def describe(err: BaseException) -> str:
+    """What hcs says of `err`, one of FAILURES: the one place errors become words."""
+    match err:
+        case ChildFailed(cause=None):
+            return f"{err.name}: {err.what}"
+        case ChildFailed(cause=HcFailed() as cause) if err.what != "refused":
+            return f"{err.name}: {err.what}: {cause.message}"  # hc's command is plain
+        case ChildFailed(cause=BaseException() as cause):
+            return f"{err.name}: {err.what}: {describe(cause)}"
+        case ModelLineError(args=([line],)):
+            why = (describe_switch_error(err.__cause__) if err.__cause__ else
+                   "it does not start with an option")
+            return (f"its line '{f'Model: {line}'.strip()}' is not hcs options ({why}); "
+                    f"{MODEL_LINE_HELP}")
+        case ModelLineError(args=(lines,)):
+            quoted = "; ".join(f"'{f'Model: {line}'.strip()}'" for line in lines)
+            return f"its Model: lines differ: {quoted}"
+        case CommandNotFound():
+            return f"{err.program} not found on PATH"
+        case ProcessTimedOut():
+            program, *args = [str(word) for word in err.argv]
+            name = local.path(program).name
+            return f"{name} gave no answer in time: {' '.join([name, *args])}"
+        case ChatError() | EmacsError():
+            return f"cannot ask ECA which models and agents it has: {err}"
+        case ConfigError():
+            return f"bad settings: {err}"
+        case _:
+            return str(err)
+
+
+def describe_switch_error(err: BaseException) -> str:
+    """plumbum's SwitchError, or shlex's ValueError, in one line."""
+    said = str(err).splitlines()[0].rstrip(":") if str(err) else ""
+    return said or META_SWITCH
 
 
 class _Command(cli.Application):
@@ -423,15 +434,97 @@ class _Command(cli.Application):
         return 2
 
 
+class _Subcommand(_Command):
+    """An hcs subcommand: its docstring is its help. plumbum lists a
+    subcommand under its parent's help by its whole DESCRIPTION: the first
+    paragraph of the docstring is that line, the rest follows it in the
+    subcommand's own help."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        first, *more = inspect.cleandoc(cls.__doc__ or "").split("\n\n")
+        cls.DESCRIPTION = first
+        # plumbum wraps each paragraph of DESCRIPTION_MORE: one line each.
+        cls.DESCRIPTION_MORE = "\n\n".join(" ".join(paragraph.split()) + "\n"
+                                           for paragraph in more) or None
+
+
 ON_HELP = "run the children on this hc machine (see `hc machine ls`)"
 
 
 class Hcs(_Command):
-    """hcs: its help is the module's docstring."""
+    """hcs: run beads as visible hc subagents, one herdr tab per bead.
+
+      hcs launch [--on MACHINE] [--cwd DIR] [--harness claude|eca]
+                 [--model MODEL] [--effort LEVEL] [--agent AGENT] BEAD...
+                         start one herdr tab each and claim each bead for its
+                         child; each template asks its child to hc send its
+                         REPORT line to you ($HC_TERMINAL_ID), so hcs starts
+                         nothing without it; exits 1 when one was refused, did
+                         not start or did not get its task.
+      hcs launch --name NAME [options] [BEAD]
+                         one herdr tab named NAME, for a team: the reviewer of
+                         BEAD (BEAD-reviewer), or the integrator (no BEAD).
+                         Claims BEAD only when NAME is BEAD.
+      hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals,
+                         and the BEAD-reviewer of each, if there is one
+      hcs register [--name NAME] [--cwd DIR]
+                         run from an ECA chat: register the chat with herdr by
+                         giving it a herdr tab, a goatbetween, so it can launch
+                         children and get their REPORTs; its next shell command
+                         has HC_TERMINAL_ID. Prints what it did, in a few lines.
+
+    --on runs the children on another hc machine (see `hc machine ls`), such as a
+    herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
+    terminals only as MACHINE/NAME, never by bare name.
+
+    --harness claude (the default) runs Claude Code. --model and --effort are
+    passed to it as they are; --agent must be one of its agents: a .md file in
+    ~/.claude/agents/ or in the project's .claude/agents/ (by its name:), or a
+    plugin's, as PLUGIN:NAME.
+
+    --harness eca opens a new ECA chat with a goatbetween as its herdr tab, whose
+    first message hc holds until the chat is there; never with --on. --model and
+    --agent must be ones the ECA session working in --cwd offers; no --effort.
+
+    Each bead's child gets each of --harness, --model, --effort and --agent from,
+    in this order: the command line (for every bead named); else the bead's
+    Model: line, such as 'Model: --model opus --effort medium'; else the default
+    above. So one launch can start different children, and --effort low on the
+    command line keeps the line's --model. A Model: line that is not these options
+    alone (an old 'Model: Opus.' among them), or two Model: lines that differ,
+    refuse that bead; hcs never guesses.
+
+    hcs checks every bead's choices before it starts any herdr tab: --agent, and ECA's
+    --model, are checked against what the harness has, and a refusal names what
+    there is. A refused bead is not started; the others are. The line printed
+    for a started bead says what it runs (`started t5 as claude --model opus`).
+    Once its herdr tab has started, hcs claims the bead (bd update --claim in
+    --cwd); a claim that fails is said on that line, and the child runs on.
+
+    A team (the skill team-of-n-agents) runs on one machine, so its agents
+    reach each other by name: the author `BEAD` (plain hcs launch), its reviewer
+    `BEAD-reviewer` and the `integrator` (both with --name). Each child's task
+    gives its name and its bead (or none); the prelude, the same for all, leaves
+    the role to the name.
+
+    Children ask the user in their herdr tab when stuck; they send REPORT: only
+    when done. `hcs done` skips the herdr tab focused in the visible Herdr window
+    (the user is reading it); --force closes that one too.
+
+    hcs prints a line for each child it starts, or closes, as it goes. What
+    failed for a child, while the others went on, comes after them, a line
+    each on stdout, and hcs exits 1; so does a refusal of the whole command.
+    A usage error exits 2, with the help. So does a failure hcs cannot go
+    on from (hc down, the Herdr layout unreadable, bad settings), said in
+    one line on stderr.
+
+    Agent? Run: hcs --skill
+    """
 
     PROGNAME = "hcs"
     VERSION = version("eca-herdr-goatbetween")
-    DESCRIPTION = HELP
+    SUBCOMMAND_HELPMSG = False  # its docstring above says the subcommands
     USAGE = "    {progname} [SWITCHES] SUBCOMMAND [SWITCHES] [ARGS]...\n"
 
     @cli.switch("--skill", help="print how agents are meant to work with hcs, and exit")
@@ -450,16 +543,17 @@ class Hcs(_Command):
 
 
 @Hcs.subcommand("launch")
-class Launch(ChildSwitches, _Command):
-    """hcs launch: start the children."""
+class Launch(ChildSwitches, _Subcommand):
+    """Start one subagent per bead, named after it, in its own herdr tab, and
+    claim the bead for it.
 
-    DESCRIPTION = ("start one subagent per bead, named after it, in its own herdr tab, "
-                   "and claim the bead for it")
-    DESCRIPTION_MORE = (
-        "Each of --harness, --model, --effort and --agent, when given, is for every bead "
-        "named; else it comes from the bead's Model: line (such as 'Model: --model opus "
-        "--effort medium'); else from the default. Bead ids given twice are launched once; "
-        "one at least, unless --name.")
+    Each of --harness, --model, --effort and --agent, when given, is for every
+    bead named; else it comes from the bead's Model: line (such as 'Model:
+    --model opus --effort medium'); else from the default. Bead ids given
+    twice are launched once; one at least, unless --name.
+    """
+
+    USAGE = "    {progname} [SWITCHES] BEAD...\n    {progname} [SWITCHES] --name NAME [BEAD]\n"
 
     on = cli.SwitchAttr[str | None]("--on", str, argname="MACHINE", help=ON_HELP)
     cwd = cli.SwitchAttr(
@@ -477,15 +571,16 @@ class Launch(ChildSwitches, _Command):
             return self.usage_error("give a BEAD, or --name NAME (the integrator has no bead)")
         if self.name and len(unique) > 1:
             return self.usage_error("--name takes at most one BEAD")
-        return 0 if launch(unique, str(local.path(self.cwd)), self.given(), self.on,
-                           self.name) else 1
+        launch(unique, str(local.path(self.cwd)), self.given(), self.on, self.name,
+               settings=config.load().hcs)
+        return 0
 
 
 @Hcs.subcommand("done")
-class Done(_Command):
-    """hcs done: close the children's herdr tabs."""
+class Done(_Subcommand):
+    """Kill and remove each bead's terminal, and its BEAD-reviewer if any."""
 
-    DESCRIPTION = "kill and remove each bead's terminal, and its BEAD-reviewer if any"
+    USAGE = "    {progname} [SWITCHES] BEAD...\n"
 
     on = cli.SwitchAttr[str | None]("--on", str, argname="MACHINE",
                                     help="the machine the children run on")
@@ -502,36 +597,56 @@ class Done(_Command):
 
 
 @Hcs.subcommand("register")
-class Register(_Command):
-    """hcs register: give an ECA chat its herdr tab."""
-
-    DESCRIPTION = ("run from an ECA chat: register the chat with herdr, giving it its herdr "
-                   "tab, a goatbetween")
+class Register(_Subcommand):
+    """Run from an ECA chat: register the chat with herdr, giving it its herdr
+    tab, a goatbetween."""
 
     name = cli.SwitchAttr(
         "--name", str, argname="NAME", default="orchestrator",
         help="the herdr tab's name (default orchestrator); when a live terminal has it, "
              "NAME-2, NAME-3, ...")
     cwd = cli.SwitchAttr("--cwd", str, argname="DIR", default=".",
-                              help="the chat's project: picks the Herdr space (default: here)")
+                         help="the chat's project: picks the Herdr space (default: here)")
 
     def main(self) -> int:
         """Register this ECA chat."""
-        return 0 if register(self.name, str(local.path(self.cwd))) else 1
+        register(self.name, str(local.path(self.cwd)), config.load().hcs)
+        return 0
+
+
+def leaves(group: BaseExceptionGroup[Exception]) -> list[Exception]:
+    """The exceptions in `group`, nested groups flattened, in order."""
+    return [leaf for err in group.exceptions
+            for leaf in (leaves(err) if isinstance(err, BaseExceptionGroup) else [err])]
+
+
+def outcome(command: Callable[[], int]) -> int:
+    """Run `command`, and return its exit code: the one place that says an
+    error. A Refusal (a child that failed among others too) is said on
+    stdout, exit 1; any other of FAILURES in one line on stderr, exit 2.
+    Anything else is a bug: its traceback goes on."""
+    code = 0
+    try:
+        code = command()
+    except* Refusal as refused:
+        for err in leaves(refused):
+            print(describe(err))
+        code = 1
+    except* FAILURES as failed:
+        for err in leaves(failed):
+            print(f"hcs: {describe(err)}", file=sys.stderr)
+        code = 2
+    return code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """hcs's command line: `argv` (default sys.argv), its program name first;
-    returns the exit code: a CLIError is said in one line on stderr, exit 2.
-    The console script hcs runs it with none."""
+    returns the exit code (see outcome). The console script hcs runs it
+    with none."""
     argv = sys.argv if argv is None else argv
-    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]  # a caller's timeout can kill us any time
-    try:
-        _app, code = Hcs.run(list(argv), exit=False)
-    except CLIError as err:
-        print(f"hcs: {err}", file=sys.stderr)
-        return 2
-    return int(code)
+    # Each line as it is printed: a caller's timeout can kill hcs any time.
+    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
+    return outcome(lambda: int(Hcs.run(list(argv), exit=False)[1]))
 
 
 if __name__ == "__main__":

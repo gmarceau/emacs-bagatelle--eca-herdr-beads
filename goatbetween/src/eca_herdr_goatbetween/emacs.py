@@ -5,14 +5,10 @@
 # emacsclient running, but plumbum's timeouts (`run`, `wait`) kill the
 # process, and its `popen` gives no typed `communicate(timeout=...)`.
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from plumbum import local
 from plumbum.commands.processes import ProcessTimedOut
-
-# Seconds Emacs has to answer, unless a call allows more: past this it
-# is taken for hung (specs/goatbetween.allium, config emacs_timeout).
-EMACS_TIMEOUT = 10.0
 
 
 class EmacsError(Exception):
@@ -28,12 +24,13 @@ class Emacs:
     """An Emacs server, reached by running `client` (an emacsclient) on `socket`.
 
     With no socket, emacsclient finds the default server.  Emacs has
-    `timeout` seconds to answer a call.
+    `timeout` seconds to answer a call: the settings' emacs_timeout, past
+    which it is taken for hung (specs/goatbetween.allium).
     """
 
     client: str = "emacsclient"
     socket: str | None = None
-    timeout: float = EMACS_TIMEOUT
+    timeout: float = field(kw_only=True)
 
     def eval(self, expr: str, timeout: float | None = None) -> str:
         """Evaluate `expr` in Emacs and return what emacsclient prints, stripped.

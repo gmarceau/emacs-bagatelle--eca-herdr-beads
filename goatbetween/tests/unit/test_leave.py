@@ -12,9 +12,8 @@ from prompt_toolkit.output import DummyOutput
 
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
-from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.own_tab import OwnTab
-from tests.support import FakeEmacsclient, wait_until
+from tests.support import ATTACH_TIMEOUT, HC_TIMEOUT, FakeEmacsclient, emacs, wait_until
 from tests.unit.test_tab import run_tab
 
 CTRL_C, CTRL_D = "\x03", "\x04"
@@ -35,7 +34,7 @@ class LabelledTab(OwnTab):
 
 def own_tab() -> LabelledTab:
     """Return an own herdr tab that records its labels."""
-    return LabelledTab("t1", "/s/hc.sock")
+    return LabelledTab("t1", "/s/hc.sock", timeout=HC_TIMEOUT)
 
 
 def test_ctrl_d_on_an_empty_line_leaves_and_keeps_the_chat(
@@ -155,8 +154,9 @@ def test_closed_input_leaves_the_tab_polling(fake_emacsclient: FakeEmacsclient) 
         with create_pipe_input() as pipe:
             pipe.close()
             with create_app_session(input=pipe, output=DummyOutput()):
-                task = asyncio.create_task(tab.run(Chats(Emacs(client=fake_emacsclient.path)),
-                                                   "Fix", "/w", out, interval=0.05))
+                task = asyncio.create_task(tab.run(Chats(emacs(client=fake_emacsclient.path)),
+                                                   "Fix", "/w", out, interval=0.05,
+                                                   attach_timeout=ATTACH_TIMEOUT))
                 await asyncio.to_thread(wait_until, lambda: fake_emacsclient.called("status") > 2)
                 assert not task.done()
                 fake_emacsclient.answer_chat(None)
@@ -172,7 +172,8 @@ def test_ctrl_c_with_no_turn_running_says_ctrl_d_leaves(
 
     async def main() -> tuple[str, str]:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            t = tab.Tab(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO())
+            t = tab.Tab(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO(),
+                        attach_timeout=ATTACH_TIMEOUT)
             t.goat.step()
             before = t.message()
             await t.stop(hint=True)
@@ -188,7 +189,8 @@ def test_ctrl_c_that_stops_a_turn_says_nothing_more(fake_emacsclient: FakeEmacsc
 
     async def main() -> str:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            t = tab.Tab(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO())
+            t = tab.Tab(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO(),
+                        attach_timeout=ATTACH_TIMEOUT)
             t.goat.step()
             await t.stop(hint=True)
             return t.message()

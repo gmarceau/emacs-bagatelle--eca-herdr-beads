@@ -1,10 +1,10 @@
-"""hcs's domain errors: each a CLIError, which hcs's entry point prints as
-one line on stderr before it exits 2."""
+"""hcs's domain errors. The modules below the command line only raise them;
+hcs's entry point alone says them: a Refusal on stdout and exit 1, any
+other CLIError in one line on stderr and exit 2."""
 
 
 class CLIError(Exception):
-    """A failure that ends an hcs command: not a bead's refusal, which is a
-    printed line, but something hcs cannot go on without."""
+    """A failure that ends an hcs command: hcs cannot go on without what failed."""
 
 
 class HerdrError(CLIError):
@@ -22,4 +22,32 @@ class HcFailed(HerdrError):
 
 
 class HarnessError(CLIError):
-    """hcs cannot learn what a harness offers, such as Claude Code's agents."""
+    """A harness can't run a child as asked, or can't say what it offers."""
+
+
+class BdError(CLIError):
+    """bd failed: `said` is its error, in one line."""
+
+    def __init__(self, command: str, said: str) -> None:
+        super().__init__(said)
+        self.command = command
+
+
+class ModelLineError(CLIError):
+    """A bead's Model: lines are not hcs launch's options alone, or differ."""
+
+
+class Refusal(CLIError):
+    """hcs said no, or one of several children failed while the others went
+    on: said on stdout, exit 1."""
+
+
+class ChildFailed(Refusal):
+    """What failed for the child (herdr tab) `name`, as `what` says, because
+    of `cause` when there is one; the other children go on."""
+
+    def __init__(self, name: str, what: str, cause: BaseException | None = None) -> None:
+        super().__init__(name, what, cause)
+        self.name = name
+        self.what = what
+        self.cause = cause

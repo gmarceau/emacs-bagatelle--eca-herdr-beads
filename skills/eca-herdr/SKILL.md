@@ -74,10 +74,13 @@ bead with a message that quotes it; so do two `Model:` lines that differ.
 `hcs` checks each bead's choices before it starts any tab: `--agent`, and
 ECA's `--model`, against what the harness has, saying what there is when one
 is not found. A refused bead is not started, the others are, and `hcs`
-exits 1. The line printed for a started bead says what it runs:
-`b1: started t5 as claude --model opus --effort medium`. A failure `hcs`
-cannot go on from, such as hc down or the Herdr layout unreadable, is one
-line on stderr and exit 2: tell the user.
+exits 1. The line printed for a started bead says what it runs, as it
+starts: `b1: started t5 as claude --model opus --effort medium`. What
+failed for a bead comes after those lines, one line each (`b2: refused:
+...`, `b1: task NOT sent (...)`, `b1: bead NOT claimed: ...`), and `hcs`
+exits 1; `hcs done` too, when a kill or rm failed. A failure `hcs` cannot
+go on from, such as hc down or the Herdr layout unreadable, is one line on
+stderr and exit 2: tell the user.
 
 Every child gets the same prelude,
 `prelude.md` beside this file; `hcs launch` writes the template where hc reads

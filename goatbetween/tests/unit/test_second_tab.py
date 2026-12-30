@@ -10,10 +10,9 @@ import threading
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
-from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.own_tab import HcError
 from eca_herdr_goatbetween.state import Goatbetween
-from tests.support import FakeEmacsclient
+from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs
 
 
 def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
@@ -28,8 +27,9 @@ def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
         assert answer.wait(5)
         return ["t5"]
 
-    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
-                       lambda _: None, label=lambda _: None, others=others)
+    goat = Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, label=lambda _: None, others=others,
+                       attach_timeout=ATTACH_TIMEOUT)
     fake_emacsclient.answer_chat("Fix", "idle")
     errors: list[Exception] = []
 
@@ -84,9 +84,9 @@ def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
             both_asking.wait()
             return answer
 
-        return Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
+        return Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
                            lambda _: None, label=lambda c: core.label(terminal, c),
-                           others=others)
+                           others=others, attach_timeout=ATTACH_TIMEOUT)
 
     fake_emacsclient.answer_chat("Fix", "idle")
     tabs = {"t1": tab("t1"), "t2": tab("t2")}
@@ -120,8 +120,9 @@ def test_a_refused_tab_whose_label_hc_cannot_remove_says_so(
         if chat_id is None:
             raise HcError("hc label exited 1: no core")
 
-    goat = Goatbetween(Chats(Emacs(client=fake_emacsclient.path)), "Fix", "/w",
-                       lambda _: None, label=label, others=lambda c: ["t5"])
+    goat = Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
+                       lambda _: None, label=label, others=lambda c: ["t5"],
+                       attach_timeout=ATTACH_TIMEOUT)
     fake_emacsclient.answer_chat("Fix", "idle")
     with pytest.raises(ChatError, match="already has herdr tab t5.*label.*no core"):
         goat.step()

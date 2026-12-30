@@ -3,15 +3,14 @@
 import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
-from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.state import Goatbetween
-from tests.support import FakeEmacsclient
+from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs
 
 
 def new_chat(fake: FakeEmacsclient, timeout: float = 10.0) -> Goatbetween:
     """Return the goatbetween of a new chat, on `fake`, which has `timeout` s to answer."""
-    return Goatbetween(Chats(Emacs(client=fake.path, timeout=timeout)), None, "/w",
-                       lambda _: None)
+    return Goatbetween(Chats(emacs(client=fake.path, timeout=timeout)), None, "/w",
+                       lambda _: None, attach_timeout=ATTACH_TIMEOUT)
 
 
 def test_close_before_the_chat_is_found_returns_at_once(
