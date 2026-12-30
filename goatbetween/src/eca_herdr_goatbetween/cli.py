@@ -22,27 +22,34 @@ class GoatbetweenApp(cli.Application):
 
     A title matches the open and the saved chats without regard to case:
     "qa twin" finds "QA Twin".  When several chats have the title, it
-    exits 1 and lists their ids.  An id is matched exactly.
+    exits 1 and lists their ids.  An id is matched exactly.  With no
+    chat of that id, it exits 1 and makes no chat.
 
-    With no chat of that id or title, create one titled CHAT, exactly as
+    With no chat of that title, create one titled CHAT, exactly as
     typed, in the ECA session whose workspace holds --cwd.  With --new
     instead of CHAT, always create a new chat there, untitled: ECA
     titles it from its first prompt, and --model and --agent pick its
     model and agent among those the ECA session offers (it exits 1 on
-    one it does not offer, and when given with CHAT).  When no ECA session holds --cwd,
-    it exits 1 and makes no chat.  The subagent-eca template runs
-    this: the herdr tab reports no status until it has its chat, and
-    herdr-core holds the template's first message (the task) until then.
+    one it does not offer, and when given with CHAT).  When no ECA
+    session holds --cwd, it exits 1 and makes no chat.  The
+    subagent-eca template runs this: unless a text is sent to it
+    first, the herdr tab reports no status until it has its chat, and
+    herdr-core holds the template's first message (the task) until
+    then.
 
     Text pasted (as `hc send` does) or typed into the herdr tab goes to
     the chat as its next prompt when Enter is pressed.  Esc (`hc
     interrupt`) or Ctrl-C stops the chat's turn; with no turn running,
     Ctrl-C says how to leave.  With no terminal on stdin it reads
-    nothing.
+    nothing.  A text sent before the chat is found makes the herdr tab
+    report working, and goes to the chat if it is found in time.
 
     Exits when the chat buffer is killed.  Ctrl-D on an
     empty line leaves: it exits 0 and the chat stays open in Emacs, its
-    turn going on.  A hangup (`hc kill`) or SIGTERM stops the chat,
+    turn going on.  But Emacs closes a chat it created or reopened for
+    this goatbetween when Ctrl-D comes before the chat is found, or
+    within gm/bagatelle-goatbetween-orphan-delay (2) seconds of it.  A
+    hangup (`hc kill`) or SIGTERM stops the chat,
     kills its buffer and exits 0.  When it ends in a shell that lives
     on, it takes its labels off that shell first, so the chat can get
     another herdr tab at once.
