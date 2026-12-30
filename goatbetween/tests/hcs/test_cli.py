@@ -1004,13 +1004,11 @@ def model(line: str, field: str = "description") -> dict[str, str]:
     (model("No line here."), {}),
     (model("Model: --model opus --effort medium"), {"model": "opus", "effort": "medium"}),
     (model("- **Model:** --harness eca --agent plan"), {"harness": "eca", "agent": "plan"}),
-    (model("Model: --model opus", "notes"), {"model": "opus"}),
-    (model("Model: --model opus", "design"), {"model": "opus"}),
     # Prose that quotes a Model: line mid-line, or after a quote mark, is no line.
     (model('a line such as \'Model: --model opus\', or "Model: Opus. x" read'), {}),
     (model('"Model: Opus. <prose>": a model name'), {}),
-    # The same line twice (description and notes) is one line.
-    ({"description": "Model: --model opus", "notes": "Model: --model opus"}, {"model": "opus"}),
+    # The same line twice is one line.
+    (model("Model: --model opus\nMore.\nModel: --model opus"), {"model": "opus"}),
 ])
 def test_bead_options_reads_the_model_line(
     hcs: ModuleType, shown: dict[str, str], options: dict[str, str],
@@ -1048,10 +1046,22 @@ def test_a_model_line_that_is_not_options_alone_is_refused_quoting_it(
 
 def test_model_lines_that_differ_are_refused(hcs: ModuleType) -> None:
     with pytest.raises(ModelLineError) as err:
-        hcs.bead_options(as_bead({"description": "Model: --model opus",
-                                  "notes": "Model: --model sonnet --effort low"}))
+        hcs.bead_options(as_bead(model("Model: --model opus\nWords.\n"
+                                       "Model: --model sonnet --effort low")))
     assert hcs.describe(err.value) == ("its Model: lines differ: 'Model: --model opus'; "
                                        "'Model: --model sonnet --effort low'")
+
+
+@pytest.mark.parametrize("field", ["design", "notes", "comments"])
+def test_the_model_line_is_read_from_the_description_only(hcs: ModuleType, field: str) -> None:
+    """dotfiles-uzn: prose in the design, notes or comments that starts with
+    'Model:', as agents write about hcs itself, neither refuses the bead nor
+    gives its options. bd show --json gives comments as a list."""
+    prose: Any = "Model: line refusals use plumbum's wording.\nModel: --model sonnet\n"
+    shown = {"id": "b1", "description": "Model: --model opus\nWords.",
+             field: [{"text": prose}] if field == "comments" else prose}
+    assert hcs.bead_options(bd.Bead.model_validate(shown)) == {"model": "opus"}
+    assert hcs.bead_options(bd.Bead.model_validate({**shown, "description": "No line."})) == {}
 
 
 def test_each_option_comes_from_the_command_line_else_the_model_line_else_the_default(
@@ -1258,8 +1268,10 @@ def test_read_bead_gives_bd_shows_bead_or_raises(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (
-        0, '[{"id": "b1", "title": "T", "notes": "Model: --model opus"}]', ""))
-    assert bd.read_bead("/w", "b1") == bd.Bead(id="b1", title="T", notes="Model: --model opus")
+        0, '[{"id": "b1", "title": "T", "description": "Model: --model opus", "notes": "x"}]',
+        ""))
+    assert bd.read_bead("/w", "b1") == bd.Bead(id="b1", title="T",
+                                               description="Model: --model opus")
 
     monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (1, "", "Error: no issue b1\nHint: x"))
     with pytest.raises(BdError, match="^Error: no issue b1$"):
@@ -1300,7 +1312,8 @@ def test_launch_help_says_the_order_of_precedence(
 ) -> None:
     assert hcs.main(["hcs", "launch", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
-    assert "is for every bead named; else it comes from the bead's Model: line" in out
+    assert ("is for every bead named; else it comes from the Model: line in the bead's "
+            "description") in out
     assert "else from the default" in out
 
 

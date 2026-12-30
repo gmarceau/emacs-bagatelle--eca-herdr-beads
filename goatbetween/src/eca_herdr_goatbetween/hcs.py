@@ -134,12 +134,13 @@ def model_line_options(text: str) -> dict[str, str]:
 
 
 def bead_options(shown: bd.Bead | None) -> dict[str, str]:
-    """The child options the bead's Model: line gives (from its description,
-    design and notes): {} without one. Raises ModelLineError when there are
-    several that differ or the line is not hcs options."""
-    texts = [shown.description, shown.design, shown.notes] if shown else []
-    lines = py_.uniq([match for text in texts
-                                 for match in MODEL_LINE.findall(text or "")])
+    """The child options the bead's Model: line gives: {} without one. The
+    line is read from the description only: design, notes and comments are
+    prose, often about hcs itself, where a line may start with 'Model:'.
+    Raises ModelLineError when the description has several that differ or
+    the line is not hcs options."""
+    description = (shown.description if shown else None) or ""
+    lines = py_.uniq(MODEL_LINE.findall(description))
     if len(lines) > 1:
         raise ModelLineError(lines)
     return model_line_options(lines[0]) if lines else {}
@@ -497,12 +498,13 @@ class Hcs(_Command):
     --agent must be ones the ECA session working in --cwd offers; no --effort.
 
     Each bead's child gets each of --harness, --model, --effort and --agent from,
-    in this order: the command line (for every bead named); else the bead's
-    Model: line, such as 'Model: --model opus --effort medium'; else the default
-    above. So one launch can start different children, and --effort low on the
-    command line keeps the line's --model. A Model: line that is not these options
+    in this order: the command line (for every bead named); else the Model:
+    line in the bead's description, such as 'Model: --model opus --effort
+    medium'; else the default above. So one launch can start different
+    children, and --effort low on the command line keeps the line's --model. A Model: line that is not these options
     alone (an old 'Model: Opus.' among them), or two Model: lines that differ,
-    refuse that bead; hcs never guesses.
+    refuse that bead; hcs never guesses. Only the description is read: a
+    Model: line in the design, notes or comments is prose to hcs.
 
     hcs checks every bead's choices before it starts any herdr tab: --agent, and ECA's
     --model, are checked against what the harness has, and a refusal names what
@@ -558,9 +560,9 @@ class Launch(ChildSwitches, _Subcommand):
     claim the bead for it.
 
     Each of --harness, --model, --effort and --agent, when given, is for every
-    bead named; else it comes from the bead's Model: line (such as 'Model:
-    --model opus --effort medium'); else from the default. Bead ids given
-    twice are launched once; one at least, unless --name.
+    bead named; else it comes from the Model: line in the bead's description
+    (such as 'Model: --model opus --effort medium'); else from the default.
+    Bead ids given twice are launched once; one at least, unless --name.
     """
 
     USAGE = "    {progname} [SWITCHES] BEAD...\n    {progname} [SWITCHES] --name NAME [BEAD]\n"

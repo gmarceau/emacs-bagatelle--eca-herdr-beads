@@ -17,8 +17,6 @@ class Bead(BaseModel):
     id: str
     title: str | None = None
     description: str | None = None
-    design: str | None = None
-    notes: str | None = None
 
 
 _SHOWN: TypeAdapter[list[Bead]] = TypeAdapter(list[Bead])

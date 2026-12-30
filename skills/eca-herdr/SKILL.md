@@ -61,9 +61,11 @@ first.
 | `--effort E` | Claude Code only: `low`, `medium`, `high`, `xhigh`, `max` |
 | `--agent A` | its agent: one of Claude Code's (`~/.claude/agents/`, the project's `.claude/agents/`, a plugin's as `PLUGIN:NAME`) or of the ECA session |
 
-A bead's `Model:` line gives these options for its child, such as
-`Model: --model opus --effort medium`, so one `hcs launch` can start
-different children. Each option comes from, in this order:
+A `Model:` line in a bead's description gives these options for its
+child, such as `Model: --model opus --effort medium`, so one `hcs launch`
+can start different children. `hcs` reads the description only: a line
+that starts with `Model:` in the design, notes or comments is prose to it.
+Each option comes from, in this order:
 
 1. the command line, for every bead named;
 2. else the bead's `Model:` line;
@@ -71,7 +73,8 @@ different children. Each option comes from, in this order:
 
 So `hcs launch --effort low` keeps the line's `--model`. A `Model:` line
 that is not these options alone, such as an old `Model: Opus.`, refuses its
-bead with a message that quotes it; so do two `Model:` lines that differ.
+bead with a message that quotes it; so do two `Model:` lines in the
+description that differ.
 `hcs` checks each bead's choices before it starts any tab: `--agent`, and
 ECA's `--model`, against what the harness has, saying what there is when one
 is not found. A bead that bd can't show is refused too: its `Model:` line
