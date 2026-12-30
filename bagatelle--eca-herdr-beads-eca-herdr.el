@@ -282,12 +282,30 @@ ECA shows a placeholder title for an untitled chat; no title matches it."
   "Return non-nil when CHOICE, a model or agent name, is given: not nil or empty."
   (not (member choice '(nil ""))))
 
+(defun gm/bagatelle-eca-herdr--close-to (choice choices)
+  "Return what to show of the list CHOICES for a CHOICE not in it.
+All of a short list (10 or fewer); else up to 10 names holding CHOICE,
+case ignored, else the 5 nearest by edit distance, with how many there
+are in all.  As hcs's `close_to'."
+  (if (<= (length choices) 10)
+      (mapconcat #'identity choices ", ")
+    (let* ((holding (seq-take (seq-filter (lambda (name)
+                                            (string-search (downcase choice) (downcase name)))
+                                          choices)
+                              10))
+           (close (or holding
+                      (seq-take (seq-sort-by (lambda (name) (string-distance choice name))
+                                             #'< choices)
+                                5))))
+      (format "%s (closest of %d)" (mapconcat #'identity close ", ") (length choices)))))
+
 (defun gm/bagatelle-eca-herdr--check-choice (what choice choices)
   "Signal an error unless CHOICE is one of CHOICES.
-WHAT names them in the message, which lists CHOICES."
-  (unless (member choice (append choices nil))
-    (error "No ECA %s %s; this session has: %s" what choice
-           (mapconcat #'identity (append choices nil) ", "))))
+WHAT names them in the message, which shows the closest of CHOICES."
+  (let ((choices (append choices nil)))
+    (unless (member choice choices)
+      (error "No ECA %s %s; this session has: %s" what choice
+             (gm/bagatelle-eca-herdr--close-to choice choices)))))
 
 (defun gm/bagatelle-eca-herdr--new-chat (title cwd &optional model agent)
   "Create a chat titled TITLE and return its buffer.

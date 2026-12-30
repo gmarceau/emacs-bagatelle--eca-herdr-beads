@@ -199,6 +199,27 @@ def eca_choices(cwd):
         return {"error": f"unexpected answer from Emacs: {out.stdout.strip()!r}"}
 
 
+def edit_distance(a, b):
+    """Levenshtein distance between strings a and b."""
+    row = list(range(len(b) + 1))
+    for i, char_a in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, char_b in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (char_a != char_b))
+    return row[-1]
+
+
+def close_to(value, known):
+    """What to show of `known` for a `value` not in it: all of a short list
+    (10 or fewer); else up to 10 names holding `value` (case ignored), else
+    the 5 nearest by edit distance, with how many there are in all."""
+    if len(known) <= 10:
+        return ", ".join(known) or "none"
+    holding = [name for name in known if value.lower() in name.lower()][:10]
+    close = holding or sorted(known, key=lambda name: edit_distance(value, name))[:5]
+    return f"{', '.join(close)} (closest of {len(known)})"
+
+
 def refusal(child, cwd, on):
     """Why `child` can't be started, or None. Checks what can be checked
     before any tab starts: Claude's agent, ECA's model and agent."""
@@ -215,14 +236,15 @@ def refusal(child, cwd, on):
         for flag, value, known in (("model", child.model, choices.get("models") or []),
                                    ("agent", child.agent, choices.get("agents") or [])):
             if value and value not in known:
-                return f"no ECA {flag} {value}; ECA's session for {cwd} has: {', '.join(known)}"
+                return (f"no ECA {flag} {value}; ECA's session for {cwd} has: "
+                        f"{close_to(value, known)}")
         return None
     if child.agent:
         known = claude_agents(cwd, on)
         if child.agent not in known:
             where = f" on {on}" if on else ""
             return (f"no Claude Code agent {child.agent}{where}; there are: "
-                    f"{', '.join(known) or 'none'}")
+                    f"{close_to(child.agent, known)}")
     return None
 
 

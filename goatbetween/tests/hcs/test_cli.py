@@ -673,6 +673,44 @@ def test_refusal_checks_the_agent_and_ecas_model(
     assert hcs.refusal(hcs.Child(*child), "/w", on) == why
 
 
+MANY = [f"m{i:02d}" for i in range(20)] + ["inco/glm-5.3-flash", "openrouter/z-ai/GLM-5.3"]
+
+
+@pytest.mark.parametrize("value, known, shown", [
+    ("x", ["code", "plan"], "code, plan"),
+    ("x", [], "none"),
+    ("glm", MANY, "inco/glm-5.3-flash, openrouter/z-ai/GLM-5.3 (closest of 22)"),
+    ("m2x", MANY, "m00, m01, m02, m03, m04 (closest of 22)"),
+])
+def test_close_to_shows_a_short_list_whole_else_the_closest(
+    hcs: ModuleType, value: str, known: list[str], shown: str,
+) -> None:
+    """The same rule as the Emacs side's: hundreds of ECA models are not all
+    printed for one typo."""
+    assert hcs.close_to(value, known) == shown
+
+
+def test_close_to_takes_at_most_ten_holding_it(hcs: ModuleType) -> None:
+    assert hcs.close_to("m", MANY) == ", ".join(MANY[:10]) + " (closest of 22)"
+    assert hcs.close_to("n19", MANY).startswith("m19")
+
+
+@pytest.mark.parametrize("a, b, distance", [("", "abc", 3), ("kitten", "sitting", 3),
+                                            ("same", "same", 0)])
+def test_edit_distance(hcs: ModuleType, a: str, b: str, distance: int) -> None:
+    assert hcs.edit_distance(a, b) == distance
+
+
+def test_refusal_of_an_eca_model_shows_only_the_closest(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hcs, "eca_choices", lambda cwd: {"models": MANY, "agents": ["code"]})
+    assert hcs.refusal(hcs.Child("eca", "glm-5.3-flah"), "/w", None) == (
+        "no ECA model glm-5.3-flah; ECA's session for /w has: "
+        f"{hcs.close_to('glm-5.3-flah', MANY)}")
+    assert "m19" not in hcs.refusal(hcs.Child("eca", "glm"), "/w", None)
+
+
 def test_refusal_asks_nothing_when_nothing_is_to_check(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

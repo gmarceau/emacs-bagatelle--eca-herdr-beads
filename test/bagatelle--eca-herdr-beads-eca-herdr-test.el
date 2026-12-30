@@ -223,6 +223,25 @@ Its defaults are m1 and code."
                      "No ECA agent email; this session has: code, plan"))
       (should-not created))))
 
+;; Names of a long list, as ECA's hundreds of models: m00 ... m19, then two
+;; that hold "glm".
+(defconst gm/bagatelle-eca-herdr-test--many
+  (append (mapcar (lambda (i) (format "m%02d" i)) (number-sequence 0 19))
+          '("inco/glm-5.3-flash" "openrouter/z-ai/GLM-5.3")))
+
+(ert-deftest gm/bagatelle-eca-herdr--close-to/a-short-list-whole ()
+  (should (equal (gm/bagatelle-eca-herdr--close-to "x" '("code" "plan")) "code, plan")))
+
+(ert-deftest gm/bagatelle-eca-herdr--close-to/the-names-holding-it-case-ignored ()
+  (should (equal (gm/bagatelle-eca-herdr--close-to "glm" gm/bagatelle-eca-herdr-test--many)
+                 "inco/glm-5.3-flash, openrouter/z-ai/GLM-5.3 (closest of 22)")))
+
+(ert-deftest gm/bagatelle-eca-herdr--close-to/else-the-five-nearest ()
+  (should (equal (gm/bagatelle-eca-herdr--close-to "m2x" gm/bagatelle-eca-herdr-test--many)
+                 "m00, m01, m02, m03, m04 (closest of 22)"))
+  (should (string-prefix-p "m19"
+                           (gm/bagatelle-eca-herdr--close-to "n19" gm/bagatelle-eca-herdr-test--many))))
+
 (ert-deftest gm/bagatelle-eca-herdr-goatbetween-choices/the-session-lists-and-defaults ()
   (gm/bagatelle-eca-herdr-test-with-chats nil
     (gm/bagatelle-eca-herdr-test-with-session-choices
