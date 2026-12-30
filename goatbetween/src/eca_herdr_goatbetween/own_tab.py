@@ -9,11 +9,11 @@ convention, with no file between them: the goatbetween labels it
 `eca.chat=<chat id>` and `eca.socket=<the core's socket>`.
 """
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from plumbum import CommandNotFound, local
+from pydantic import BaseModel, ConfigDict, ValidationError
 from plumbum.commands.processes import ProcessTimedOut
 
 # Seconds hc has to answer: past that, it is killed and `HcError` raised.
@@ -25,6 +25,22 @@ SOCKET_LABEL = "eca.socket"
 
 class HcError(Exception):
     """hc failed."""
+
+
+class Terminal(BaseModel):
+    """A herdr tab in what `hc ls --json` prints; the fields not named here are ignored."""
+
+    model_config = ConfigDict(frozen=True, coerce_numbers_to_str=True)
+
+    address: str
+
+
+class Terminals(BaseModel):
+    """What `hc ls --json` prints: {"terminals": [...]}."""
+
+    model_config = ConfigDict(frozen=True)
+
+    terminals: list[Terminal]
 
 
 @dataclass(frozen=True)
@@ -86,8 +102,7 @@ class OwnTab:
         """
         out = self.run("ls", "--json", "--label", f"{CHAT_LABEL}={chat_id}")
         try:
-            terminals = json.loads(out)["terminals"]
-            addresses = [str(t["address"]) for t in terminals]
-        except (ValueError, TypeError, KeyError) as err:
+            terminals = Terminals.model_validate_json(out).terminals
+        except ValidationError as err:
             raise HcError(f"hc ls printed no list of terminals: {out.strip()!r}") from err
-        return [a for a in addresses if a != self.terminal]
+        return [t.address for t in terminals if t.address != self.terminal]

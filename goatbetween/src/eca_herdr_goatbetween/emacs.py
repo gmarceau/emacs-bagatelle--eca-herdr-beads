@@ -1,5 +1,9 @@
 """Talk to Emacs through emacsclient."""
 
+# subprocess runs only the detached emacsclient of `Emacs.eval_detached`, which
+# plumbum cannot: that call must stop waiting at a timeout and leave the
+# emacsclient running, but plumbum's timeouts (`run`, `wait`) kill the
+# process, and its `popen` gives no typed `communicate(timeout=...)`.
 import subprocess
 from dataclasses import dataclass
 
