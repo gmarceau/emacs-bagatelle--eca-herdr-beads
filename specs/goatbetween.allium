@@ -193,6 +193,11 @@ config {
 
     -- Whether a chat the herdr tab creates or reopens is shown in a window.
     show_chats: Boolean = false
+
+    -- How long after Emacs hands a herdr tab a chat it opened for it
+    -- (created or reopened) Emacs looks again whether that herdr tab is
+    -- gone, and closes the chat if it is. See LeaveKeepsTheChat.
+    orphan_delay: Duration = 2.seconds
 }
 
 ------------------------------------------------------------
@@ -206,11 +211,21 @@ rule StartHerdrTab {
     -- either one or both); with an id or a title it is refused: see
     -- RefuseModelOrAgentForANamedChat. An empty name is the same as none.
 
+    -- A command line that names both a chat and --new, or neither, is no
+    -- request: the herdr tab exits 2 and starts nothing, as with settings
+    -- it cannot read. Otherwise it exits 0 once ended finished, and 1 once
+    -- ended refused.
+
     -- The herdr tab reports nothing until it is attached (ReportOnAttach),
-    -- or in trouble (ReportTrouble). The core holds a template's first
-    -- message until the herdr tab's first report, so the task of `hc run
+    -- in trouble (ReportTrouble, ReportLabelTrouble), or sent a message,
+    -- which makes it report working at once (AcceptMessage). Until then
+    -- its status line says it is looking for the chat in Emacs, or
+    -- creating a new one. The core holds a template's first message until
+    -- the herdr tab's first report, so the task of `hc run
     -- subagent-eca '<task>'` waits for the chat, and arrives naming its
-    -- sender: see TaskWaitsForTheChat. herdr.el starts the herdr tab from
+    -- sender: see TaskWaitsForTheChat. A message sent before that report
+    -- releases the task too, which then waits for the chat as any message
+    -- does. herdr.el starts the herdr tab from
     -- the chat's own Emacs, which the herdr tab needs to find its chat: it
     -- must not hold that Emacs until the first report. Nor does it show the
     -- herdr tab in an Emacs terminal: the chat is already an Emacs buffer.
@@ -319,8 +334,14 @@ rule RefuseChatThatHasAHerdrTab {
 
     -- The error names the herdr tab the chat has: use that one. Only live
     -- herdr tabs count, and when hc cannot list them, or gives no answer
-    -- within config.hc_timeout, the herdr tab is refused too. Ending the
-    -- refused herdr tab leaves the chat open for the first. Of two
+    -- within config.hc_timeout, the herdr tab is refused too. The check
+    -- comes once the chat is found, and also for a chat just made for a
+    -- new title (CreateChatForNewTitle), never for a chat made for --new.
+    -- Ending the refused herdr tab leaves the chat open for the first. A
+    -- chat this herdr tab opened itself, refused because hc could not
+    -- tell, is closed by Emacs when the refusal comes within
+    -- config.orphan_delay of the attach (see LeaveKeepsTheChat), and
+    -- else stays open with no herdr tab. Of two
     -- herdr tabs created for one chat at once, each may count the other: both may
     -- be refused, never both attached.
     ensures: herdrTab.status = ended
@@ -391,6 +412,11 @@ rule CreateChatForNewTitle {
     -- ECA's server learns of a chat at its first prompt, and drops a
     -- rename before that without a word. So Emacs tells it the title when
     -- the chat's first turn ends; a chat closed before then loses it.
+    --
+    -- Then, as for a chat found, the herdr tab is refused when another
+    -- live herdr tab has the chat (RefuseChatThatHasAHerdrTab): two herdr
+    -- tabs asking for one new title at once get one chat, the second
+    -- finding the one the first made.
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),
@@ -495,6 +521,20 @@ rule ReportTrouble {
     -- may send ECA's servers. Reported while starting too, so trouble
     -- shows: the core then types a first message it held, which waits for
     -- the chat as any message does, and is lost loudly if it is not found.
+    ensures: herdrTab.report = error
+}
+
+rule ReportLabelTrouble {
+    when: LabelFailed(herdrTab)
+    requires: herdrTab.status = starting
+
+    -- hc failed to label the herdr tab with the chat it found or made, or
+    -- gave no answer within config.hc_timeout. The status line says so,
+    -- naming hc, and the herdr tab tries again at its next poll: it is
+    -- attached only once labelled, since its chat's `hc` commands go out
+    -- as the herdr tab only then. The status line names hc only here;
+    -- any other trouble names Emacs (ReportTrouble), and hc failing to
+    -- list herdr tabs is a refusal (RefuseChatThatHasAHerdrTab).
     ensures: herdrTab.report = error
 }
 
@@ -700,7 +740,7 @@ rule KillBeforeAttach {
 
     -- The core force-kills the herdr tab about a second after the hangup,
     -- before a slow reopening ends: Emacs closes a chat it opened for a
-    -- herdr tab that is gone by then, or within a moment after. A chat that
+    -- herdr tab that is gone by then, or by config.orphan_delay after. A chat that
     -- was open before the herdr tab came stays open, also when the
     -- herdr tab is killed while it checks for another herdr tab. A chat the
     -- herdr tab reopened itself stays open too, with no herdr tab, when the
@@ -712,6 +752,12 @@ rule KillBeforeAttach {
 -- Ctrl-D on an empty line. The chat stays open in Emacs and a running turn
 -- goes on, with no herdr tab. A message handed to Emacs when Ctrl-D came is
 -- handed over first: delivered, or said lost as the herdr tab ends.
+--
+-- Except soon after the attach: Emacs closes a chat that was not open
+-- before this herdr tab came (one it created or reopened for it) when the
+-- herdr tab is gone config.orphan_delay after Emacs handed it the chat,
+-- however it ended. The check is for a herdr tab killed as its attach
+-- ends (KillBeforeAttach), and a Ctrl-D that quick meets it too.
 rule LeaveKeepsTheChat {
     when: HerdrTabLeft(herdrTab)
     requires: herdrTab.status = attached
@@ -835,6 +881,8 @@ surface HerdrTabForAgents {
         MessageSent(agent, herdrTab, text) when herdrTab.status != ended
         HerdrTabInterrupted(herdrTab) when herdrTab.status = attached
         HerdrTabKilled(herdrTab) when herdrTab.status != ended
+        -- From hc, which the herdr tab asks to label it.
+        LabelFailed(herdrTab) when herdrTab.status = starting
 
     @guarantee ModelAndAgentCanBeCheckedFirst
         -- A launcher can ask, before it starts a herdr tab, which models
