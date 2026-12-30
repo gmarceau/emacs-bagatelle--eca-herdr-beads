@@ -42,6 +42,14 @@ external entity Terminal {
 -- A running ECA server and the folders it works in.
 external entity EcaSession {
     folders: Set<String>
+
+    -- The names a chat of the session can be given as its model and as its
+    -- agent, as the server last announced them, and the ones a chat has
+    -- when none is chosen.
+    models: Set<String>
+    agents: Set<String>
+    default_model: String?
+    default_agent: String?
 }
 
 ------------------------------------------------------------
@@ -62,6 +70,13 @@ entity Chat {
     session: EcaSession
     activity: Activity
 
+    -- The model and agent chosen for the chat when its herdr tab created
+    -- it; absent, the session's defaults hold. See effective_model. A
+    -- person can still change either in the chat's own Emacs buffer: this
+    -- spec gives no rule about that.
+    model: String?
+    agent: String?
+
     -- open: in Emacs. saved: closed, but kept by ECA with its history.
     presence: open | saved
 
@@ -73,6 +88,10 @@ entity Chat {
     queue: Set<Message> with queued_in = this
 
     is_busy: activity != idle
+
+    -- What the chat's prompts go out with.
+    effective_model: model ?? session.default_model
+    effective_agent: agent ?? session.default_agent
 
     transitions presence {
         open -> saved
@@ -88,6 +107,12 @@ entity HerdrTab {
     -- The id or title asked for; absent when the herdr tab is for a new
     -- chat.
     wanted: String?
+
+    -- The model and agent asked for the new chat, each absent when not
+    -- asked for. Only a herdr tab for a new chat has any: see
+    -- OnlyANewChatIsGivenAModelOrAgent.
+    model: String?
+    agent: String?
 
     status: starting | attached | ended
 
@@ -174,7 +199,14 @@ config {
 ------------------------------------------------------------
 
 rule StartHerdrTab {
-    when: HerdrTabRequested(terminal, cwd, wanted?, parent?)
+    when: HerdrTabRequested(terminal, cwd, wanted?, parent?, model?, agent?)
+
+    -- A model or an agent is chosen only for a new chat (--new --model M
+    -- --agent A, either one or both). Asked together with an id or a title,
+    -- the command is refused as misuse before it looks for any chat: the
+    -- chat named may exist already, with a model and an agent of its own.
+    -- An empty name is the same as none.
+    requires: wanted = null or (model = null and agent = null)
 
     -- The herdr tab reports nothing until it is attached (ReportOnAttach),
     -- or in trouble (ReportTrouble). The core holds a template's first
@@ -195,6 +227,8 @@ rule StartHerdrTab {
         parent: parent,
         cwd: cwd,
         wanted: wanted,
+        model: model,
+        agent: agent,
         status: starting,
         lost_message: false
     )
@@ -211,18 +245,45 @@ rule ReportOnAttach {
 rule AttachToNewChat {
     when: herdrTab: HerdrTab.created
     requires: herdrTab.wanted = null
-    requires: session_for(herdrTab.cwd) != null
+    let session = session_for(herdrTab.cwd)
+    requires: session != null
+    requires: herdrTab.model = null or herdrTab.model in session.models
+    requires: herdrTab.agent = null or herdrTab.agent in session.agents
 
-    -- ECA titles the chat from its first prompt.
+    -- ECA titles the chat from its first prompt. The chat has the model and
+    -- the agent asked for from that first prompt on; one not asked for is
+    -- the session's default, also when only the other was.
     ensures:
         let chat = Chat.created(
             id: new_chat_id(),
-            session: session_for(herdrTab.cwd),
+            session: session,
+            model: herdrTab.model,
+            agent: herdrTab.agent,
             activity: idle,
             presence: open
         )
         herdrTab.status = attached
         herdrTab.chat = chat
+}
+
+rule RefuseUnknownModelOrAgent {
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted = null
+    let session = session_for(herdrTab.cwd)
+    requires: session != null
+    requires:
+        (herdrTab.model != null and not (herdrTab.model in session.models))
+        or (herdrTab.agent != null and not (herdrTab.agent in session.agents))
+
+    -- Refused before any chat is made: no chat is left behind with the
+    -- default model, to be taken for the one asked for. A name is matched
+    -- exactly, case included, against what the session offers.
+    --
+    -- The error says which name the session lacks (the model, when both
+    -- are unknown) and shows the closest names it has, not all of them: a
+    -- session can offer hundreds of models. See closest_names.
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
 }
 
 rule AttachToOpenChat {
@@ -363,6 +424,11 @@ rule GiveUpOnANewChatEmacsFailedToCreate {
 --   is_chat_id(text): whether the text has the form of a chat id: a UUID,
 --     or 64 hex digits as ECA's own subagent chats have.
 --   new_chat_id(): an id no chat has.
+--   closest_names(name, names): what the error shows of the names a session
+--     offers, for a name that is not one of them. All of them when there
+--     are 10 or fewer. Else up to 10 that hold the name as typed, case
+--     ignored; when none does, the 5 nearest by edit distance. A shortened
+--     list says how many names there are in all.
 
 ------------------------------------------------------------
 -- Rules: what the herdr tab reports
@@ -694,6 +760,20 @@ invariant AttachedHerdrTabHasAnOpenChat {
         herdrTab.status = attached implies herdrTab.chat.presence = open
 }
 
+-- A chat found by id or title keeps the model and agent it has.
+invariant OnlyANewChatIsGivenAModelOrAgent {
+    for herdrTab in HerdrTab:
+        herdrTab.wanted != null implies
+            (herdrTab.model = null and herdrTab.agent = null)
+}
+
+-- What a herdr tab chose for its chat is something the session offers.
+invariant ChosenModelAndAgentAreOffered {
+    for chat in Chat:
+        (chat.model = null or chat.model in chat.session.models)
+        and (chat.agent = null or chat.agent in chat.session.agents)
+}
+
 -- dotfiles-h1r: a message from an agent says who sent it.
 invariant AgentMessagesNameTheirSender {
     for message in Message:
@@ -731,11 +811,20 @@ surface HerdrTabForAgents {
             agent,
             herdrTab.cwd,
             herdrTab.wanted,
-            herdrTab.parent
+            herdrTab.parent,
+            herdrTab.model,
+            herdrTab.agent
         )
         MessageSent(agent, herdrTab, text) when herdrTab.status != ended
         HerdrTabInterrupted(herdrTab) when herdrTab.status = attached
         HerdrTabKilled(herdrTab) when herdrTab.status != ended
+
+    @guarantee ModelAndAgentCanBeCheckedFirst
+        -- A launcher can ask, before it starts a herdr tab, which models
+        -- and agents the session of a folder offers and which are its
+        -- defaults: the same lists RefuseUnknownModelOrAgent checks
+        -- against. They are the running session's, not those of ECA's
+        -- config file, which lacks the built-in ones.
 
     @guarantee TextArrivesUnchanged
         -- The chat gets exactly the text sent, newlines and sender
@@ -843,6 +932,9 @@ surface ChatInEca {
     context chat: Chat where session = server
 
     exposes:
+        -- Sent with each prompt.
+        chat.effective_model
+        chat.effective_agent
         for prompt in chat.prompts:
             for message in prompt.messages:
                 message.text
