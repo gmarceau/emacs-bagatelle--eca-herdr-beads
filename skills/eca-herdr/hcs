@@ -8,7 +8,12 @@
                      REPORT line to you ($HC_TERMINAL_ID), so hcs starts
                      nothing without it; exits 1 when one was refused, did
                      not start or did not get its task.
-  hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
+  hcs launch --name NAME [options] [BEAD]
+                     one herdr tab named NAME, for a team: the reviewer of
+                     BEAD (BEAD-reviewer), or the integrator (no BEAD).
+                     Claims BEAD only when NAME is BEAD.
+  hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals,
+                     and the BEAD-reviewer of each, if there is one
   hcs register [--name NAME] [--cwd DIR]
                      run from an ECA chat: register the chat with herdr by
                      giving it a herdr tab, a goatbetween, so it can launch
@@ -43,6 +48,12 @@ for a started bead says what it runs (`started t5 as claude --model opus`).
 Once its herdr tab has started, hcs claims the bead (bd update --claim in
 --cwd); a claim that fails is said on that line, and the child runs on.
 
+A team (the skill team-of-n-agents) runs on one machine, so its agents
+reach each other by name: the author `BEAD` (plain hcs launch), its reviewer
+`BEAD-reviewer` and the `integrator` (both with --name). Each child's task
+gives its name and its bead (or none); the prelude, the same for all, leaves
+the role to the name.
+
 Children ask the user in their herdr tab when stuck; they send REPORT: only
 when done. `hcs done` skips the herdr tab focused in the visible Herdr window
 (the user is reading it); --force closes that one too.
@@ -60,7 +71,7 @@ import sys
 import time
 
 HARNESSES = ("claude", "eca")
-ONE_BEAD = "that does one bead (task = the bead id: its title)"
+ONE_BEAD = "that does one bead (task = its name, the bead id and title)"
 HERE = os.path.dirname(os.path.realpath(__file__))
 # The program an ECA child's herdr tab runs, found on the hc core's PATH.
 GOATBETWEEN = "eca-herdr-goatbetween"
@@ -166,7 +177,7 @@ class Child:
         if self.harness == "claude":
             return f"Claude Code subagent{chosen} {ONE_BEAD}"
         return (f"ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new "
-                f"chat{chosen}. Task: '<bead id>: <title>'")
+                f"chat{chosen}. Task: its name, '<bead id>: <title>'")
 
 
 def template_text(child):
@@ -282,12 +293,14 @@ def read_bead(cwd, bead):
         return {}
 
 
-def task_text(bead, shown):
-    """The text hc appends after the template's 'Bead:' line: '<id>: <title>',
-    the title from `shown` (read_bead's). Just the id without a title: the
-    title is cosmetic, the protocol only needs the id."""
+def task_text(name, bead, shown):
+    """The text hc appends after the prelude: the child's name, then its bead
+    as '<id>: <title>', the title from `shown` (read_bead's), or 'none'.
+    Just the id without a title: the title is cosmetic, the protocol only
+    needs the id. The name tells the child its role in a team."""
     title = shown.get("title")
-    return f"{bead}: {title}" if title else bead
+    line = (f"{bead}: {title}" if title else bead) if bead else "none"
+    return f"Your name: {name}\nBead: {line}"
 
 
 # CHILD_OPTIONS: the options that choose what a child runs, on the command
@@ -405,29 +418,30 @@ def push_template(child, on):
         raise RuntimeError(f"cannot copy template {name} to {on}: {out.stderr.strip()}")
 
 
-def address(bead, on):
-    """How hc names a bead's terminal: the bare name, or MACHINE/name on a machine."""
-    return f"{on}/{bead}" if on else bead
+def address(name, on):
+    """How hc names a terminal: the bare name, or MACHINE/name on a machine."""
+    return f"{on}/{name}" if on else name
 
 
-def start_bead(bead, task, child, cwd, space_id, on):
-    """hc run one bead's herdr tab, then claim the bead; returns its one-line
-    outcome: started (saying what runs), launch failed, or started with the
-    task unsent, each started one with a failed claim if it failed. A launch
-    that failed claims nothing."""
+def start_bead(name, bead, task, child, cwd, space_id, on):
+    """hc run one herdr tab named `name`, then claim `bead` when `name` is the
+    bead (its author; a reviewer or the integrator claims nothing); returns
+    its one-line outcome: started (saying what runs), launch failed, or
+    started with the task unsent, each started one with a failed claim if it
+    failed. A launch that failed claims nothing."""
     machine_flags = ["--on", on] if on else []
-    run = hc("run", "--bg", *machine_flags, "--name", bead, "--cwd", cwd,
-             "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{bead}",
+    run = hc("run", "--bg", *machine_flags, "--name", name, "--cwd", cwd,
+             "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{name}",
              child.template(), task)
     if "error" in run:
-        return f"{bead}: launch failed: {err_text(run)}"
+        return f"{name}: launch failed: {err_text(run)}"
 
-    outcome = f"{bead}: started {run.get('address')} as {child}"
+    outcome = f"{name}: started {run.get('address')} as {child}"
     first_message = run.get("first_message") or {}
     if not first_message.get("sent"):
         outcome += (f" but task NOT sent ({first_message.get('reason')}); "
-                    f"check `hc read {address(bead, on)}` before resending")
-    if why := claim(cwd, bead):
+                    f"check `hc read {address(name, on)}` before resending")
+    if bead == name and (why := claim(cwd, bead)):
         outcome += f"; bead NOT claimed: {why}"
     return outcome
 
@@ -444,42 +458,46 @@ def missing_goatbetween():
             "or restart the core from a shell that finds it")
 
 
-def plan(beads, cwd, given, on):
-    """What each bead's child runs, checked before any herdr tab starts:
-    [(bead, task, Child or None, refusal or None)], in order. `given` are
-    the options on the command line (see given_options); each one wins over
-    the bead's Model: line, which wins over Child's defaults."""
+def plan(units, cwd, given, on):
+    """What each child runs, checked before any herdr tab starts: `units` are
+    (name, bead or None) pairs; returns [(name, bead, task, Child or None,
+    refusal or None)], in order. `given` are the options on the command line
+    (see given_options); each one wins over the bead's Model: line, which
+    wins over Child's defaults. A child with no bead has no Model: line."""
     planned, refusals = [], {}
-    for bead in beads:
-        shown = read_bead(cwd, bead)
+    for name, bead in units:
+        shown = read_bead(cwd, bead) if bead else {}
         try:
             child = Child(**{**bead_options(shown), **given})
         except ValueError as err:
-            planned.append((bead, None, None, str(err)))
+            planned.append((name, bead, None, None, str(err)))
             continue
         if child not in refusals:  # one check per child, not per bead
             refusals[child] = refusal(child, cwd, on)
-        planned.append((bead, task_text(bead, shown), child, refusals[child]))
+        planned.append((name, bead, task_text(name, bead, shown), child, refusals[child]))
     return planned
 
 
-def launch(beads, cwd, given, on=None):
-    """One herdr tab per bead via hc run, each bead's child from `given` and
-    its Model: line (see plan), one printed line each: refused, started,
-    launch failed, or started with the task unsent. With `on`, the children
-    run on that hc machine: --cwd must be a path there (herdr-smolvm mounts a
-    folder at the same path), and the printed hints name the terminal
-    MACHINE/bead. Returns whether every bead started and got its task."""
+def launch(beads, cwd, given, on=None, name=None):
+    """One herdr tab per bead via hc run, named after it, each bead's child
+    from `given` and its Model: line (see plan), one printed line each:
+    refused, started, launch failed, or started with the task unsent. With
+    `name`, one herdr tab named `name`, for at most one bead: a team's
+    reviewer, or with no bead its integrator. With `on`, the children run on
+    that hc machine: --cwd must be a path there (herdr-smolvm mounts a folder
+    at the same path), and the printed hints name the terminal MACHINE/name.
+    Returns whether every child started and got its task."""
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
         print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
               "run `hcs register` first, so children can hc send you their REPORT")
         return False
-    planned = plan(beads, cwd, given, on)
-    for bead, _task, _child, why in planned:
+    units = [(name, beads[0] if beads else None)] if name else [(bead, bead) for bead in beads]
+    planned = plan(units, cwd, given, on)
+    for unit, _bead, _task, _child, why in planned:
         if why:
-            print(f"{bead}: refused: {why}")
-    to_start = [(bead, task, child) for bead, task, child, why in planned if not why]
-    for child in dict.fromkeys(child for _bead, _task, child in to_start):
+            print(f"{unit}: refused: {why}")
+    to_start = [(unit, bead, task, child) for unit, bead, task, child, why in planned if not why]
+    for child in dict.fromkeys(child for _unit, _bead, _task, child in to_start):
         if on:
             push_template(child, on)
         else:
@@ -489,8 +507,8 @@ def launch(beads, cwd, given, on=None):
         return all_sent
     space_id = space(cwd, on)
     unsent_eca = False
-    for bead, task, child in to_start:
-        outcome = start_bead(bead, task, child, cwd, space_id, on)
+    for unit, bead, task, child in to_start:
+        outcome = start_bead(unit, bead, task, child, cwd, space_id, on)
         print(outcome)
         if "launch failed" in outcome or "task NOT sent" in outcome:
             all_sent = False
@@ -618,13 +636,16 @@ def focused_terminal():
         return None
 
 
-def finish(terminals, force=False):
+def finish(terminals, force=False, optional=()):
     """Close each terminal, one printed line each. Unless forced, the live
     one focused in the visible Herdr window is skipped: the user is reading
     it. A finished herdr tab gets hc rm alone (kill would only error), a gone one
-    prints 'already closed'."""
+    prints 'already closed'. A terminal in `optional` (a bead's reviewer)
+    that hc can't find is skipped without a line."""
     for terminal in terminals:
         get_json = hc("get", terminal)
+        if "error" in get_json and terminal in optional:
+            continue
         if "error" in get_json and get_json["error"]["kind"] == "not_found":
             print(f"{terminal}: already closed")
             continue
@@ -679,9 +700,14 @@ def parse_args(argv):
         "--cwd", metavar="DIR", default=".", type=os.path.abspath,
         help="working directory for the children (a path on the machine with --on)")
     add_child_options(launch_parser)  # each wins over a bead's Model: line
-    launch_parser.add_argument("beads", metavar="BEAD", nargs="+",
-                               help="bead ids, duplicates dropped")
-    done_parser = subparsers.add_parser("done", help="kill and remove each bead's terminal")
+    launch_parser.add_argument(
+        "--name", metavar="NAME",
+        help="one herdr tab named NAME, for at most one BEAD, claimed only when NAME is "
+             "BEAD: a team's reviewer (BEAD-reviewer), or with no BEAD its integrator")
+    launch_parser.add_argument("beads", metavar="BEAD", nargs="*",
+                               help="bead ids, duplicates dropped (at least one without --name)")
+    done_parser = subparsers.add_parser(
+        "done", help="kill and remove each bead's terminal, and its BEAD-reviewer if any")
     done_parser.add_argument("--on", metavar="MACHINE", help="the machine the children run on")
     done_parser.add_argument(
         "--force", action="store_true",
@@ -697,7 +723,12 @@ def parse_args(argv):
     register_parser.add_argument(
         "--cwd", metavar="DIR", default=".", type=os.path.abspath,
         help="the chat's project: picks the Herdr space (default: here)")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.cmd == "launch" and not args.name and not args.beads:
+        launch_parser.error("give a BEAD, or --name NAME (the integrator has no bead)")
+    if args.cmd == "launch" and args.name and len(set(args.beads)) > 1:
+        launch_parser.error("--name takes at most one BEAD")
+    return args
 
 
 def main(argv):
@@ -707,8 +738,11 @@ def main(argv):
         return 0 if register(args.name, args.cwd) else 1
     beads = list(dict.fromkeys(args.beads))
     if args.cmd == "launch":
-        return 0 if launch(beads, args.cwd, given_options(args), args.on) else 1
-    finish([address(bead, args.on) for bead in beads], args.force)
+        return 0 if launch(beads, args.cwd, given_options(args), args.on, args.name) else 1
+    reviewers = [address(f"{bead}-reviewer", args.on) for bead in beads]
+    terminals = [terminal for bead, reviewer in zip(beads, reviewers)
+                 for terminal in (address(bead, args.on), reviewer)]
+    finish(terminals, args.force, optional=set(reviewers))
     return 0
 
 

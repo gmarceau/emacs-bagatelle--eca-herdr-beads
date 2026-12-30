@@ -118,7 +118,41 @@ def test_a_launched_task_names_its_sender(
                    "bead NOT claimed: Error: no beads database found\n")
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     body = PRELUDE.read_text()
-    assert fake_emacsclient.submitted() == [first_message(lead, body, "w1")]
+    assert fake_emacsclient.submitted() == [first_message(lead, body, "Your name: w1\nBead: w1")]
+
+
+def test_a_team_launches_by_name_and_done_closes_a_bead_with_its_reviewer(
+    goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+) -> None:
+    """--name: the reviewer w1-reviewer and the integrator get herdr tabs of
+    their own names and Herdr tabs, a task naming them, and no claim (so no
+    claim error on the line). `hcs done w1` closes w1 and w1-reviewer;
+    the integrator stays."""
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
+    fake_emacsclient.answer_json("goatbetween-status",
+                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    prepare_home(goat_core, goat_bin, fake_emacsclient)
+    lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
+    eca = ("launch", "--harness", "eca", "--cwd", str(tmp_path))
+
+    hcs(as_lead, tmp_path, *eca, "w1")
+    out = hcs(as_lead, tmp_path, *eca, "--name", "w1-reviewer", "w1")
+    assert out == f"w1-reviewer: started {goat_core.get('w1-reviewer')['address']} as eca\n"
+    out = hcs(as_lead, tmp_path, *eca, "--name", "integrator")
+    assert out == f"integrator: started {goat_core.get('integrator')['address']} as eca\n"
+    assert goat_core.get("w1-reviewer")["labels"]["herdr.tab"] == "tab-w1-reviewer"
+    assert goat_core.get("integrator")["labels"]["herdr.tab"] == "tab-integrator"
+    body = PRELUDE.read_text()
+    wait_until(lambda: len(fake_emacsclient.submitted()) == 3, timeout=20)
+    assert sorted(fake_emacsclient.submitted()) == sorted(
+        first_message(lead, body, task) for task in (
+            "Your name: w1\nBead: w1", "Your name: w1-reviewer\nBead: w1",
+            "Your name: integrator\nBead: none"))
+
+    out = hcs(as_lead, tmp_path, "done", "w1")
+    assert out == "w1: removed\nw1-reviewer: removed\n"
+    assert [t.name for t in goat_core.ls() if t.name != "lead"] == ["integrator"]
 
 
 def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_sent(

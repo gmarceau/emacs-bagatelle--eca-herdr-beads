@@ -306,7 +306,11 @@ Prerequisites:
    ```
 
    `hcs launch` writes its templates into
-   `~/.config/herdr-core/templates/` itself, at each launch. `hcs register`, run from an ECA
+   `~/.config/herdr-core/templates/` itself, at each launch. With
+   `--name`, it starts a team's reviewer (`<bead>-reviewer`) or its
+   integrator (`integrator`, with no bead), for the skill
+   team-of-n-agents; `hcs done <bead>` closes the bead's reviewer too.
+   `hcs register`, run from an ECA
    chat, registers the chat with herdr by giving it a herdr tab, so it
    can lead children, and prints what it did and what works now. `hcs
    --skill` prints how agents are meant to use it.
@@ -727,7 +731,7 @@ Claude templates. One `hc run`
 from the caller's own herdr tab starts the subagent and gives it its
 task (`hcs launch --harness eca` runs the same):
 
-    hc run --bg --name w1 --cwd <repo> subagent-eca '<bead id>: <title>'
+    hc run --bg --name w1 --cwd <repo> subagent-eca $'Your name: w1\nBead: <bead id>: <title>'
 
 - hc types a template's body and task into the herdr tab as its first
   message, but only once the tab has reported its status, and the

@@ -170,7 +170,8 @@ def test_main_launch_routes_deduped_beads(hcs: ModuleType, monkeypatch: pytest.M
     """main dedupes beads (first occurrence kept) before calling launch."""
     got: list[tuple[list[str], str, Any, str | None]] = []
 
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None) -> bool:
+    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
+               name: str | None = None) -> bool:
         got.append((list(beads), cwd, given, on))
         return True
 
@@ -186,7 +187,8 @@ def test_main_launch_takes_the_options_given_and_only_those(
     --harness claude given is told from no --harness."""
     got: list[Any] = []
 
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None) -> bool:
+    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
+               name: str | None = None) -> bool:
         got.append(given)
         return True
 
@@ -212,7 +214,8 @@ def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyP
     """--on reaches launch as its machine."""
     got: list[tuple[list[str], str | None]] = []
 
-    def launch(beads: list[str], cwd: str, child: Any, on: str | None) -> bool:
+    def launch(beads: list[str], cwd: str, child: Any, on: str | None,
+               name: str | None = None) -> bool:
         got.append((list(beads), on))
         return True
 
@@ -224,13 +227,18 @@ def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyP
 def test_main_done_addresses_beads_on_machine(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With --on, done gets MACHINE/bead addresses, deduped, in order: hc
-    finds a machine's terminals only by that form."""
-    finished: list[tuple[list[str], bool]] = []
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False: finished.append((list(beads), force)))
+    """With --on, done gets MACHINE/bead addresses, deduped, in order, each
+    bead followed by its reviewer, which may be missing: hc finds a
+    machine's terminals only by that form."""
+    finished: list[tuple[list[str], bool, set[str]]] = []
+    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=():
+                        finished.append((list(beads), force, set(optional))))
     assert hcs.main(["hcs", "done", "--on", "vm", "b2", "b1", "b2"]) == 0
     assert hcs.main(["hcs", "done", "--force", "b1"]) == 0
-    assert finished == [(["vm/b2", "vm/b1"], False), (["b1"], True)]
+    assert finished == [
+        (["vm/b2", "vm/b2-reviewer", "vm/b1", "vm/b1-reviewer"], False,
+         {"vm/b2-reviewer", "vm/b1-reviewer"}),
+        (["b1", "b1-reviewer"], True, {"b1-reviewer"})]
 
 
 def test_address_is_bare_name_without_machine(hcs: ModuleType) -> None:
@@ -276,15 +284,15 @@ def test_push_template_crashes_on_failure(hcs: ModuleType, monkeypatch: pytest.M
 def test_main_done_calls_finish(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """done routes to finish, again with an order-preserving dedupe."""
     got: list[list[str]] = []
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False: got.append(list(beads)))
+    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=(): got.append(list(beads)))
     assert hcs.main(["hcs", "done", "x", "x", "y"]) == 0
-    assert got == [["x", "y"]]
+    assert got == [["x", "x-reviewer", "y", "y-reviewer"]]
 
 
 # ---------------------------------- launch ----------------------------------
 
 
-TASK = "bd-1"
+TASK = "Your name: bd-1\nBead: bd-1"
 RUN_CALL = ("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
             "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1", "subagent-claude", TASK)
 
@@ -392,7 +400,7 @@ def test_main_line_buffers_stdout(hcs: ModuleType, monkeypatch: pytest.MonkeyPat
             got.append(kwargs)
 
     monkeypatch.setattr(hcs.sys, "stdout", Out())
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False: None)
+    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=(): None)
     assert hcs.main(["hcs", "done", "b1"]) == 0
     assert got == [{"line_buffering": True}]
 
@@ -477,23 +485,22 @@ def test_launch_adds_nothing_to_the_task(
 
 
 PRELUDE_LINES = [
-    "You are a subagent, working with the user. Do the bead below; hcs has",
-    "claimed it for you. Leave it open: the user reviews the work with you before",
-    "it is closed.",
+    "You are a subagent working with the user and a team-of-n-agents. Agents on",
+    "your machine reach each other by name with `hc send`. Work with your",
+    "reviewer, integrator, and orchestrator as appropriate (if present).",
     "",
-    "When done, add a `REPORT:` note to the bead, including what you did not verify;",
-    "the parent reads it instead of your diff. Then run",
+    "Leave the bead open: the user reviews the work with you before it is",
+    "closed. When done, add a `REPORT:` note to the bead, including what you did",
+    "not verify; the parent reads it instead of your diff. Then run",
     "`hc send <address> 'REPORT: done — <one line>'`, with the address from the",
     "`<hc>` tag around this message.",
-    "",
-    "Bead:",
 ]
 
 
 def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
     """One prelude for every child, written once beside hcs: the bead stays
     open, the report goes on it, and the REPORT line is sent to the parent by
-    hc send. hc appends the task after 'Bead:'."""
+    hc send. hc appends the task (the child's name and bead) after it."""
     prelude = "\n".join(PRELUDE_LINES) + "\n"
     assert (Path(hcs.HERE) / "prelude.md").read_text() == prelude
     for child in (hcs.Child(), hcs.Child("claude", "opus", "medium", "allium:tend"),
@@ -503,7 +510,7 @@ def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
             f"command: {child.command()}\n---\n{prelude}")
 
 
-ONE_BEAD = "that does one bead (task = the bead id: its title)"
+ONE_BEAD = "that does one bead (task = its name, the bead id and title)"
 
 
 @pytest.mark.parametrize("child, name, command, description", [
@@ -517,12 +524,12 @@ ONE_BEAD = "that does one bead (task = the bead id: its title)"
      f"Claude Code subagent (agent allium:tend) {ONE_BEAD}"),
     (("eca",), "subagent-eca", "eca-herdr-goatbetween --new",
      "ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new chat. "
-     "Task: '<bead id>: <title>'"),
+     "Task: its name, '<bead id>: <title>'"),
     (("eca", "inco/glm-5.3-flash:fast", "", "plan"),
      "subagent-eca-inco-glm-5.3-flash-fast-agent-plan",
      "eca-herdr-goatbetween --new --model inco/glm-5.3-flash:fast --agent plan",
      "ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new chat "
-     "(model inco/glm-5.3-flash:fast, agent plan). Task: '<bead id>: <title>'"),
+     "(model inco/glm-5.3-flash:fast, agent plan). Task: its name, '<bead id>: <title>'"),
 ])
 def test_a_childs_template_is_made_of_its_choices(
     hcs: ModuleType, child: tuple[str, ...], name: str, command: str, description: str,
@@ -824,7 +831,7 @@ def test_launch_eca_gives_the_task_to_hc_run_in_one_step(
                          [{"address": "t5", "first_message": {"sent": True}}])
     assert run.hc.calls == [("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
                              "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1",
-                             "subagent-eca", "bd-1")]
+                             "subagent-eca", TASK)]
     assert run.written == ["subagent-eca"]
     assert run.out == "bd-1: started t5 as eca\n"
 
@@ -1001,8 +1008,9 @@ def test_each_option_comes_from_the_command_line_else_the_model_line_else_the_de
     assert run.written == ["subagent-claude-opus-low", "subagent-claude-low",
                            "subagent-claude-sonnet-low-agent-reviewer"]
     assert [call[-2:] for call in run.hc.calls] == [
-        ("subagent-claude-opus-low", "b1: a title"), ("subagent-claude-low", "b2: no line"),
-        ("subagent-claude-sonnet-low-agent-reviewer", "b3: a title")]
+        ("subagent-claude-opus-low", "Your name: b1\nBead: b1: a title"),
+        ("subagent-claude-low", "Your name: b2\nBead: b2: no line"),
+        ("subagent-claude-sonnet-low-agent-reviewer", "Your name: b3\nBead: b3: a title")]
     assert run.returned is True
 
 
@@ -1176,9 +1184,10 @@ def test_read_bead_gives_bd_shows_bead_or_nothing(
     assert hcs.read_bead("/w", "b1") == {}
 
 
-def test_task_text_is_the_id_and_title(hcs: ModuleType) -> None:
-    assert hcs.task_text("b1", {"title": "Do it"}) == "b1: Do it"
-    assert hcs.task_text("b1", {}) == "b1"
+def test_task_text_is_the_name_then_the_id_and_title(hcs: ModuleType) -> None:
+    assert hcs.task_text("b1", "b1", {"title": "Do it"}) == "Your name: b1\nBead: b1: Do it"
+    assert hcs.task_text("b1-reviewer", "b1", {}) == "Your name: b1-reviewer\nBead: b1"
+    assert hcs.task_text("integrator", None, {}) == "Your name: integrator\nBead: none"
 
 
 def test_launch_help_says_the_order_of_precedence(
@@ -1189,3 +1198,88 @@ def test_launch_help_says_the_order_of_precedence(
     out = " ".join(capsys.readouterr().out.split())
     assert "is for every bead named; else it comes from the bead's Model: line" in out
     assert "else from the default" in out
+
+
+# ------------------------------- a team: --name -------------------------------
+
+
+def test_main_launch_passes_the_name(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    got: list[tuple[list[str], str | None]] = []
+
+    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
+               name: str | None = None) -> bool:
+        got.append((list(beads), name))
+        return True
+
+    monkeypatch.setattr(hcs, "launch", launch)
+    assert hcs.main(["hcs", "launch", "--name", "b1-reviewer", "b1"]) == 0
+    assert hcs.main(["hcs", "launch", "--name", "integrator"]) == 0
+    assert hcs.main(["hcs", "launch", "--name", "b1-reviewer", "b1", "b1"]) == 0
+    assert got == [(["b1"], "b1-reviewer"), ([], "integrator"), (["b1"], "b1-reviewer")]
+
+
+@pytest.mark.parametrize("argv", [["--name", "x", "b1", "b2"], []],
+                         ids=["name-with-two-beads", "no-bead-no-name"])
+def test_main_launch_refuses_two_beads_with_a_name_or_none_without(
+    hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        hcs.main(["hcs", "launch", *argv])
+    assert exc.value.code == 2
+    assert "usage: hcs launch" in capsys.readouterr().err
+
+
+def test_a_reviewer_is_named_tabbed_and_tasked_as_itself_and_claims_nothing(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--name gives the herdr tab its name and Herdr tab; the bead's Model:
+    line and title still count; the author's bead is not claimed."""
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    run = Launched(FakeHC([SENT]))
+    monkeypatch.setattr(hcs, "hc", run.hc)
+    monkeypatch.setattr(hcs, "read_bead", lambda cwd, bead: {
+        "title": "Fix it", "description": "Model: --model sonnet"})
+    monkeypatch.setattr(hcs, "claim", lambda cwd, bead: run.claimed.append((cwd, bead)))
+    monkeypatch.setattr(hcs, "write_template", lambda child: run.written.append(child.template()))
+    monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
+    assert hcs.launch(["b1"], "/tmp/proj", {}, None, "b1-reviewer") is True
+    assert run.hc.calls == [("run", "--bg", "--name", "b1-reviewer", "--cwd", "/tmp/proj",
+                             "--label", "herdr.space=s1", "--label", "herdr.tab=tab-b1-reviewer",
+                             "subagent-claude-sonnet", "Your name: b1-reviewer\nBead: b1: Fix it")]
+    assert run.claimed == []
+    assert capsys.readouterr().out == "b1-reviewer: started t5 as claude --model sonnet\n"
+
+
+def test_the_integrator_has_no_bead_to_read_or_claim(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    run = Launched(FakeHC([SENT]))
+    monkeypatch.setattr(hcs, "hc", run.hc)
+    monkeypatch.setattr(hcs, "read_bead", lambda cwd, bead: pytest.fail("no bead to read"))
+    monkeypatch.setattr(hcs, "claim", lambda cwd, bead: pytest.fail("no bead to claim"))
+    monkeypatch.setattr(hcs, "push_template", lambda child, on: run.pushed.append((child.template(), on)))
+    monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
+    assert hcs.launch([], "/w", {"model": "opus"}, "vm", "integrator") is True
+    assert run.hc.calls == [("run", "--bg", "--on", "vm", "--name", "integrator", "--cwd", "/w",
+                             "--label", "herdr.space=s1", "--label", "herdr.tab=tab-integrator",
+                             "subagent-claude-opus", "Your name: integrator\nBead: none")]
+    assert run.pushed == [("subagent-claude-opus", "vm")]
+    assert capsys.readouterr().out == "integrator: started t5 as claude --model opus\n"
+
+
+def test_finish_skips_a_missing_reviewer_without_a_line(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bead's reviewer is closed like its author when there is one; when
+    hc can't find it, nothing is said. A missing author still says so."""
+    gone = {"error": {"kind": "not_found", "message": "no such terminal"}}
+    fake_hc = FakeHC({"get": gone})
+    monkeypatch.setattr(hcs, "hc", fake_hc)
+    hcs.finish(["b1", "b1-reviewer"], optional={"b1-reviewer"})
+    assert capsys.readouterr().out == "b1: already closed\n"
+    live = FakeHC({"get": {"state": "finished", "address": "t4"}})
+    monkeypatch.setattr(hcs, "hc", live)
+    hcs.finish(["b1-reviewer"], optional={"b1-reviewer"})
+    assert capsys.readouterr().out == "b1-reviewer: removed\n"
+    assert live.calls == [("get", "b1-reviewer"), ("rm", "b1-reviewer")]

@@ -35,13 +35,13 @@ first.
 
 - `hcs launch <bead>...` starts one child per bead, each in a herdr tab (an
   hc terminal) named after its bead, where the user watches and steers it.
-  The child gets only the bead's id and title, so the bead holds the whole
-  task. Once the child's herdr tab has started, `hcs` claims the bead for
+  The child gets only its name and the bead's id and title, so the bead
+  holds the whole task. Once the child's herdr tab has started, `hcs` claims the bead for
   it (`bd update --claim`); the line it prints says when a claim failed.
   Its template asks it to leave a `REPORT:` note on the bead, leave
   the bead open, and `hc send` you `REPORT: done — <summary>`. Given more
   work later, it reports again only if you ask.
-- `hcs done <bead>...` closes them. It skips the herdr tab focused in the
+- `hcs done <bead>...` closes them, and each one's `<bead>-reviewer`. It skips the herdr tab focused in the
   visible Herdr window, which the user is reading: never `--force` that one.
 - `hcs register`, run from an ECA chat, gives the chat its herdr tab so it
   can lead: see [ECA chats](#eca-chats).
@@ -81,11 +81,30 @@ Every child gets the same prelude,
 `prelude.md` beside `hcs`; `hcs launch` writes the template where hc reads
 it, named after the options (`subagent-claude-opus-medium`).
 
+## A team
+
+For a team run by the skill team-of-n-agents, name the agents as it does
+and start the others with `--name`:
+
+```sh
+hcs launch --name integrator               # no bead: requests come by hc send
+hcs launch b1                              # the author, as above
+hcs launch --name b1-reviewer --cwd <b1's worktree> b1   # its reviewer
+```
+
+`--name` takes at most one bead and claims it only when the name is the
+bead's id, so a reviewer never claims its author's bead. The name is in the
+child's task, and the prelude, the same for every child, points it to the
+team. Agents on one machine reach each other by name, so the whole team
+runs on one machine: the VM, when there is one (below), the integrator
+too. A machine's agents can only reach the host's terminals that started
+work there, such as yours.
+
 ## A VM
 
 Run `hc machine ls` before launching. A machine listed is a `herdr-smolvm`
 VM the user wants agents confined to: give `--on <machine>` to `hcs launch`
-and `hcs done`. With several, take the one named `<project folder>-<8 hex
+and `hcs done`, for every member of a team. With several, take the one named `<project folder>-<8 hex
 chars>`, or ask. Never launch on the host instead, not even when the VM
 launch fails or the child is stuck: tell the user and stop.
 
