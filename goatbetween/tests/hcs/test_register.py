@@ -1,5 +1,5 @@
-"""Unit tests of `hcs tab` (dotfiles-5px.31): an ECA chat gives itself a
-herdr tab, a goatbetween.
+"""Unit tests of `hcs register` (dotfiles-5px.31, dotfiles-yim): an ECA chat
+gives itself a herdr tab, a goatbetween, and the output says what was done.
 
 hc is never run: hcs.hc is a stub answering by hc command, with a list of
 answers for `get` (one per poll). space() and missing_goatbetween() are
@@ -59,23 +59,23 @@ def chat(monkeypatch: pytest.MonkeyPatch, hcs: ModuleType) -> ModuleType:
 
 def give(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
          stub: StubHC, name: str = "orchestrator", **kwargs: Any) -> tuple[bool, str]:
-    """Run give_tab from /proj with hc stubbed by `stub`; what it returned and printed."""
+    """Run register from /proj with hc stubbed by `stub`; what it returned and printed."""
     monkeypatch.setattr(hcs, "hc", stub)
-    returned = hcs.give_tab(name, "/proj", **kwargs)
+    returned = hcs.register(name, "/proj", **kwargs)
     return returned, capsys.readouterr().out
 
 
-def test_main_routes_tab(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`hcs tab` needs no argument: name orchestrator, cwd here; exit 1 on refusal."""
+def test_main_routes_register(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`hcs register` needs no argument: name orchestrator, cwd here; exit 1 on refusal."""
     got: list[tuple[str, str]] = []
 
-    def give_tab(name: str, cwd: str) -> bool:
+    def register(name: str, cwd: str) -> bool:
         got.append((name, cwd))
         return len(got) > 1
 
-    monkeypatch.setattr(hcs, "give_tab", give_tab)
-    assert hcs.main(["hcs", "tab"]) == 1
-    assert hcs.main(["hcs", "tab", "--name", "boss", "--cwd", "/x"]) == 0
+    monkeypatch.setattr(hcs, "register", register)
+    assert hcs.main(["hcs", "register"]) == 1
+    assert hcs.main(["hcs", "register", "--name", "boss", "--cwd", "/x"]) == 0
     assert got[0][0] == "orchestrator" and got[0][1].startswith("/")
     assert got[1] == ("boss", "/x")
 
@@ -92,7 +92,36 @@ def test_starts_a_goatbetween_for_this_chat_and_waits_for_its_label(
          "eca-herdr-goatbetween", "--cwd", "/proj", "c1")]
     assert sum(call[0] == "get" for call in stub.calls) == 3
     assert out.startswith("this chat's herdr tab: t5 (orchestrator)")
-    assert "HC_TERMINAL_ID=" not in out
+    assert "but this command had" not in out
+
+
+def test_the_output_explains_what_this_run_did(
+    chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Success says, from this run's facts, what the tab is, its name and
+    place, why the chat needed it, and what works now."""
+    _, out = give(chat, monkeypatch, capsys, StubHC())
+    flat = " ".join(out.split())
+    for fact in ("named orchestrator, hc terminal t5",
+                 "Herdr space of /proj's project (space s1)",
+                 "eca-herdr-goatbetween, a goatbetween",
+                 "ECA chat c1 (this chat)",
+                 "labelled its tab eca.chat=c1",
+                 "hc sends only to herdr tabs",
+                 "HC_TERMINAL_ID=t5",
+                 "`hcs launch` works",
+                 "arrive here as new prompts"):
+        assert fact in flat, fact
+    assert "was taken" not in out
+    assert "creates if it is not there yet" not in out
+
+
+def test_the_output_says_when_herdr_makes_a_new_space(
+    chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(chat, "space", lambda cwd, on: "hcs-0123")
+    _, out = give(chat, monkeypatch, capsys, StubHC())
+    assert "(space hcs-0123, which Herdr creates if it is not there yet)" in " ".join(out.split())
 
 
 def test_a_taken_name_gets_the_next_free_suffix(
@@ -107,6 +136,7 @@ def test_a_taken_name_gets_the_next_free_suffix(
     assert run[run.index("--name") + 1] == "orchestrator-3"
     assert "herdr.tab=tab-orchestrator-3" in run
     assert "(orchestrator-3)" in out
+    assert "named orchestrator-3 (orchestrator was taken)" in out
 
 
 def test_refused_outside_an_eca_chat(

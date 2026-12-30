@@ -153,43 +153,43 @@ def test_a_launch_whose_goatbetween_is_not_installed_says_how_to_install_it(
 CHAT_C1 = {"ECA_CHAT_ID": "c1", "HC_TERMINAL_ID": "", "HC_TERMINAL_SOCKET": ""}
 
 
-def test_tab_gives_the_chat_a_herdr_tab_its_next_command_finds(
+def test_register_gives_the_chat_a_herdr_tab_its_next_command_finds(
     goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
-    """`hcs tab` returns once the goatbetween has labelled its tab with the
+    """`hcs register` returns once the goatbetween has labelled its tab with the
     chat: the lookup ECA's module makes for the chat's next shell command
     (hc ls --label eca.chat=c1) finds it at once. The herdr tab has no parent.
-    A second `hcs tab` is refused."""
+    A second `hcs register` is refused."""
     fake_emacsclient.answer_chat("Lead chat")
     prepare_home(goat_core, goat_bin, fake_emacsclient)
 
-    out = hcs(goat_core, tmp_path, "tab", "--cwd", str(tmp_path), env=CHAT_C1)
+    out = hcs(goat_core, tmp_path, "register", "--cwd", str(tmp_path), env=CHAT_C1)
     tab = goat_core.get("orchestrator")
     assert out.startswith(f"this chat's herdr tab: {tab['address']} (orchestrator)"), out
     found = json.loads(goat_core.hc("ls", "--json", "--label", "eca.chat=c1"))["terminals"]
     assert [t["address"] for t in found] == [tab["address"]]
     assert not tab["parent"], tab
 
-    again = hcs(goat_core, tmp_path, "tab", exit=1, env=CHAT_C1)
+    again = hcs(goat_core, tmp_path, "register", exit=1, env=CHAT_C1)
     assert again == f"this chat already has herdr tab {tab['address']}: its shell commands send as it\n"
 
 
-def test_tab_outside_an_eca_chat_is_refused(goat_core: HcCore, tmp_path: Path) -> None:
-    out = hcs(goat_core, tmp_path, "tab", exit=1, env={"ECA_CHAT_ID": ""})
+def test_register_outside_an_eca_chat_is_refused(goat_core: HcCore, tmp_path: Path) -> None:
+    out = hcs(goat_core, tmp_path, "register", exit=1, env={"ECA_CHAT_ID": ""})
     assert out.startswith("not an ECA chat (no ECA_CHAT_ID)")
     assert goat_core.ls() == []
 
 
-def test_tab_without_the_goatbetween_says_how_to_install_it(
+def test_register_without_the_goatbetween_says_how_to_install_it(
     goat_core: HcCore, goat_bin: Path, tmp_path: Path,
 ) -> None:
     prepare_home(goat_core, goat_bin, None)
-    out = hcs(goat_core, tmp_path, "tab", exit=1, env=CHAT_C1)
+    out = hcs(goat_core, tmp_path, "register", exit=1, env=CHAT_C1)
     assert out.startswith("eca-herdr-goatbetween is not on the hc core's PATH")
     assert goat_core.ls() == []
 
 
-def test_tab_has_no_parent_even_under_an_inherited_hc_terminal_id(
+def test_register_has_no_parent_even_under_an_inherited_hc_terminal_id(
     goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
     """Without ECA's module, a chat's command inherits Emacs's environment,
@@ -199,7 +199,7 @@ def test_tab_has_no_parent_even_under_an_inherited_hc_terminal_id(
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     emacs_shell, _ = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(goat_core, tmp_path, "tab", env={**CHAT_C1, "HC_TERMINAL_ID": emacs_shell,
+    out = hcs(goat_core, tmp_path, "register", env={**CHAT_C1, "HC_TERMINAL_ID": emacs_shell,
                                                 "HC_TERMINAL_SOCKET": goat_core.socket})
     assert f"but this command had HC_TERMINAL_ID={emacs_shell}" in out
     assert not goat_core.get("orchestrator")["parent"]

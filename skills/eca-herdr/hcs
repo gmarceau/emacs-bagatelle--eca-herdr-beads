@@ -9,10 +9,11 @@
                      nothing without it; exits 1 when one was refused, did
                      not start or did not get its task.
   hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
-  hcs tab [--name NAME] [--cwd DIR]
-                     run from an ECA chat: give the chat a herdr tab, a
-                     goatbetween, so it can launch children and get their
-                     REPORTs; its next shell command has HC_TERMINAL_ID.
+  hcs register [--name NAME] [--cwd DIR]
+                     run from an ECA chat: register the chat with herdr by
+                     giving it a herdr tab, a goatbetween, so it can launch
+                     children and get their REPORTs; its next shell command
+                     has HC_TERMINAL_ID. Prints what it did, step by step.
 
 --on runs the children on another hc machine (see `hc machine ls`), such as a
 herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
@@ -470,7 +471,7 @@ def launch(beads, cwd, given, on=None):
     MACHINE/bead. Returns whether every bead started and got its task."""
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
         print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
-              "run `hcs tab` first, so children can hc send you their REPORT")
+              "run `hcs register` first, so children can hc send you their REPORT")
         return False
     planned = plan(beads, cwd, given, on)
     for bead, _task, _child, why in planned:
@@ -498,7 +499,7 @@ def launch(beads, cwd, given, on=None):
     return all_sent
 
 
-# Seconds `hcs tab` waits for the goatbetween to find its chat and label
+# Seconds `hcs register` waits for the goatbetween to find its chat and label
 # its herdr tab with it: Emacs may wait 10 s for each ECA server.
 TAB_TIMEOUT = 30
 
@@ -529,17 +530,18 @@ def last_lines(terminal, count=5):
     return "\n".join("  " + line for line in lines[-count:])
 
 
-def give_tab(name, cwd, timeout=TAB_TIMEOUT):
-    """Give the ECA chat running this ($ECA_CHAT_ID) a herdr tab: a
+def register(name, cwd, timeout=TAB_TIMEOUT):
+    """`hcs register`: register the ECA chat running this ($ECA_CHAT_ID)
+    with herdr by giving it a herdr tab: a
     goatbetween named `name` (or the first free name after it, see
     free_name), with no parent, in the Herdr space of cwd's project (see
     space). Waits until the goatbetween has labelled its herdr tab with the
     chat, as ECA's module gm/eca-herdr looks it up for the chat's next
-    shell command. One printed line or more; returns whether the chat
-    has its herdr tab."""
+    shell command. On success prints registered_text, what it did; a
+    refusal prints only why. Returns whether the chat has its herdr tab."""
     chat = os.environ.get("ECA_CHAT_ID")
     if not chat:
-        print("not an ECA chat (no ECA_CHAT_ID): run `hcs tab` from an ECA chat's shell "
+        print("not an ECA chat (no ECA_CHAT_ID): run `hcs register` from an ECA chat's shell "
               "command; a herdr tab has its HC_TERMINAL_ID already")
         return False
     if tabs := chat_tabs(chat):
@@ -549,9 +551,10 @@ def give_tab(name, cwd, timeout=TAB_TIMEOUT):
         print(hint.strip())
         return False
     inherited = os.environ.get("HC_TERMINAL_ID")
-    name = free_name(name)
+    wanted, name = name, free_name(name)
+    space_id = space(cwd, None)
     run = hc("run", "--bg", "--no-parent", "--name", name, "--cwd", cwd,
-             "--label", f"herdr.space={space(cwd, None)}", "--label", f"herdr.tab=tab-{name}",
+             "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{name}",
              GOATBETWEEN, "--cwd", cwd, chat)
     if "error" in run:
         print(f"herdr tab {name}: launch failed: {err_text(run)}")
@@ -571,13 +574,33 @@ def give_tab(name, cwd, timeout=TAB_TIMEOUT):
                   f"see `hc read {terminal}`, and `hc kill {terminal}` to give up")
             return False
         time.sleep(0.2)
-    print(f"this chat's herdr tab: {terminal} ({name}); from your next shell command on, "
-          "hc sends as it")
+    print(registered_text(chat, terminal, wanted, name, cwd, space_id))
     if inherited:  # the module would have set it empty for a chat with no herdr tab
         print(f"but this command had HC_TERMINAL_ID={inherited}, not set by ECA's module "
               "gm/eca-herdr: install it (task install:eca-module in the bagatelle repo), "
               "or the chat's hc commands will not send as this herdr tab")
     return True
+
+
+def registered_text(chat, terminal, wanted, name, cwd, space_id):
+    """What `hcs register` did, for an agent or a person who has never heard
+    of a goatbetween: the facts of this run, a step each, then what works now."""
+    taken = f" ({wanted} was taken)" if name != wanted else ""
+    new = ", which Herdr creates if it is not there yet" if space_id.startswith("hcs-") else ""
+    return "\n".join([
+        f"this chat's herdr tab: {terminal} ({name}). What hcs register did:",
+        f"1. It started a herdr tab named {name}{taken}, hc terminal {terminal}, in the",
+        f"   Herdr space of {cwd}'s project (space {space_id}{new}). The tab runs",
+        f"   {GOATBETWEEN}, a goatbetween: it stands in herdr for ECA chat {chat}",
+        "   (this chat), shows its state, and types what hc sends to it into the chat.",
+        "2. The goatbetween found this chat in Emacs and labelled its tab",
+        f"   eca.chat={chat}. Why: hc sends only to herdr tabs, and an ECA chat has",
+        "   none of its own; ECA's module gm/eca-herdr looks that label up before",
+        "   each of the chat's shell commands.",
+        f"Now, from this chat's next shell command on, HC_TERMINAL_ID={terminal}: hc sends",
+        "as this tab, `hcs launch` works, and children's `hc send` REPORTs arrive here as",
+        "new prompts. To collect them, end your turn (hc wait does not wake on them).",
+    ])
 
 
 def err_text(hc_json):
@@ -670,13 +693,14 @@ def parse_args(argv):
         "--force", action="store_true",
         help="close the focused herdr tab too")
     done_parser.add_argument("beads", metavar="BEAD", nargs="+", help="beads to finish")
-    tab_parser = subparsers.add_parser(
-        "tab", help="run from an ECA chat: give the chat its herdr tab, a goatbetween")
-    tab_parser.add_argument(
+    register_parser = subparsers.add_parser(
+        "register", help="run from an ECA chat: register the chat with herdr, giving it "
+                         "its herdr tab, a goatbetween")
+    register_parser.add_argument(
         "--name", metavar="NAME", default="orchestrator",
         help="the herdr tab's name (default orchestrator); when a live terminal has it, "
              "NAME-2, NAME-3, ...")
-    tab_parser.add_argument(
+    register_parser.add_argument(
         "--cwd", metavar="DIR", default=".", type=os.path.abspath,
         help="the chat's project: picks the Herdr space (default: here)")
     return parser.parse_args(argv)
@@ -685,8 +709,8 @@ def parse_args(argv):
 def main(argv):
     sys.stdout.reconfigure(line_buffering=True)  # a caller's timeout can kill us any time
     args = parse_args(argv[1:])
-    if args.cmd == "tab":
-        return 0 if give_tab(args.name, args.cwd) else 1
+    if args.cmd == "register":
+        return 0 if register(args.name, args.cwd) else 1
     beads = list(dict.fromkeys(args.beads))
     if args.cmd == "launch":
         return 0 if launch(beads, args.cwd, given_options(args), args.on) else 1

@@ -43,6 +43,8 @@ first.
   work later, it reports again only if you ask.
 - `hcs done <bead>...` closes them. It skips the herdr tab focused in the
   visible Herdr window, which the user is reading: never `--force` that one.
+- `hcs register`, run from an ECA chat, gives the chat its herdr tab so it
+  can lead: see [ECA chats](#eca-chats).
 - It needs `bd` and a beads database in `--cwd`. `hcs` is beside this file:
   if it is not on PATH, `chmod +x` it and link it into `~/.local/bin`.
 
@@ -95,9 +97,10 @@ the details of the goatbetween.
 
 - **Leading from an ECA chat.** In a herdr tab you already have an address
   (`$HC_TERMINAL_ID`). In an ECA chat you get one with a goatbetween: run
-  `hcs tab` once, from the project. It opens the goatbetween as a herdr tab
-  named `orchestrator` (or `orchestrator-2`, ... when taken; `--name` to choose) and
-  returns once your next shell command has `$HC_TERMINAL_ID`.
+  `hcs register` once, from the project. It opens the goatbetween as a herdr tab
+  named `orchestrator` (or `orchestrator-2`, ... when taken; `--name` to choose),
+  returns once your next shell command has `$HC_TERMINAL_ID`, and prints
+  what it did: the tab's name, terminal and space, and what works now.
 
   To collect, end your turn: reports arrive as new prompts, and `hc wait`
   does not wake on a message in an ECA chat.

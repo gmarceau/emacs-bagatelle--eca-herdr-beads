@@ -82,7 +82,7 @@ entity Chat {
 
     -- One herdr tab at most: a herdr tab is to its chat what a buffer is to
     -- its file. A chat open in Emacs without a herdr tab can still be given
-    -- one.
+    -- one: `hcs register`, run from the chat, gives a lead chat its own.
     herdr_tab: HerdrTab? with chat = this
     prompts: Set<Prompt> with chat = this
     queue: Set<Message> with queued_in = this
