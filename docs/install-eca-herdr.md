@@ -19,8 +19,9 @@ Prerequisites:
 - For ECA chats: Emacs with the package of the README's install block,
   and ECA.
 
-1. **The goatbetween**, the program a chat's herdr tab runs, as a uv
-   tool in `~/.local/bin`:
+1. **The goatbetween and `hcs`**: the program a chat's herdr tab runs,
+   and the command agents launch subagents with, as one uv tool in
+   `~/.local/bin`:
 
    ```sh
    uv tool install 'git+https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'
@@ -28,7 +29,9 @@ Prerequisites:
 
    The hc core runs it from its own `PATH`, not yours: check with
    `hc exec which eca-herdr-goatbetween`, and restart the core from a
-   shell that finds it if needed.
+   shell that finds it if needed. `hcs --skill` prints how agents are
+   meant to use `hcs`; [subagent-eca.md](subagent-eca.md) says what its
+   commands do.
 
 2. **The ECA module** `gm/eca-herdr`, so a chat's shell commands run as
    its herdr tab: copy or link `goatbetween/eca-module/gm_eca_herdr.clj` into
@@ -47,15 +50,4 @@ Prerequisites:
    gmarceau/emacs-bagatelle--eca-herdr-beads@eca-herdr
    ```
 
-4. **`hcs` on your `PATH`**: link the `hcs` script of the installed skill
-   (`<skill dir>` is where step 3 put it, such as
-   `~/.claude/skills/eca-herdr`). `gh skill install` copies it without
-   its exec bit, so set that first:
-
-   ```sh
-   chmod +x <skill dir>/hcs
-   ln -sf <skill dir>/hcs ~/.local/bin/hcs
-   ```
-
-   `hcs --skill` prints how agents are meant to use it;
-   [subagent-eca.md](subagent-eca.md) says what its commands do.
+   The skill is its text alone: `hcs` came with step 1.

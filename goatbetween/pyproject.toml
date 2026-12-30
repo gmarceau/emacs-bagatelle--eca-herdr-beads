@@ -11,6 +11,7 @@ dependencies = [
 
 [project.scripts]
 eca-herdr-goatbetween = "eca_herdr_goatbetween.cli:main"
+hcs = "eca_herdr_goatbetween.hcs:main"
 
 [dependency-groups]
 dev = [

@@ -2,8 +2,10 @@
 
 An agent launches an ECA chat as a subagent in a herdr tab, with one
 command. This page covers the pieces: `eca-herdr-goatbetween --new`, the
-herdr-core template `subagent-eca`, and the `hcs` script of the
-`eca-herdr` skill (`skills/eca-herdr/`).
+herdr-core template `subagent-eca`, and `hcs`, installed with the
+goatbetween (`goatbetween/src/eca_herdr_goatbetween/hcs.py`), which
+writes the template from the `eca-herdr` skill's `prelude.md`
+(`skills/eca-herdr/`).
 
 ## A new chat: --new
 
@@ -21,7 +23,7 @@ CHAT, they make it exit 1 too, before it looks for the chat.
 The herdr-core template `subagent-eca` runs `eca-herdr-goatbetween
 --new` from the hc core's `PATH` (see
 [install-eca-herdr.md](install-eca-herdr.md)). Its body is the subagent
-protocol, `prelude.md` beside `hcs`, the same as in the Claude
+protocol, the skill's `prelude.md`, the same as in the Claude
 templates.
 
 `hcs launch` writes its templates into

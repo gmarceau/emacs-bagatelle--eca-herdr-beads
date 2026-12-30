@@ -103,4 +103,4 @@ For start and resume, `eca-herdr-goatbetween` must be on herdr-core's
 [install steps](install-eca-herdr.md) install it there.
 
 From a checkout, `task install:goatbetween` installs it with `uv tool
-install --force --editable` into `~/.local/bin`.
+install --force --editable` into `~/.local/bin`, with `hcs`.

@@ -1,36 +1,29 @@
-"""Fixtures for testing the extensionless ``hcs`` script (skills/eca-herdr/hcs at the repo root).
+"""Fixtures for testing hcs (the module eca_herdr_goatbetween.hcs).
 
-The script has no ``.py`` suffix, so it can't be imported the normal way;
-``SourceFileLoader`` executes it as a fresh module per test instead. An
-autouse fixture then points ``$HOME`` at a temporary directory, so tests never
-touch the real ``~/.config`` (Herdr view, hc templates), and unsets
-``$HC_TERMINAL_ID`` so a run inside a herdr tab sees no caller address.
+The ``hcs`` fixture executes the module afresh per test, so no test sees
+another's changes to its globals. An autouse fixture then points ``$HOME``
+at a temporary directory, so tests never touch the real ``~/.config``
+(Herdr view, hc templates), and unsets ``$HC_TERMINAL_ID`` so a run inside
+a herdr tab sees no caller address.
 """
 
 import importlib.util
-import sys
-from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from tests.support import HCS
-
 
 @pytest.fixture
 def hcs() -> ModuleType:
-    """A freshly executed hcs module per test, named 'hcs' so main() doesn't run."""
-    loader = SourceFileLoader("hcs", str(HCS))
-    spec = importlib.util.spec_from_loader("hcs", loader)
-    assert spec is not None
+    """A freshly executed hcs module per test, apart from the imported one,
+    named 'hcs' so main() doesn't run."""
+    found = importlib.util.find_spec("eca_herdr_goatbetween.hcs")
+    assert found is not None and found.origin is not None
+    spec = importlib.util.spec_from_file_location("hcs", found.origin)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    cached = sys.dont_write_bytecode  # don't drop __pycache__/ beside the script
-    sys.dont_write_bytecode = True
-    try:
-        loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = cached
+    spec.loader.exec_module(module)
     return module
 
 

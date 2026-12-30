@@ -180,8 +180,9 @@ Loading:
 ### ECA chats as herdr agents
 
 To make ECA chats herdr agents, and to let coding agents launch
-subagents in herdr tabs, install three more parts: the goatbetween, an
-ECA module and the `eca-herdr` skill.
+subagents in herdr tabs, install three more parts: the goatbetween (with
+`hcs`, the command that launches them), an ECA module and the `eca-herdr`
+skill.
 [docs/install-eca-herdr.md](docs/install-eca-herdr.md) has the steps.
 
 ## Commands and keys

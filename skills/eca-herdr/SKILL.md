@@ -45,8 +45,8 @@ first.
   visible Herdr window, which the user is reading: never `--force` that one.
 - `hcs register`, run from an ECA chat, gives the chat its herdr tab so it
   can lead: see [ECA chats](#eca-chats).
-- It needs `bd` and a beads database in `--cwd`. `hcs` is beside this file:
-  if it is not on PATH, `chmod +x` it and link it into `~/.local/bin`.
+- It needs `bd` and a beads database in `--cwd`. `hcs` comes with the
+  goatbetween's uv tool (`eca-herdr-goatbetween`), not with this skill.
 
 ## Choosing the child
 
@@ -78,7 +78,7 @@ exits 1. The line printed for a started bead says what it runs:
 `b1: started t5 as claude --model opus --effort medium`.
 
 Every child gets the same prelude,
-`prelude.md` beside `hcs`; `hcs launch` writes the template where hc reads
+`prelude.md` beside this file; `hcs launch` writes the template where hc reads
 it, named after the options (`subagent-claude-opus-medium`).
 
 ## A team

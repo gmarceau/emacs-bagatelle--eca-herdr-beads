@@ -130,7 +130,7 @@ tasks:
         echo "linked $dir/gm_eca_herdr.clj -> {{.ROOT_DIR}}/goatbetween/eca-module/gm_eca_herdr.clj"
 
   install:goatbetween:
-    desc: Put eca-herdr-goatbetween on PATH (uv tool, editable, from this checkout), so herdr.el can start ECA chats
+    desc: Put eca-herdr-goatbetween and hcs on PATH (uv tool, editable, from this checkout), so herdr.el can start ECA chats and agents can launch subagents
     cmds:
       - uv tool install --force --editable "{{.ROOT_DIR}}/goatbetween"
 

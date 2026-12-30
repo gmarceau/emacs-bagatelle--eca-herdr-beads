@@ -1,6 +1,6 @@
 """Layer 2: the real hcs launches goatbetweens on a real core.
 
-hcs and its templates are this checkout's (skills/eca-herdr).  The
+hcs is this checkout's console script, its prelude skills/eca-herdr's.  The
 subagent-eca template runs `eca-herdr-goatbetween` from the core's PATH:
 here a slow wrapper, first on that PATH, around this checkout's
 goatbetween on the fake emacsclient, so the installed one is never run.
@@ -12,7 +12,6 @@ import json
 import os
 import shlex
 import subprocess
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -92,7 +91,7 @@ def hcs(hc_core: HcCore, cwd: Path, *args: str, exit: int = 0,
     """Run this checkout's hcs with ARGS against this core, and the
     environment variables ENV, check it exits EXIT; return what it prints."""
     ran = subprocess.run(
-        [sys.executable, str(HCS), *args], cwd=cwd,
+        [str(HCS), *args], cwd=cwd,
         env={**os.environ, **hc_core.env, **(env or {})},
         capture_output=True, text=True, timeout=60)
     assert ran.returncode == exit, ran.stdout + ran.stderr

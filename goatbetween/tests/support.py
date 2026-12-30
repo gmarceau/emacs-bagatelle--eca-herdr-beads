@@ -23,14 +23,14 @@ from eca_herdr_goatbetween.osc import report
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
-# This checkout's eca-herdr skill: hcs, and the prelude it writes into every
+# This checkout's eca-herdr skill: the prelude hcs writes into every
 # template, the body after its frontmatter.
 SKILL = REPO / "skills" / "eca-herdr"
-HCS = SKILL / "hcs"
 PRELUDE = SKILL / "prelude.md"
-# The console script of this checkout, installed (editable) next to the
-# Python that runs the tests: never the one on PATH.
+# The console scripts of this checkout, installed (editable) next to the
+# Python that runs the tests: never the ones on PATH.
 GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
+HCS = Path(sys.executable).parent / "hcs"
 
 
 def env_flag(name: str) -> bool:
