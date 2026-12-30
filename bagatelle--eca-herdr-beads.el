@@ -1,4 +1,4 @@
-;;; bagatelle--eca-herdr-beads.el --- Glue for agent work: ECA pseudocode, beads ids, expand-region  -*- lexical-binding: t -*-
+;;; bagatelle--eca-herdr-beads.el --- Work with ECA chats, herdr agents and beads  -*- lexical-binding: t -*-
 
 ;; Copyright (C) 2026 Guillaume Marceau
 
