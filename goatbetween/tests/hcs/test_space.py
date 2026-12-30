@@ -12,14 +12,14 @@ Herdr's document has that shape (read only).
 import json
 import os
 import shutil
-import subprocess
 from dataclasses import dataclass, field
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Any
 
 import pytest
 
 from eca_herdr_goatbetween import herdr
+from eca_herdr_goatbetween.errors import HcFailed, HerdrError
 
 Json = dict[str, Any]
 
@@ -86,11 +86,13 @@ def fake_herdr(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Herdr:
         assert command == "get"
         stub.asked.get.append(address)
         name = address.rpartition("/")[2]
-        return stub.terminals.get(name) or {"error": {"kind": "not_found", "message": name}}
+        found = stub.terminals.get(name)
+        return {"address": address, **found} if found else \
+            {"error": {"kind": "not_found", "message": name}}
 
-    def layout(on: str | None) -> Json:
+    def layout(on: str | None) -> herdr.Layout:
         stub.asked.layout.append(on)
-        return LAYOUT
+        return herdr.Layout.model_validate(LAYOUT)
 
     def project(path: str, on: str | None) -> str:
         stub.asked.project.append((path, on))
@@ -163,15 +165,15 @@ def test_first_terminal_skips_mods_and_descends_splits(hcs: ModuleType) -> None:
         {"type": "block", "content": {"mod": "files"}},
         {"type": "column", "children": [{"type": "block", "content": {"terminal": "t7"}},
                                         {"type": "block", "content": {"terminal": "t8"}}]}]}
-    assert herdr.first_terminal(nested) == "t7"
-    assert herdr.first_terminal(tab("x", mod=True)["root"]) is None
+    assert herdr.first_terminal(herdr.Node.model_validate(nested)) == "t7"
+    assert herdr.first_terminal(herdr.Node.model_validate(tab("x", mod=True)["root"])) is None
 
 
 def test_a_mod_only_first_tab_falls_through_to_the_next_tab(
     hcs: ModuleType, fake_herdr: Herdr, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     layout = {"spaces": [{"id": "spm", "tabs": [tab("tm", mod=True), tab("tt", "t19p")]}]}
-    monkeypatch.setattr(herdr, "herdr_layout", lambda on: layout)
+    monkeypatch.setattr(herdr, "herdr_layout", lambda on: herdr.Layout.model_validate(layout))
     assert herdr.space("/Users/g/code/triefocals", None) == "spm"
 
 
@@ -179,17 +181,16 @@ def test_a_mod_only_first_tab_falls_through_to_the_next_tab(
 
 def stub_run(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, returncode: int = 0,
              stdout: str = "", stderr: str = "") -> list[tuple[list[str], dict[str, Any]]]:
-    """Stub subprocess.run in hcs: it answers returncode, stdout and stderr
-    (raising as check=True does); return the list of calls it records."""
+    """Stub herdr.run_hc, which runs every hc command: it answers returncode,
+    stdout and stderr; return the list of calls it records, each hc's argv
+    and {"input": its stdin}."""
     calls: list[tuple[list[str], dict[str, Any]]] = []
 
-    def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
-        calls.append((argv, kwargs))
-        if kwargs.get("check") and returncode:
-            raise subprocess.CalledProcessError(returncode, argv, stdout, stderr)
-        return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+    def run(args: list[str], *, stdin: str | None = None, **_kwargs: Any) -> herdr.Ran:
+        calls.append((["hc", *args], {"input": stdin}))
+        return herdr.Ran(returncode, stdout, stderr)
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(herdr, "run_hc", run)
     return calls
 
 
@@ -198,7 +199,7 @@ def test_herdr_layout_reads_the_document_with_doc_get(
 ) -> None:
     reply = {"id": 1, "jsonrpc": "2.0", "result": {"value": LAYOUT, "version": 1442}}
     calls = stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
-    assert herdr.herdr_layout("vm") == LAYOUT
+    assert herdr.herdr_layout("vm") == herdr.Layout.model_validate(LAYOUT)
     (argv, kwargs), = calls
     assert argv == ["hc", "connect"]
     assert json.loads(kwargs["input"])["method"] == "doc.get"
@@ -214,7 +215,7 @@ def test_herdr_layout_fails_loud_when_there_is_no_layout(
 ) -> None:
     """Never quietly fall back to the active space."""
     stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
-    with pytest.raises(RuntimeError, match="cannot read the Herdr layout"):
+    with pytest.raises(HerdrError, match="cannot read the Herdr layout"):
         herdr.herdr_layout(None)
 
 
@@ -222,7 +223,7 @@ def test_herdr_layout_fails_loud_when_hc_fails(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_run(hcs, monkeypatch, returncode=1, stderr="no server")
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(HerdrError, match="no server"):
         herdr.herdr_layout(None)
 
 
@@ -247,7 +248,7 @@ def test_project_fails_loud_on_other_errors(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_run(hcs, monkeypatch, returncode=1, stderr="machine vm is down")
-    with pytest.raises(RuntimeError, match="machine vm is down"):
+    with pytest.raises(HerdrError, match="machine vm is down"):
         herdr.project("/repo", "vm")
 
 
@@ -261,11 +262,13 @@ def test_real_layout_has_the_shape_of_the_fake(
     """Read only: the real document's spaces have ids and herdr tab roots whose
     first terminals hc knows and reports a cwd for, as the fake assumes."""
     monkeypatch.setenv("HOME", os.path.expanduser(f"~{os.environ.get('USER', '')}"))
-    spaces = herdr.herdr_layout(None)["spaces"]
+    spaces = herdr.herdr_layout(None).spaces
     assert spaces
     for spc in spaces:
-        assert isinstance(spc["id"], str) and spc["tabs"]
-        terminal = next(filter(None, (herdr.first_terminal(t["root"]) for t in spc["tabs"])), None)
-        assert terminal, spc["id"]
-        got = herdr.hc("get", terminal)
-        assert "error" in got or "cwd" in got
+        assert spc.tabs
+        terminal = next(filter(None, (herdr.first_terminal(t.root) for t in spc.tabs)), None)
+        assert terminal, spc.id
+        try:
+            assert herdr.get(terminal).cwd
+        except HcFailed:
+            pass

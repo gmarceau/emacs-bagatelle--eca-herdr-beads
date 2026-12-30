@@ -19,6 +19,10 @@ from typing import Any
 import pytest
 
 from eca_herdr_goatbetween import bd, harness, herdr
+from eca_herdr_goatbetween.chat import Choices
+from eca_herdr_goatbetween.emacs import Emacs
+from eca_herdr_goatbetween.errors import HarnessError, HerdrError
+from tests.support import FakeEmacsclient
 
 from tests.support import HCS as HCS_PATH
 
@@ -28,7 +32,8 @@ class FakeHC:
 
     Build with either a sequence of JSON replies, popped once per call in
     order, or a mapping from the first arg (hc's command, e.g. ``'kill'``) to
-    that command's JSON reply; commands absent from a mapping reply ``{}``.
+    that command's JSON reply; commands absent from a mapping reply ``{}``,
+    and ``get`` the terminal's address alone.
     Every call is recorded as the ``(*args)`` tuple it received.
     """
 
@@ -42,6 +47,8 @@ class FakeHC:
         self.calls.append(args)
         if self._fifo is not None:
             return self._fifo.pop(0)
+        if args[0] == "get" and "get" not in self._by_cmd:
+            return {"address": args[-1]}  # a terminal hc knows, in no state
         return self._by_cmd.get(args[0], {})
 
 
@@ -82,7 +89,8 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC(replies))
     monkeypatch.setattr(herdr, "hc", run.hc)
-    monkeypatch.setattr(bd, "read_bead", lambda cwd_, bead: (shown or {}).get(bead, {}))
+    monkeypatch.setattr(bd, "read_bead",
+                        lambda cwd_, bead: as_bead((shown or {}).get(bead, {}), bead))
 
     def claim(cwd_: str, bead: str) -> str | None:
         run.claimed.append((cwd_, bead))
@@ -105,17 +113,15 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
     return run
 
 
-# ------------------------------ main / argparse ------------------------------
+# ---------------------------- main / plumbum.cli ----------------------------
 
 
 def test_help_exits_zero(hcs: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     """``-h`` prints help built from the docstring and exits 0."""
-    with pytest.raises(SystemExit) as exc:
-        hcs.main(["hcs", "-h"])
-    assert exc.value.code == 0
+    assert hcs.main(["hcs", "-h"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("usage: hcs")
-    assert out.rstrip().endswith("Agent? Run: hcs --skill")
+    assert hcs.HELP.strip() in out and "Usage:" in out
+    assert "\nAgent? Run: hcs --skill\n" in out
 
 
 def test_skill_prints_skill_md_without_frontmatter(
@@ -161,11 +167,11 @@ BAD_ARGV = [
 def test_bad_argv_exits_two(
     hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Parser errors raise SystemExit(2) with usage text on stderr."""
-    with pytest.raises(SystemExit) as exc:
-        hcs.main(["hcs", *argv])
-    assert exc.value.code == 2
-    assert "usage: hcs" in capsys.readouterr().err
+    """Usage errors exit 2, plumbum's Error: line and the help on stdout
+    (dotfiles-2f8 is to move them to stderr)."""
+    assert hcs.main(["hcs", *argv]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("Error: ") and "Usage:" in out
 
 
 def test_main_launch_routes_deduped_beads(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,9 +213,7 @@ def test_main_launch_takes_the_options_given_and_only_those(
 def test_main_launch_refuses_an_unknown_effort_or_harness(
     hcs: ModuleType, argv: list[str],
 ) -> None:
-    with pytest.raises(SystemExit) as exc:
-        hcs.main(["hcs", "launch", *argv, "b1"])
-    assert exc.value.code == 2
+    assert hcs.main(["hcs", "launch", *argv, "b1"]) == 2
 
 
 def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -248,16 +252,17 @@ def test_address_is_bare_name_without_machine(hcs: ModuleType) -> None:
     assert herdr.address("b1", "vm") == "vm/b1"
 
 
-class FakeRun:
-    """Stand-in for subprocess.run that records its call and replies with a
-    fixed CompletedProcess-like object."""
+class FakeRunHc:
+    """Stand-in for herdr.run_hc, which runs every hc command: records each
+    call as (hc's argv, its stdin) and replies with a fixed outcome."""
 
-    def __init__(self, returncode: int = 0, stderr: str = "") -> None:
-        self.calls: list[tuple[list[str], dict[str, Any]]] = []
-        self._reply = SimpleNamespace(returncode=returncode, stdout="{}", stderr=stderr)
+    def __init__(self, code: int = 0, err: str = "") -> None:
+        self.calls: list[tuple[list[str], str | None]] = []
+        self._reply = herdr.Ran(code, "{}", err)
 
-    def __call__(self, args: list[str], **kwargs: Any) -> SimpleNamespace:
-        self.calls.append((args, kwargs))
+    def __call__(self, args: list[str], *, stdin: str | None = None,
+                 **_kwargs: Any) -> herdr.Ran:
+        self.calls.append((["hc", *args], stdin))
         return self._reply
 
 
@@ -267,19 +272,19 @@ def test_push_template_writes_file_on_machine(
     """The child's template text goes to the machine's templates folder, by a
     path relative to its home, through hc file write's stdin: the same text as
     on the host, and no link, which a VM could not follow."""
-    run = FakeRun()
-    monkeypatch.setattr(subprocess, "run", run)
+    run = FakeRunHc()
+    monkeypatch.setattr(herdr, "run_hc", run)
     child = harness.Child("claude", "opus")
     herdr.push_template(child.template(), harness.template_text(child), "vm")
-    [(args, kwargs)] = run.calls
+    [(args, stdin)] = run.calls
     assert args == ["hc", "file", "write", "--on", "vm",
                     ".config/herdr-core/templates/subagent-claude-opus.md", "--json"]
-    assert kwargs["input"] == harness.template_text(child)
+    assert stdin == harness.template_text(child)
 
 
 def test_push_template_crashes_on_failure(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(subprocess, "run", FakeRun(returncode=1, stderr="no machine"))
-    with pytest.raises(RuntimeError, match="no machine"):
+    monkeypatch.setattr(herdr, "run_hc", FakeRunHc(code=1, err="no machine"))
+    with pytest.raises(HerdrError, match="no machine"):
         herdr.push_template("subagent-claude", "text", "vm")
 
 
@@ -609,7 +614,7 @@ def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
     fake_hc = FakeHC([{"address": "a1", "first_message": {"sent": True}}])
     monkeypatch.setattr(herdr, "hc", fake_hc)
     monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(bd, "claim", lambda cwd, bead: None)
     assert hcs.launch(["bd-1"], "/tmp/proj", {}) is True
     dest = templates_dir(tmp_path) / "subagent-claude.md"
@@ -625,17 +630,17 @@ def test_launch_on_a_machine_pushes_the_generated_template(
     """--on writes the generated text with hc file write, and leaves the
     host's templates folder alone."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    run = FakeRun()
-    monkeypatch.setattr(subprocess, "run", run)
+    run = FakeRunHc()
+    monkeypatch.setattr(herdr, "run_hc", run)
     monkeypatch.setattr(herdr, "hc", FakeHC([{"address": "vm/t3", "first_message": {"sent": True}}]))
     monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(bd, "claim", lambda cwd, bead: None)
     child = harness.Child("claude", "sonnet")
     assert hcs.launch(["bd-1"], "/tmp/proj", {"model": "sonnet"}, "vm") is True
-    [(args, kwargs)] = [call for call in run.calls if call[0][:3] == ["hc", "file", "write"]]
+    [(args, stdin)] = [call for call in run.calls if call[0][:3] == ["hc", "file", "write"]]
     assert args[-2:] == [".config/herdr-core/templates/subagent-claude-sonnet.md", "--json"]
-    assert kwargs["input"] == harness.template_text(child)
+    assert stdin == harness.template_text(child)
     assert not templates_dir(tmp_path).exists()
 
 
@@ -702,8 +707,8 @@ def test_refusal_checks_the_agent_and_ecas_model(
     on: str | None, why: str | None,
 ) -> None:
     monkeypatch.setattr(harness, "claude_agents", lambda cwd, on_: ["allium:tend", "reviewer"])
-    monkeypatch.setattr(harness, "eca_choices", lambda cwd: {
-        "models": ["m1", "m2"], "agents": ["code", "plan"], "model": "m1", "agent": "code"})
+    monkeypatch.setattr(harness, "eca_choices", lambda cwd: Choices(
+        models=["m1", "m2"], agents=["code", "plan"], model="m1", agent="code"))
     assert harness.refusal(harness.Child(*child), "/w", on) == why
 
 
@@ -738,7 +743,7 @@ def test_edit_distance(hcs: ModuleType, a: str, b: str, distance: int) -> None:
 def test_refusal_of_an_eca_model_shows_only_the_closest(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(harness, "eca_choices", lambda cwd: {"models": MANY, "agents": ["code"]})
+    monkeypatch.setattr(harness, "eca_choices", lambda cwd: Choices(models=MANY, agents=["code"]))
     assert harness.refusal(harness.Child("eca", "glm-5.3-flah"), "/w", None) == (
         "no ECA model glm-5.3-flah; ECA's session for /w has: "
         f"{harness.close_to('glm-5.3-flah', MANY)}")
@@ -762,33 +767,34 @@ def test_refusal_asks_nothing_when_nothing_is_to_check(
 def test_refusal_says_when_ecas_lists_cannot_be_had(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(harness, "eca_choices", lambda cwd: {"error": "No ECA session holds /w"})
+    def no_session(cwd: str) -> Choices:
+        raise HarnessError("No ECA session holds /w")
+
+    monkeypatch.setattr(harness, "eca_choices", no_session)
     assert harness.refusal(harness.Child("eca", "m1"), "/w", None) == \
         "cannot ask ECA which models and agents it has: No ECA session holds /w"
 
 
-def test_eca_choices_asks_emacs(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_eca_choices_asks_emacs(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, fake_emacsclient: FakeEmacsclient,
+) -> None:
     """One emacsclient call, the cwd an Elisp string; Emacs answers base64 JSON."""
-    calls: list[list[str]] = []
-    lists = '{"models": ["m1"], "agents": ["plan"], "model": "m1", "agent": null}'
-
-    def run(args: list[str], **_kwargs: Any) -> SimpleNamespace:
-        calls.append(args)
-        return SimpleNamespace(returncode=0, stdout=f'"{b64(lists)}"\n', stderr="")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    assert harness.eca_choices('/w/"x"') == {"models": ["m1"], "agents": ["plan"], "model": "m1",
-                                          "agent": None}
-    assert calls == [["emacsclient", "-e",
-                      '(gm/bagatelle-goatbetween-choices "/w/\\"x\\"")']]
+    fake_emacsclient.answer_json("goatbetween-choices", {
+        "models": ["m1"], "agents": ["plan"], "model": "m1", "agent": None})
+    monkeypatch.setattr(harness, "EMACS", Emacs(client=fake_emacsclient.path))
+    assert harness.eca_choices('/w/"x"') == Choices(models=["m1"], agents=["plan"], model="m1",
+                                                    agent=None)
+    assert fake_emacsclient.calls() == [["-e",
+                                         '(gm/bagatelle-goatbetween-choices "/w/\\"x\\"")']]
 
 
 def test_eca_choices_passes_on_emacsclients_error(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: SimpleNamespace(
-        returncode=1, stdout="", stderr="can't find socket"))
-    assert harness.eca_choices("/w") == {"error": "can't find socket"}
+    fake_emacsclient.answer("goatbetween-choices", "", exit=1, stderr="can't find socket")
+    monkeypatch.setattr(harness, "EMACS", Emacs(client=fake_emacsclient.path))
+    with pytest.raises(HarnessError, match="can't find socket"):
+        harness.eca_choices("/w")
 
 
 def test_a_refused_launch_starts_nothing_and_exits_1(
@@ -797,7 +803,7 @@ def test_a_refused_launch_starts_nothing_and_exits_1(
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     started: list[Any] = []
     monkeypatch.setattr(harness, "claude_agents", lambda cwd, on: [])
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "write_template", lambda *args: started.append(args))
     monkeypatch.setattr(herdr, "space", lambda *args: started.append(args))
     monkeypatch.setattr(hcs, "start_bead", lambda *args: started.append(args))
@@ -919,7 +925,7 @@ def test_launch_exits_1_when_a_bead_did_not_get_its_task(
 ) -> None:
     """The other beads are still launched, and every outcome is printed."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "write_template", lambda name, text: None)
     monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
     replies = list(outcomes)
@@ -933,6 +939,11 @@ def test_launch_eca_on_a_machine_exits_1(hcs: ModuleType) -> None:
 
 
 # ------------------- a bead's Model: line, and its claim -------------------
+
+
+def as_bead(shown: Mapping[str, str], bead: str = "b1") -> bd.Bead | None:
+    """The bead bd show gives with the fields `shown`; None for none (bd can't say)."""
+    return bd.Bead.model_validate({"id": bead, **shown}) if shown else None
 
 
 def model(line: str, field: str = "description") -> dict[str, str]:
@@ -956,20 +967,22 @@ def model(line: str, field: str = "description") -> dict[str, str]:
 def test_bead_options_reads_the_model_line(
     hcs: ModuleType, shown: dict[str, str], options: dict[str, str],
 ) -> None:
-    assert hcs.bead_options(shown) == options
+    assert hcs.bead_options(as_bead(shown)) == options
 
 
 @pytest.mark.parametrize("line, why", [
     ("Model: Opus. hc uninstall, then delete", "it does not start with an option"),
     ("Model: Fable (mostly writing).", "it does not start with an option"),
     ("Model:", "it does not start with an option"),
-    ("Model: --effort huge", "argument --effort: invalid choice: 'huge'"),
-    ("Model: --harness pi", "argument --harness: invalid choice: 'pi'"),
-    ("Model: --model opus, with Guillaume", "unrecognized arguments: with Guillaume"),
-    ("Model: --bogus x", "unrecognized arguments: --bogus x"),
-    ("Model: --model", "argument --model: expected one argument"),
+    ("Model: --effort huge",
+     "Argument of effort expected to be {low, medium, high, xhigh, max}, not 'huge')"),
+    ("Model: --harness pi", "Argument of harness expected to be {claude, eca}, not 'pi')"),
+    ("Model: --model opus, with Guillaume",
+     "Expected at most 0 positional arguments, got ['with', 'Guillaume']"),
+    ("Model: --bogus x", "Unknown switch --bogus"),
+    ("Model: --model", "Switch --model requires an argument"),
     ("Model: --model 'opus", "No closing quotation"),
-    ("Model: --help", "unrecognized arguments: --help"),
+    ("Model: --help", "--help, --help-all, -v, --version and --completions are no child options"),
 ])
 def test_a_model_line_that_is_not_options_alone_is_refused_quoting_it(
     hcs: ModuleType, line: str, why: str,
@@ -977,7 +990,7 @@ def test_a_model_line_that_is_not_options_alone_is_refused_quoting_it(
     """Never a guess, never the default: the message quotes the line, says
     what is wrong and names the options a Model: line takes."""
     with pytest.raises(ValueError) as err:
-        hcs.bead_options(model(line))
+        hcs.bead_options(as_bead(model(line)))
     assert str(err.value).startswith(f"its line '{line}' is not hcs options (")
     assert why in str(err.value)
     assert ("a Model: line holds only hcs launch's options: --harness claude|eca, --model M, "
@@ -986,8 +999,8 @@ def test_a_model_line_that_is_not_options_alone_is_refused_quoting_it(
 
 def test_model_lines_that_differ_are_refused(hcs: ModuleType) -> None:
     with pytest.raises(ValueError) as err:
-        hcs.bead_options({"description": "Model: --model opus",
-                          "notes": "Model: --model sonnet --effort low"})
+        hcs.bead_options(as_bead({"description": "Model: --model opus",
+                                  "notes": "Model: --model sonnet --effort low"}))
     assert str(err.value) == ("its Model: lines differ: 'Model: --model opus'; "
                               "'Model: --model sonnet --effort low'")
 
@@ -1103,7 +1116,7 @@ def test_a_started_bead_is_claimed_after_its_tab_started(
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     monkeypatch.setattr(herdr, "hc", hc)
     monkeypatch.setattr(bd, "claim", lambda cwd, bead: order.append(f"claim {bead}"))
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
     monkeypatch.setattr(herdr, "write_template", lambda name, text: None)
     assert hcs.launch(["bd-1"], "/tmp/proj", {}) is True
@@ -1142,11 +1155,15 @@ def test_a_failed_claim_is_said_on_the_started_line_and_the_child_runs_on(
 def test_claim_runs_bd_update_claim_in_the_childrens_cwd(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run = FakeRun()
-    monkeypatch.setattr(subprocess, "run", run)
+    calls: list[tuple[list[str], str]] = []
+
+    def run_bd(args: list[str], cwd: str, timeout: float | None = None) -> tuple[int, str, str]:
+        calls.append((["bd", *args], cwd))
+        return 0, "", ""
+
+    monkeypatch.setattr(bd, "run_bd", run_bd)
     assert bd.claim("/w", "b1") is None
-    [(args, kwargs)] = run.calls
-    assert args == ["bd", "update", "b1", "--claim"] and kwargs["cwd"] == "/w"
+    assert calls == [(["bd", "update", "b1", "--claim"], "/w")]
 
 
 @pytest.mark.parametrize("reply, why", [
@@ -1163,7 +1180,8 @@ def test_claim_runs_bd_update_claim_in_the_childrens_cwd(
 def test_claim_says_why_it_failed_in_one_line(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: SimpleNamespace, why: str,
 ) -> None:
-    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: reply)
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (reply.returncode, reply.stdout,
+                                                         reply.stderr))
     assert bd.claim("/w", "b1") == why
 
 
@@ -1171,35 +1189,43 @@ def test_claim_without_bd_says_so(hcs: ModuleType, monkeypatch: pytest.MonkeyPat
     def no_bd(*_a: Any, **_k: Any) -> None:
         raise FileNotFoundError("No such file or directory: 'bd'")
 
-    monkeypatch.setattr(subprocess, "run", no_bd)
+    monkeypatch.setattr(bd, "run_bd", no_bd)
     assert bd.claim("/w", "b1") == "No such file or directory: 'bd'"
 
 
 def test_read_bead_gives_bd_shows_bead_or_nothing(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: SimpleNamespace(
-        returncode=0, stdout='[{"id": "b1", "title": "T", "notes": "Model: --model opus"}]'))
-    assert bd.read_bead("/w", "b1") == {"id": "b1", "title": "T", "notes": "Model: --model opus"}
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (
+        0, '[{"id": "b1", "title": "T", "notes": "Model: --model opus"}]', ""))
+    assert bd.read_bead("/w", "b1") == bd.Bead(id="b1", title="T", notes="Model: --model opus")
+
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (1, "", "Error: no issue b1"))
+    assert bd.read_bead("/w", "b1") is None
 
     def fails(*_a: Any, **_k: Any) -> None:
-        raise subprocess.CalledProcessError(1, "bd")
+        raise OSError("no bd")
 
-    monkeypatch.setattr(subprocess, "run", fails)
-    assert bd.read_bead("/w", "b1") == {}
+    monkeypatch.setattr(bd, "run_bd", fails)
+    assert bd.read_bead("/w", "b1") is None
+
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (0, '[{"title": "no id"}]', ""))
+    assert bd.read_bead("/w", "b1") is None  # an answer that is no bead
 
 
 def test_task_text_is_the_name_then_the_id_and_title(hcs: ModuleType) -> None:
-    assert hcs.task_text("b1", "b1", {"title": "Do it"}) == "Your name: b1\nBead: b1: Do it"
-    assert hcs.task_text("b1-reviewer", "b1", {}) == "Your name: b1-reviewer\nBead: b1"
-    assert hcs.task_text("integrator", None, {}) == "Your name: integrator\nBead: none"
+    assert hcs.task_text("b1", "b1", bd.Bead(id="b1", title="Do it")) == \
+        "Your name: b1\nBead: b1: Do it"
+    assert hcs.task_text("b1-reviewer", "b1", None) == "Your name: b1-reviewer\nBead: b1"
+    assert hcs.task_text("b1-reviewer", "b1", bd.Bead(id="b1")) == \
+        "Your name: b1-reviewer\nBead: b1"
+    assert hcs.task_text("integrator", None, None) == "Your name: integrator\nBead: none"
 
 
 def test_launch_help_says_the_order_of_precedence(
     hcs: ModuleType, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit):
-        hcs.main(["hcs", "launch", "--help"])
+    assert hcs.main(["hcs", "launch", "--help"]) == 0
     out = " ".join(capsys.readouterr().out.split())
     assert "is for every bead named; else it comes from the bead's Model: line" in out
     assert "else from the default" in out
@@ -1228,10 +1254,9 @@ def test_main_launch_passes_the_name(hcs: ModuleType, monkeypatch: pytest.Monkey
 def test_main_launch_refuses_two_beads_with_a_name_or_none_without(
     hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit) as exc:
-        hcs.main(["hcs", "launch", *argv])
-    assert exc.value.code == 2
-    assert "usage: hcs launch" in capsys.readouterr().err
+    assert hcs.main(["hcs", "launch", *argv]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("Error: ") and "hcs launch [SWITCHES]" in out
 
 
 def test_a_reviewer_is_named_tabbed_and_tasked_as_itself_and_claims_nothing(
@@ -1242,8 +1267,8 @@ def test_a_reviewer_is_named_tabbed_and_tasked_as_itself_and_claims_nothing(
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC([SENT]))
     monkeypatch.setattr(herdr, "hc", run.hc)
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: {
-        "title": "Fix it", "description": "Model: --model sonnet"})
+    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: bd.Bead(
+        id=bead, title="Fix it", description="Model: --model sonnet"))
     monkeypatch.setattr(bd, "claim", lambda cwd, bead: run.claimed.append((cwd, bead)))
     monkeypatch.setattr(herdr, "write_template", lambda name, text: run.written.append(name))
     monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")

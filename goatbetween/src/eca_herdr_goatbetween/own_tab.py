@@ -12,9 +12,11 @@ convention, with no file between them: the goatbetween labels it
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from plumbum import CommandNotFound, local
-from pydantic import BaseModel, ConfigDict, ValidationError
+from plumbum import CommandNotFound
 from plumbum.commands.processes import ProcessTimedOut
+from pydantic import ValidationError
+
+from eca_herdr_goatbetween.herdr import Terminals, run_hc
 
 # Seconds hc has to answer: past that, it is killed and `HcError` raised.
 HC_TIMEOUT = 10.0
@@ -25,22 +27,6 @@ SOCKET_LABEL = "eca.socket"
 
 class HcError(Exception):
     """hc failed."""
-
-
-class Terminal(BaseModel):
-    """A herdr tab in what `hc ls --json` prints; the fields not named here are ignored."""
-
-    model_config = ConfigDict(frozen=True, coerce_numbers_to_str=True)
-
-    address: str
-
-
-class Terminals(BaseModel):
-    """What `hc ls --json` prints: {"terminals": [...]}."""
-
-    model_config = ConfigDict(frozen=True)
-
-    terminals: list[Terminal]
 
 
 @dataclass(frozen=True)
@@ -74,15 +60,14 @@ class OwnTab:
         Raise `HcError` when hc fails or gives no answer within `self.timeout`.
         """
         try:
-            with local.env(HC_SOCKET=self.socket):
-                code, out, stderr = local[self.hc][args].run(retcode=None, timeout=self.timeout)
+            ran = run_hc(args, program=self.hc, socket=self.socket, timeout=self.timeout)
         except ProcessTimedOut as err:
             raise HcError(f"hc {args[0]} gave no answer within {self.timeout:g} s") from err
         except (CommandNotFound, OSError) as err:
             raise HcError(f"{self.hc} not found: {err}") from err
-        if code != 0:
-            raise HcError(f"hc {args[0]} exited {code}: {stderr.strip()}")
-        return str(out)
+        if ran.code != 0:
+            raise HcError(f"hc {args[0]} exited {ran.code}: {ran.err.strip()}")
+        return ran.out
 
     def label(self, chat_id: str | None) -> None:
         """Label this herdr tab as the one of chat `chat_id`; raise `HcError` when hc fails or hangs.

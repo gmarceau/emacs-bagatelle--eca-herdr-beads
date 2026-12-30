@@ -8,6 +8,7 @@ dependencies = [
     "plumbum>=1.9",
     "prompt-toolkit>=3.0.48",
     "pydantic>=2",
+    "pydash>=8.1.0",
 ]
 
 [project.scripts]

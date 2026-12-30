@@ -165,7 +165,9 @@ They come in three layers, in `goatbetween/tests/`:
 | Live | `live/` | `task integration-test` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's goatbetween file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
 
 `hcs`'s own unit tests are in `goatbetween/tests/hcs/`, run by `task
-test`.
+test`. They never run hc or bd: they stub `herdr.hc` (one JSON call),
+`herdr.run_hc` (every hc command), `bd.run_bd` (every bd command), or the
+module function a test is not about.
 
 ### The fake emacsclient
 

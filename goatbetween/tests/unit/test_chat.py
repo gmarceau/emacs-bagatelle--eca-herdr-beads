@@ -3,6 +3,7 @@
 import base64
 import os
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -140,3 +141,18 @@ def test_a_close_emacsclient_fails_raises_emacs_error(fake_emacsclient: FakeEmac
     fake_emacsclient.answer("goatbetween-close", "", exit=1, stderr="can't find socket")
     with pytest.raises(EmacsError, match="can't find socket"):
         chats(fake_emacsclient).close("c1", 5)
+
+
+@pytest.mark.parametrize(("entry", "answer", "call"), [
+    ("goatbetween-create", {"id": "c7"}, lambda c: c.create("/w")),  # no chat_id
+    ("goatbetween-choices", {"models": "m1", "agents": []}, lambda c: c.choices("/w")),
+    ("goatbetween-status", {"live": "maybe"}, lambda c: c.state("c1")),
+])
+def test_an_answer_of_the_wrong_shape_is_a_chat_error(
+    fake_emacsclient: FakeEmacsclient, entry: str, answer: dict[str, object],
+    call: Callable[[Chats], object],
+) -> None:
+    """JSON that decodes but is not the entry point's answer raises ChatError, naming it."""
+    fake_emacsclient.answer_json(entry, answer)
+    with pytest.raises(ChatError, match="unexpected answer from Emacs"):
+        call(chats(fake_emacsclient))

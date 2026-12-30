@@ -55,7 +55,10 @@ def test_others_lists_the_chats_live_tabs_but_this_one(tmp_path: Path) -> None:
         "/s/hc.sock", "ls", "--json", "--label", "eca.chat=chat-1"]
 
 
-@pytest.mark.parametrize(("code", "out"), [(1, ""), (0, "nonsense"), (0, '{"terms": []}')])
+@pytest.mark.parametrize(("code", "out"), [
+    (1, ""), (0, "nonsense"), (0, '{"terms": []}'),
+    (0, '{"terminals": [{"name": "no address"}]}'), (0, '{"terminals": "t5"}'),
+])
 def test_others_raises_when_hc_cannot_tell(tmp_path: Path, code: int, out: str) -> None:
     with pytest.raises(HcError):
         OwnTab("t7", "/s/hc.sock", fake_hc(tmp_path, code=code, out=out)).others("chat-1")

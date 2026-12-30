@@ -16,8 +16,9 @@ from eca_herdr_goatbetween import harness, herdr
 
 LS_EMPTY: dict[str, Any] = {"terminals": []}
 RUN_OK: dict[str, Any] = {"address": "t5"}
-LIVE: dict[str, Any] = {"state": "live", "labels": {}}
-LABELLED: dict[str, Any] = {"state": "live", "labels": {"eca.chat": "c1"}}
+LIVE: dict[str, Any] = {"address": "t5", "state": "live", "labels": {}}
+LABELLED: dict[str, Any] = {"address": "t5", "state": "live",
+                             "labels": {"eca.chat": "c1"}}
 
 
 class StubHC:
@@ -174,7 +175,7 @@ def test_a_goatbetween_that_ends_shows_its_last_lines(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(herdr, "last_lines", lambda terminal: f"  screen of {terminal}")
-    stub = StubHC(gets=[LIVE, {"state": "finished", "labels": {}}])
+    stub = StubHC(gets=[LIVE, {"address": "t5", "state": "finished", "labels": {}}])
     returned, out = give(chat, monkeypatch, capsys, stub)
     assert not returned
     assert out == "herdr tab t5 (orchestrator) ended before it found this chat:\n  screen of t5\n"

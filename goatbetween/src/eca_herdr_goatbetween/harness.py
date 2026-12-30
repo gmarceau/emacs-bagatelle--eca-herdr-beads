@@ -2,24 +2,26 @@
 hc template, and what each harness offers it."""
 import base64
 import dataclasses
-import json
 import re
 import shlex
-import subprocess
 from collections.abc import Sequence
-from pathlib import Path
-from typing import Any
+from typing import cast
+
+from plumbum import CommandNotFound, local
 
 from eca_herdr_goatbetween import herdr
+from eca_herdr_goatbetween.chat import ChatError, Chats, Choices
+from eca_herdr_goatbetween.emacs import Emacs, EmacsError
+from eca_herdr_goatbetween.errors import HarnessError, HcFailed
 
 HARNESSES = ("claude", "eca")
 
 ONE_BEAD = "that does one bead (task = its name, the bead id and title)"
 
 
-# prelude.md and SKILL.md ship beside this module: in the package, links to
-# the skill's own files in skills/eca-herdr/, which the build copies in.
-HERE = Path(__file__).parent
+# prelude.md ships beside this module: in the package, a link to the
+# skill's own file in skills/eca-herdr/, which the build copies in.
+HERE = local.path(__file__).dirname
 
 # The program an ECA child's herdr tab runs, found on the hc core's PATH.
 GOATBETWEEN = "eca-herdr-goatbetween"
@@ -75,8 +77,7 @@ class Child:
 def template_text(child: Child) -> str:
     """The hc template file of `child`: its frontmatter, then prelude.md beside
     this script, the same body for every child."""
-    with open(HERE / "prelude.md") as f:
-        prelude = f.read()
+    prelude = cast(str, (HERE / "prelude.md").read("utf-8"))  # str: an encoding is given
     return (f"---\nname: {child.template()}\ndescription: {child.description()}\n"
             f"command: {child.command()}\n---\n{prelude}")
 
@@ -98,30 +99,32 @@ true
 
 def claude_agents(cwd: str, on: str | None) -> list[str]:
     """The Claude Code agents a child working in cwd on the machine can be
-    (see CLAUDE_AGENTS_SH), read there with hc exec. Crashes when hc fails."""
-    out = herdr.hc("exec", *(["--on", on] if on else []), "sh", "-c", CLAUDE_AGENTS_SH, "sh", cwd)
-    if "error" in out or out.get("code") != 0:
-        raise RuntimeError(f"cannot list Claude Code's agents: {out}")
-    text = base64.b64decode(out.get("stdout") or "").decode()
+    (see CLAUDE_AGENTS_SH), read there with hc exec. Raises HarnessError when
+    hc can't run the listing."""
+    try:
+        ran = herdr.exec_on(on, "sh", "-c", CLAUDE_AGENTS_SH, "sh", cwd)
+    except HcFailed as err:
+        raise HarnessError(f"cannot list Claude Code's agents: {err.message}") from err
+    if ran.code != 0:
+        raise HarnessError(f"cannot list Claude Code's agents: the listing exited {ran.code}")
+    text = base64.b64decode(ran.stdout).decode()
     return sorted({line.strip().strip("'\"") for line in text.splitlines() if line.strip()})
 
 
-def eca_choices(cwd: str) -> Any:
+# Seconds Emacs has to say which models and agents ECA offers.
+ECA_TIMEOUT = 30.0
+# The Emacs hcs asks: the default server, by the emacsclient on PATH.
+EMACS = Emacs(timeout=ECA_TIMEOUT)
+
+
+def eca_choices(cwd: str) -> Choices:
     """The models and agents ECA's session for cwd offers a new chat, asked of
-    Emacs (gm/bagatelle-goatbetween-choices): {"models", "agents",
-    ...}, or {"error": ...} when Emacs or ECA can't say."""
-    path = '"' + cwd.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    Emacs (gm/bagatelle-goatbetween-choices). Raises HarnessError when Emacs
+    or ECA can't say."""
     try:
-        out = subprocess.run(["emacsclient", "-e", f"(gm/bagatelle-goatbetween-choices {path})"],
-                             capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as err:
-        return {"error": str(err)}
-    if out.returncode != 0:
-        return {"error": out.stderr.strip() or f"emacsclient exited {out.returncode}"}
-    try:
-        return json.loads(base64.b64decode(out.stdout.strip().strip('"')).decode())
-    except ValueError:
-        return {"error": f"unexpected answer from Emacs: {out.stdout.strip()!r}"}
+        return Chats(EMACS).call(Choices, "choices", cwd)
+    except (ChatError, EmacsError, CommandNotFound, OSError) as err:
+        raise HarnessError(str(err)) from err
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -155,11 +158,12 @@ def refusal(child: Child, cwd: str, on: str | None) -> str | None:
             return "no --effort with --harness eca: ECA's variants differ per model"
         if not (child.model or child.agent):
             return None
-        choices = eca_choices(cwd)
-        if "error" in choices:
-            return f"cannot ask ECA which models and agents it has: {choices['error']}"
-        for flag, value, known in (("model", child.model, choices.get("models") or []),
-                                   ("agent", child.agent, choices.get("agents") or [])):
+        try:
+            choices = eca_choices(cwd)
+        except HarnessError as err:
+            return f"cannot ask ECA which models and agents it has: {err}"
+        for flag, value, known in (("model", child.model, choices.models),
+                                   ("agent", child.agent, choices.agents)):
             if value and value not in known:
                 return (f"no ECA {flag} {value}; ECA's session for {cwd} has: "
                         f"{close_to(value, known)}")
@@ -177,8 +181,11 @@ def missing_goatbetween() -> str | None:
     """A hint when the hc core can't find the goatbetween on its PATH (hc
     exec runs with the core's environment, as the template's command does),
     else None. None too when hc itself fails: then nobody knows."""
-    found = herdr.hc("exec", "which", GOATBETWEEN)
-    if "error" in found or found.get("code") == 0:
+    try:
+        found = herdr.exec_on(None, "which", GOATBETWEEN)
+    except HcFailed:
+        return None
+    if found.code == 0:
         return None
     return (f"  {GOATBETWEEN} is not on the hc core's PATH, so no herdr tab can start it: "
             f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "

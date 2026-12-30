@@ -1,52 +1,256 @@
 """Herdr, as hcs sees it: the hc core (terminals, templates, its Herdr
-layout document) and the Herdr app's view."""
+layout document) and the Herdr app's view.
+
+Every hc command runs through `run_hc`; what hc prints as JSON is parsed
+into the models below where it comes in, and a payload that does not fit
+raises `HerdrError`.
+"""
 import hashlib
 import json
 import os
-import subprocess
-from typing import Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from plumbum import local
+from plumbum.commands.base import BaseCommand
+from plumbum.path import LocalPath
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
+
+from eca_herdr_goatbetween.errors import HcFailed, HerdrError
+
+_JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+
+# Seconds `hc connect` has to give the Herdr layout.
+LAYOUT_TIMEOUT = 30.0
 
 
-def hc(*args: str) -> Any:
+class _Payload(BaseModel):
+    """A JSON object hc prints: frozen, its fields not named here ignored."""
+
+    model_config = ConfigDict(frozen=True, coerce_numbers_to_str=True)
+
+
+class Foreground(_Payload):
+    """What runs in front in a terminal: its live working directory."""
+
+    cwd: str | None = None
+
+
+class Terminal(_Payload):
+    """A terminal as `hc ls` and `hc get` give it."""
+
+    address: str
+    name: str | None = None
+    state: str | None = None
+    cwd: str | None = None
+    foreground: Foreground | None = None
+    labels: dict[str, str] = {}
+
+
+class Terminals(_Payload):
+    """What `hc ls --json` prints: {"terminals": [...]}."""
+
+    terminals: list[Terminal]
+
+
+class FirstMessage(_Payload):
+    """Whether `hc run` sent a template's first message (the task), and why not."""
+
+    sent: bool = False
+    reason: str | None = None
+
+
+class Started(_Payload):
+    """What `hc run --bg` prints: the new terminal's address, and its first message."""
+
+    address: str
+    first_message: FirstMessage | None = None
+
+
+class Exec(_Payload):
+    """What `hc exec` prints: the exit code and the output, base64-encoded."""
+
+    code: int | None = None
+    stdout: str = ""
+
+
+class _ErrorBody(_Payload):
+    kind: str
+    message: str
+
+
+class _Failure(_Payload):
+    """hc's error JSON, on stderr: {"error": {"kind": ..., "message": ...}}."""
+
+    error: _ErrorBody
+
+
+class Node(_Payload):
+    """A node of a herdr tab's layout tree: a terminal, or a split of nodes."""
+
+    content: dict[str, JsonValue] = {}
+    children: list["Node"] = []
+
+
+class LayoutTab(_Payload):
+    root: Node
+
+
+class Space(_Payload):
+    id: str
+    tabs: list[LayoutTab]
+
+
+class Layout(_Payload):
+    """The Herdr layout: its spaces, in Herdr's order."""
+
+    spaces: list[Space]
+
+
+class _LayoutResult(_Payload):
+    value: Layout
+
+
+class _LayoutReply(_Payload):
+    """The JSON-RPC reply to doc.get, when it holds a layout."""
+
+    result: _LayoutResult
+
+
+class _ViewTab(_Payload):
+    focused: str
+
+
+class _View(_Payload):
+    """The Herdr app's view.json: the active window, each window's focused pane."""
+
+    active: int
+    spaces: list[str]
+    tabs: dict[str, _ViewTab]
+
+
+@dataclass(frozen=True)
+class Ran:
+    """How an hc command ended: its exit code, stdout and stderr."""
+
+    code: int
+    out: str
+    err: str
+
+
+def run_hc(args: Sequence[str], *, stdin: str | None = None, timeout: float | None = None,
+           program: str = "hc", socket: str | None = None) -> Ran:
+    """Run hc (`program`) with `args`, on the core at `socket` (default: hc's
+    own choice), with `stdin` as its input. Returns how it ended, whatever
+    its exit code; plumbum's ProcessTimedOut past `timeout` seconds, and
+    CommandNotFound, go to the caller."""
+    command: BaseCommand = local[program][tuple(args)]
+    if stdin is not None:
+        command = command << stdin
+    with local.env(**({"HC_SOCKET": socket} if socket else {})):
+        code, out, err = command.run(retcode=None, timeout=timeout)
+    return Ran(int(code), str(out), str(err))
+
+
+def hc(*args: str) -> JsonValue:
     """One hc JSON call: its JSON, or on failure hc's error JSON from stderr,
-    {'error': {'kind': ..., 'message': ...}}. Non-JSON output crashes."""
+    {'error': {'kind': ..., 'message': ...}}. Raises HerdrError when hc
+    prints no JSON."""
     # --json goes right after the subcommand: after hc run's trailing task
     # words it would become part of the task text.
     command, *rest = args
-    out = subprocess.run(["hc", command, "--json", *rest], capture_output=True, text=True)
-    return json.loads(out.stdout if out.returncode == 0 else out.stderr)
+    ran = run_hc([command, "--json", *rest])
+    printed = ran.out if ran.code == 0 else ran.err
+    try:
+        return _JSON.validate_json(printed)
+    except ValidationError as err:
+        raise HerdrError(f"hc {command} printed no JSON: {printed.strip()!r}") from err
 
 
-def herdr_layout(on: str | None) -> Any:
+def call[M: BaseModel](model: type[M], *args: str) -> M:
+    """One hc JSON call parsed as `model`. Raises HcFailed when hc answers
+    with its error JSON, HerdrError when the answer is not a `model`."""
+    value = hc(*args)
+    if isinstance(value, dict) and "error" in value:
+        try:
+            failure = _Failure.model_validate(value)
+        except ValidationError as err:
+            raise HerdrError(f"hc {args[0]} failed with an unreadable error: {value!r}") from err
+        raise HcFailed(args[0], failure.error.kind, failure.error.message)
+    try:
+        return model.model_validate(value)
+    except ValidationError as err:
+        raise HerdrError(f"hc {args[0]} printed an unexpected answer: {value!r}") from err
+
+
+class _Ack(_Payload):
+    """Any JSON object: for the calls whose answer hcs does not read."""
+
+
+def get(terminal: str) -> Terminal:
+    """`hc get`: the terminal at address `terminal`; HcFailed when hc has none."""
+    return call(Terminal, "get", terminal)
+
+
+def ls(*args: str) -> list[Terminal]:
+    """`hc ls` with `args` (such as --label KEY=VALUE): the live terminals."""
+    return call(Terminals, "ls", *args).terminals
+
+
+def exec_on(on: str | None, *argv: str) -> Exec:
+    """`hc exec` of `argv` on machine `on` (None: here), in the core's environment."""
+    return call(Exec, "exec", *(["--on", on] if on else []), *argv)
+
+
+def kill(terminal: str) -> None:
+    """`hc kill`; HcFailed when hc can't."""
+    call(_Ack, "kill", terminal)
+
+
+def rm(terminal: str) -> None:
+    """`hc rm`; HcFailed when hc can't."""
+    call(_Ack, "rm", terminal)
+
+
+def run_bg(*args: str) -> Started:
+    """`hc run --bg` with `args`: the terminal it started; HcFailed when it did not."""
+    return call(Started, "run", "--bg", *args)
+
+
+def herdr_layout(on: str | None) -> Layout:
     """The machine's Herdr layout: its core's 'herdr-app' document, read (never
-    written) with doc.get over `hc connect`. Crashes when it can't be read."""
+    written) with doc.get over `hc connect`. Raises HerdrError when it can't
+    be read."""
+    where = f" on {on}" if on else ""
     params = {"name": "herdr-app", **({"on": on} if on else {})}
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "doc.get", "params": params})
-    out = subprocess.run(["hc", "connect"], input=request + "\n", capture_output=True,
-                         text=True, check=True, timeout=30)
-    reply = json.loads(out.stdout.splitlines()[0])
-    if "error" in reply or not isinstance(reply["result"]["value"], dict):
-        raise RuntimeError(f"cannot read the Herdr layout{' on ' + on if on else ''}: {reply}")
-    return reply["result"]["value"]
+    ran = run_hc(["connect"], stdin=request + "\n", timeout=LAYOUT_TIMEOUT)
+    if ran.code != 0:
+        raise HerdrError(f"cannot read the Herdr layout{where}: hc connect exited {ran.code}: "
+                         f"{ran.err.strip()}")
+    first = ran.out.splitlines()[0] if ran.out else ""
+    try:
+        return _LayoutReply.model_validate_json(first).result.value
+    except ValidationError as err:
+        raise HerdrError(f"cannot read the Herdr layout{where}: {first}") from err
 
 
 def project(path: str, on: str | None) -> str:
     """The git root of path on the machine, else path itself."""
-    out = subprocess.run(["hc", "exec", *(["--on", on] if on else []),
-                          "git", "-C", path, "rev-parse", "--show-toplevel"],
-                         capture_output=True, text=True)
-    if out.returncode == 0:
-        return out.stdout.strip()
-    if "not a git repository" in out.stderr:
-        return os.path.normpath(path)
-    raise RuntimeError(f"cannot find the project of {path}: {out.stderr.strip()}")
+    ran = run_hc(["exec", *(["--on", on] if on else []),
+                  "git", "-C", path, "rev-parse", "--show-toplevel"])
+    if ran.code == 0:
+        return ran.out.strip()
+    if "not a git repository" in ran.err:
+        return str(local.path(path))
+    raise HerdrError(f"cannot find the project of {path}: {ran.err.strip()}")
 
 
-def first_terminal(node: Any) -> Any:
+def first_terminal(node: Node) -> str | None:
     """The first terminal id in a layout tree (a herdr tab's root), depth first."""
-    if "terminal" in node.get("content", {}):
-        return node["content"]["terminal"]
-    return next(filter(None, map(first_terminal, node.get("children", []))), None)
+    if "terminal" in node.content:
+        return str(node.content["terminal"])
+    return next(filter(None, map(first_terminal, node.children)), None)
 
 
 def space(cwd: str, on: str | None) -> str:
@@ -55,39 +259,45 @@ def space(cwd: str, on: str | None) -> str:
     cwd, else cwd), else a fixed id made from the project, which Herdr turns
     into a new space, the same one for the next child."""
     wanted = project(cwd, on)
-    for spc in herdr_layout(on)["spaces"]:
-        terminal = next(filter(None, (first_terminal(tab["root"]) for tab in spc["tabs"])), None)
-        got = terminal and hc("get", f"{on}/{terminal}" if on else terminal)
-        if not got or "error" in got:
+    for spc in herdr_layout(on).spaces:
+        terminal = next(filter(None, (first_terminal(tab.root) for tab in spc.tabs)), None)
+        if not terminal:
             continue
-        where = (got.get("foreground") or {}).get("cwd") or got["cwd"]  # live, else start
-        if project(where, on) == wanted:
-            return str(spc["id"])
+        try:
+            got = get(address(terminal, on))
+        except HcFailed:
+            continue
+        where = (got.foreground and got.foreground.cwd) or got.cwd  # live, else start
+        if where and project(where, on) == wanted:
+            return spc.id
     return "hcs-" + hashlib.sha1(wanted.encode()).hexdigest()[:16]
 
 
+def home() -> LocalPath:
+    """The user's home ($HOME), where hc and Herdr keep their files."""
+    return local.path(os.environ["HOME"])
+
+
 def write_template(name: str, text: str) -> None:
-    """Write template `name`, its file's `text`, into hc's templates folder, for this launch and
-    for `hc run` by hand. Replaces whatever is there, a link from an older hcs
-    included, never writing through it."""
-    dest = os.path.expanduser(f"~/.config/herdr-core/templates/{name}.md")
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    tmp = f"{dest}.{os.getpid()}.tmp"
-    with open(tmp, "w") as f:
-        f.write(text)
-    os.replace(tmp, dest)  # replaces a link itself, not the file it points to
+    """Write template `name`, its file's `text`, into hc's templates folder, for
+    this launch and for `hc run` by hand. Replaces whatever is there, a link
+    from an older hcs included, never writing through it."""
+    folder = home() / ".config" / "herdr-core" / "templates"
+    folder.mkdir()
+    tmp = folder / f"{name}.md.{os.getpid()}.tmp"
+    tmp.write(text, encoding="utf-8")
+    os.replace(tmp, folder / f"{name}.md")  # replaces a link itself, not the file it points to
 
 
 def push_template(name: str, text: str, on: str) -> None:
-    """Write template `name`, its file's `text`, onto machine `on`: its own core resolves
-    templates, and starts with none. Overwrites, so the machine never keeps a
-    stale copy. Crashes on failure, since a launch could not find the template
-    anyway."""
-    out = subprocess.run(
-        ["hc", "file", "write", "--on", on, f".config/herdr-core/templates/{name}.md", "--json"],
-        input=text, capture_output=True, text=True)
-    if out.returncode != 0:
-        raise RuntimeError(f"cannot copy template {name} to {on}: {out.stderr.strip()}")
+    """Write template `name`, its file's `text`, onto machine `on`: its own
+    core resolves templates, and starts with none. Overwrites, so the machine
+    never keeps a stale copy. Raises HerdrError on failure, since a launch
+    could not find the template anyway."""
+    ran = run_hc(["file", "write", "--on", on, f".config/herdr-core/templates/{name}.md",
+                  "--json"], stdin=text)
+    if ran.code != 0:
+        raise HerdrError(f"cannot copy template {name} to {on}: {ran.err.strip()}")
 
 
 def address(name: str, on: str | None) -> str:
@@ -97,32 +307,22 @@ def address(name: str, on: str | None) -> str:
 
 def free_name(wanted: str) -> str:
     """`wanted` when no live terminal has that name, else the first of
-    wanted-2, wanted-3, ... that none has. Crashes when hc ls fails."""
-    listed = hc("ls")
-    if "error" in listed:
-        raise RuntimeError(f"hc ls failed: {err_text(listed)}")
-    taken = {terminal.get("name") for terminal in listed["terminals"]}
+    wanted-2, wanted-3, ... that none has. Raises HerdrError when hc ls fails."""
+    taken = {terminal.name for terminal in ls()}
     return next(name for n in range(1, len(taken) + 2)
                 if (name := wanted if n == 1 else f"{wanted}-{n}") not in taken)
 
 
 def chat_tabs(chat: str) -> list[str]:
     """The addresses of the live herdr tabs labelled with ECA chat `chat`."""
-    listed = hc("ls", "--label", f"eca.chat={chat}")
-    if "error" in listed:
-        raise RuntimeError(f"hc ls failed: {err_text(listed)}")
-    return [terminal["address"] for terminal in listed["terminals"]]
+    return [terminal.address for terminal in ls("--label", f"eca.chat={chat}")]
 
 
 def last_lines(terminal: str, count: int = 5) -> str:
     """The last `count` non-blank lines of `terminal`'s screen, for a message."""
-    out = subprocess.run(["hc", "read", terminal], capture_output=True, text=True)
-    lines = [line for line in (out.stdout or out.stderr).splitlines() if line.strip()]
+    ran = run_hc(["read", terminal])
+    lines = [line for line in (ran.out or ran.err).splitlines() if line.strip()]
     return "\n".join("  " + line for line in lines[-count:])
-
-
-def err_text(hc_json: Any) -> str:
-    return str(hc_json["error"]["message"])
 
 
 def focused_terminal() -> str | None:
@@ -133,11 +333,9 @@ def focused_terminal() -> str | None:
     window's focused pane does not count; None when nothing is focused or
     the view can't be read (herdr down, an odd shape)."""
     try:
-        with open(os.path.expanduser("~/.config/herdr-app/view.json")) as f:
-            view = json.load(f)
-        prefix, adopted, pane = view["tabs"][view["spaces"][view["active"]]]["focused"] \
-            .partition("adopt:p:")
-        return str(prefix + pane if adopted else prefix)
-    except Exception:
+        view = _View.model_validate_json((home() / ".config/herdr-app/view.json").read())
+        focused = view.tabs[view.spaces[view.active]].focused
+    except (OSError, ValidationError, IndexError, KeyError):
         return None
-
+    prefix, adopted, pane = focused.partition("adopt:p:")
+    return prefix + pane if adopted else prefix
