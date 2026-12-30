@@ -13,7 +13,7 @@
                      run from an ECA chat: register the chat with herdr by
                      giving it a herdr tab, a goatbetween, so it can launch
                      children and get their REPORTs; its next shell command
-                     has HC_TERMINAL_ID. Prints what it did, step by step.
+                     has HC_TERMINAL_ID. Prints what it did, in a few lines.
 
 --on runs the children on another hc machine (see `hc machine ls`), such as a
 herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
@@ -64,6 +64,7 @@ ONE_BEAD = "that does one bead (task = the bead id: its title)"
 HERE = os.path.dirname(os.path.realpath(__file__))
 # The program an ECA child's herdr tab runs, found on the hc core's PATH.
 GOATBETWEEN = "eca-herdr-goatbetween"
+README = "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
 GOATBETWEEN_INSTALL = ("uv tool install 'git+https://github.com/gmarceau/"
                        "emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'")
 
@@ -532,10 +533,9 @@ def last_lines(terminal, count=5):
 
 def register(name, cwd, timeout=TAB_TIMEOUT):
     """`hcs register`: register the ECA chat running this ($ECA_CHAT_ID)
-    with herdr by giving it a herdr tab: a
-    goatbetween named `name` (or the first free name after it, see
-    free_name), with no parent, in the Herdr space of cwd's project (see
-    space). Waits until the goatbetween has labelled its herdr tab with the
+    with herdr by giving it a herdr tab: a goatbetween named `name` (or the
+    first free name after it, see free_name), with no parent, in the Herdr
+    space of cwd's project (see space). Waits until the goatbetween has labelled its herdr tab with the
     chat, as ECA's module gm/eca-herdr looks it up for the chat's next
     shell command. On success prints registered_text, what it did; a
     refusal prints only why. Returns whether the chat has its herdr tab."""
@@ -583,23 +583,18 @@ def register(name, cwd, timeout=TAB_TIMEOUT):
 
 
 def registered_text(chat, terminal, wanted, name, cwd, space_id):
-    """What `hcs register` did, for an agent or a person who has never heard
-    of a goatbetween: the facts of this run, a step each, then what works now."""
-    taken = f" ({wanted} was taken)" if name != wanted else ""
-    new = ", which Herdr creates if it is not there yet" if space_id.startswith("hcs-") else ""
+    """What `hcs register` did: this run's facts in a few terse lines, for an
+    agent that has never heard of a goatbetween, with where to read more."""
+    taken = f"; {wanted} was taken" if name != wanted else ""
+    made = "created" if space_id.startswith("hcs-") else "chosen"
     return "\n".join([
-        f"this chat's herdr tab: {terminal} ({name}). What hcs register did:",
-        f"1. It started a herdr tab named {name}{taken}, hc terminal {terminal}, in the",
-        f"   Herdr space of {cwd}'s project (space {space_id}{new}). The tab runs",
-        f"   {GOATBETWEEN}, a goatbetween: it stands in herdr for ECA chat {chat}",
-        "   (this chat), shows its state, and types what hc sends to it into the chat.",
-        "2. The goatbetween found this chat in Emacs and labelled its tab",
-        f"   eca.chat={chat}. Why: hc sends only to herdr tabs, and an ECA chat has",
-        "   none of its own; ECA's module gm/eca-herdr looks that label up before",
-        "   each of the chat's shell commands.",
-        f"Now, from this chat's next shell command on, HC_TERMINAL_ID={terminal}: hc sends",
-        "as this tab, `hcs launch` works, and children's `hc send` REPORTs arrive here as",
-        "new prompts. To collect them, end your turn (hc wait does not wake on them).",
+        f"registered ECA chat {chat}: herdr tab {terminal} ({name}{taken}), "
+        f"space {space_id} ({made} for --cwd {cwd})",
+        f"- {terminal} runs {GOATBETWEEN}, labelled eca.chat={chat}: "
+        f"hc send {terminal} becomes a prompt in this chat",
+        f"- ECA module gm/eca-herdr sets HC_TERMINAL_ID={terminal} for this chat's next "
+        "shell commands: hcs launch works; REPORTs arrive as prompts once your turn ends",
+        f"more: hcs --skill (ECA chats); {README}#the-goatbetween",
     ])
 
 

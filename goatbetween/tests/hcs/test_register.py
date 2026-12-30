@@ -91,29 +91,24 @@ def test_starts_a_goatbetween_for_this_chat_and_waits_for_its_label(
          "--label", "herdr.space=s1", "--label", "herdr.tab=tab-orchestrator",
          "eca-herdr-goatbetween", "--cwd", "/proj", "c1")]
     assert sum(call[0] == "get" for call in stub.calls) == 3
-    assert out.startswith("this chat's herdr tab: t5 (orchestrator)")
+    assert out.startswith("registered ECA chat c1: herdr tab t5 (orchestrator)")
     assert "but this command had" not in out
 
 
 def test_the_output_explains_what_this_run_did(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Success says, from this run's facts, what the tab is, its name and
-    place, why the chat needed it, and what works now."""
+    """Success states, from this run's facts, the tab, its name and space,
+    what it runs and why, what works now, and where to read more."""
     _, out = give(chat, monkeypatch, capsys, StubHC())
-    flat = " ".join(out.split())
-    for fact in ("named orchestrator, hc terminal t5",
-                 "Herdr space of /proj's project (space s1)",
-                 "eca-herdr-goatbetween, a goatbetween",
-                 "ECA chat c1 (this chat)",
-                 "labelled its tab eca.chat=c1",
-                 "hc sends only to herdr tabs",
-                 "HC_TERMINAL_ID=t5",
-                 "`hcs launch` works",
-                 "arrive here as new prompts"):
-        assert fact in flat, fact
-    assert "was taken" not in out
-    assert "creates if it is not there yet" not in out
+    assert out == (
+        "registered ECA chat c1: herdr tab t5 (orchestrator), space s1 (chosen for --cwd /proj)\n"
+        "- t5 runs eca-herdr-goatbetween, labelled eca.chat=c1: "
+        "hc send t5 becomes a prompt in this chat\n"
+        "- ECA module gm/eca-herdr sets HC_TERMINAL_ID=t5 for this chat's next shell commands: "
+        "hcs launch works; REPORTs arrive as prompts once your turn ends\n"
+        "more: hcs --skill (ECA chats); "
+        "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads#the-goatbetween\n")
 
 
 def test_the_output_says_when_herdr_makes_a_new_space(
@@ -121,7 +116,7 @@ def test_the_output_says_when_herdr_makes_a_new_space(
 ) -> None:
     monkeypatch.setattr(chat, "space", lambda cwd, on: "hcs-0123")
     _, out = give(chat, monkeypatch, capsys, StubHC())
-    assert "(space hcs-0123, which Herdr creates if it is not there yet)" in " ".join(out.split())
+    assert "space hcs-0123 (created for --cwd /proj)" in out
 
 
 def test_a_taken_name_gets_the_next_free_suffix(
@@ -135,8 +130,7 @@ def test_a_taken_name_gets_the_next_free_suffix(
     [run] = stub.runs()
     assert run[run.index("--name") + 1] == "orchestrator-3"
     assert "herdr.tab=tab-orchestrator-3" in run
-    assert "(orchestrator-3)" in out
-    assert "named orchestrator-3 (orchestrator was taken)" in out
+    assert "herdr tab t5 (orchestrator-3; orchestrator was taken)" in out
 
 
 def test_refused_outside_an_eca_chat(

@@ -165,7 +165,7 @@ def test_register_gives_the_chat_a_herdr_tab_its_next_command_finds(
 
     out = hcs(goat_core, tmp_path, "register", "--cwd", str(tmp_path), env=CHAT_C1)
     tab = goat_core.get("orchestrator")
-    assert out.startswith(f"this chat's herdr tab: {tab['address']} (orchestrator)"), out
+    assert out.startswith(f"registered ECA chat c1: herdr tab {tab['address']} (orchestrator)"), out
     found = json.loads(goat_core.hc("ls", "--json", "--label", "eca.chat=c1"))["terminals"]
     assert [t["address"] for t in found] == [tab["address"]]
     assert not tab["parent"], tab
