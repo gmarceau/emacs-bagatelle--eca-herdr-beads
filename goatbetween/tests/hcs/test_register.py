@@ -1,7 +1,7 @@
 """Unit tests of `hcs register` (dotfiles-5px.31, dotfiles-yim): an ECA chat
 gives itself a herdr tab, a goatbetween, and the output says what was done.
 
-hc is never run: hcs.hc is a stub answering by hc command, with a list of
+hc is never run: herdr.hc is a stub answering by hc command, with a list of
 answers for `get` (one per poll). space() and missing_goatbetween() are
 stubbed too; time.sleep does nothing.
 """
@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from eca_herdr_goatbetween import harness, herdr
+
 LS_EMPTY: dict[str, Any] = {"terminals": []}
 RUN_OK: dict[str, Any] = {"address": "t5"}
 LIVE: dict[str, Any] = {"state": "live", "labels": {}}
@@ -19,7 +21,7 @@ LABELLED: dict[str, Any] = {"state": "live", "labels": {"eca.chat": "c1"}}
 
 
 class StubHC:
-    """hcs.hc: answers by command; `ls` with --label answers `chat_ls`,
+    """herdr.hc: answers by command; `ls` with --label answers `chat_ls`,
     without it `all_ls`; `get` pops `gets` in order. Records every call."""
 
     def __init__(self, *, chat_ls: Mapping[str, Any] = LS_EMPTY,
@@ -51,8 +53,8 @@ def chat(monkeypatch: pytest.MonkeyPatch, hcs: ModuleType) -> ModuleType:
     goatbetween installed, and no real sleeping."""
     monkeypatch.setenv("ECA_CHAT_ID", "c1")
     monkeypatch.setenv("HC_TERMINAL_ID", "")
-    monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
-    monkeypatch.setattr(hcs, "missing_goatbetween", lambda: None)
+    monkeypatch.setattr(herdr, "space", lambda cwd, on: "s1")
+    monkeypatch.setattr(harness, "missing_goatbetween", lambda: None)
     monkeypatch.setattr(hcs.time, "sleep", lambda seconds: None)
     return hcs
 
@@ -60,7 +62,7 @@ def chat(monkeypatch: pytest.MonkeyPatch, hcs: ModuleType) -> ModuleType:
 def give(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
          stub: StubHC, name: str = "orchestrator", **kwargs: Any) -> tuple[bool, str]:
     """Run register from /proj with hc stubbed by `stub`; what it returned and printed."""
-    monkeypatch.setattr(hcs, "hc", stub)
+    monkeypatch.setattr(herdr, "hc", stub)
     returned = hcs.register(name, "/proj", **kwargs)
     return returned, capsys.readouterr().out
 
@@ -151,7 +153,7 @@ def test_refused_when_the_chat_has_a_herdr_tab(
 def test_refused_without_the_goatbetween(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(chat, "missing_goatbetween", lambda: "  it is not on the PATH")
+    monkeypatch.setattr(harness, "missing_goatbetween", lambda: "  it is not on the PATH")
     stub = StubHC()
     returned, out = give(chat, monkeypatch, capsys, stub)
     assert not returned
@@ -171,7 +173,7 @@ def test_a_failed_run_says_so(
 def test_a_goatbetween_that_ends_shows_its_last_lines(
     chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(chat, "last_lines", lambda terminal: f"  screen of {terminal}")
+    monkeypatch.setattr(herdr, "last_lines", lambda terminal: f"  screen of {terminal}")
     stub = StubHC(gets=[LIVE, {"state": "finished", "labels": {}}])
     returned, out = give(chat, monkeypatch, capsys, stub)
     assert not returned
