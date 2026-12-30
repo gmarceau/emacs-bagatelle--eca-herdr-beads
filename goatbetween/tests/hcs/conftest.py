@@ -61,7 +61,7 @@ def finishes(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[FinishCal
     calls: list[FinishCall] = []
 
     def finish(terminals: Iterable[str], force: bool = False,
-               optional: Collection[str] = ()) -> None:
+               optional: Collection[str] = (), layout_timeout: float = 30) -> None:
         calls.append(FinishCall(list(terminals), force, set(optional)))
 
     monkeypatch.setattr(hcs, "finish", finish)

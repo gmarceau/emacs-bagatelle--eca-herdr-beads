@@ -85,6 +85,7 @@ class _Failure(_Payload):
 class Node(_Payload):
     """A node of a herdr tab's layout tree: a terminal, or a split of nodes."""
 
+    id: str = ""
     content: Mapping[str, JsonValue] = {}
     children: list["Node"] = []
 
@@ -119,10 +120,11 @@ class _ViewTab(_Payload):
 
 
 class _View(_Payload):
-    """The Herdr app's view.json: the active window, each window's focused pane."""
+    """The Herdr app's view.json: the shown space, each space's selected tab,
+    each tab's focused pane."""
 
-    active: int
-    spaces: list[str]
+    active: str
+    spaces: Mapping[str, str]
     tabs: Mapping[str, _ViewTab]
 
 
@@ -336,21 +338,51 @@ def last_lines(terminal: str, count: int = 5) -> str:
     return "\n".join("  " + line for line in lines[-count:])
 
 
-def focused_terminal() -> str | None:
-    """The hc address of the terminal the visible Herdr window focuses:
-    view.json's spaces[active] window, its focused pane 'adopt:p:t11' ->
-    't11'. Herdr prefixes another machine's ids with 'MACHINE/'
-    ('vm/adopt:p:t3' -> 'vm/t3'; unverified with a VM up). A background
-    window's focused pane does not count; None when nothing is focused, or
-    Herdr has no view (never ran). Raises HerdrError when the view can't
-    be read."""
+def focused_pane() -> str | None:
+    """The id of the pane the visible Herdr window focuses, from view.json:
+    the shown space (active), its selected tab (spaces, keyed by space id),
+    that tab's focused pane. Another machine's ids carry 'MACHINE/'. None
+    when Herdr has no view (never ran); HerdrError when it can't be read."""
     path = home() / ".config/herdr-app/view.json"
     if not path.exists():
         return None
     try:
         view = _View.model_validate_json(path.read())
-        focused = view.tabs[view.spaces[view.active]].focused
-    except (OSError, ValidationError, IndexError, KeyError) as err:
+        return view.tabs[view.spaces[view.active]].focused
+    except (OSError, ValidationError, KeyError) as err:
         raise HerdrError(f"cannot tell which herdr tab is focused, from {path}: {err}") from err
-    prefix, adopted, pane = focused.partition("adopt:p:")
-    return prefix + pane if adopted else prefix
+
+
+def pane_node(node: Node, pane: str) -> Node | None:
+    """The node with id `pane` in a layout tree, depth first."""
+    if node.id == pane:
+        return node
+    return next(filter(None, (pane_node(child, pane) for child in node.children)), None)
+
+
+def focused_terminal(layout_timeout: float) -> str | None:
+    """The hc address of the terminal the visible Herdr window focuses: the
+    focused pane (see focused_pane), looked up by id in the Herdr layout,
+    whose blocks name their terminal. Pane ids are Herdr's own ('p3850...'),
+    or 'adopt:p:t11' for a terminal hcs put in a tab: only the layout maps
+    both. Another machine's pane 'vm/<id>' is looked up in vm's layout and
+    gives 'vm/t3' (unverified with a VM up). A pane in a background tab or
+    space does not count; None when nothing is focused, a mod pane (no
+    terminal) is, or Herdr has no view. Raises HerdrError when the view or
+    the layout can't be read, or the pane is not in the layout. Herdr
+    offers focused() to its own mods only, and hc has no such query; view.json
+    is Herdr's file, whose shape it has changed before (dotfiles-axs)."""
+    pane = focused_pane()
+    if pane is None:
+        return None
+    machine, _, local_pane = pane.rpartition("/")
+    layout = herdr_layout(machine or None, layout_timeout)
+    found = next(filter(None, (pane_node(tab.root, local_pane)
+                               for spc in layout.spaces for tab in spc.tabs)), None)
+    if found is None:
+        raise HerdrError(f"cannot tell which herdr tab is focused: pane {pane} is not "
+                         "in the Herdr layout")
+    terminal = found.content.get("terminal")
+    if terminal is None:
+        return None
+    return f"{machine}/{terminal}" if machine else str(terminal)

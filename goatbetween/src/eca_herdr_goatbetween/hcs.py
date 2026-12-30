@@ -401,7 +401,8 @@ def registered_text(chat: str, terminal: str, wanted: str, name: str, cwd: str,
     ])
 
 
-def close(terminal: str, force: bool, optional: Collection[str]) -> list[Exception]:
+def close(terminal: str, force: bool, optional: Collection[str],
+          layout_timeout: float) -> list[Exception]:
     """Close `terminal`, saying so in a line; returns what failed of hc's
     kill and rm (a HerdrError each, in a ChildFailed). Unless forced, the
     live one focused in the visible Herdr window is skipped: the user is
@@ -424,7 +425,7 @@ def close(terminal: str, force: bool, optional: Collection[str]) -> list[Excepti
         here = got.address
         if "/" in terminal and "/" not in here:  # a machine's herdr tab: the view prefixes it
             here = f"{terminal.split('/')[0]}/{here}"
-        if here == herdr.focused_terminal():
+        if here == herdr.focused_terminal(layout_timeout):
             print(f"{terminal}: focused (the user is reading it); skipped")
             return []
     failed: list[Exception] = []
@@ -442,10 +443,12 @@ def close(terminal: str, force: bool, optional: Collection[str]) -> list[Excepti
 
 
 def finish(terminals: Iterable[str], force: bool = False,
-           optional: Collection[str] = ()) -> None:
+           optional: Collection[str] = (), layout_timeout: float = 30) -> None:
     """Close each terminal (see close), one line each as it goes; then
-    raises what failed, an ExceptionGroup, if anything did."""
-    failed = [err for terminal in terminals for err in close(terminal, force, optional)]
+    raises what failed, an ExceptionGroup, if anything did. The Herdr
+    layout, read to tell the focused terminal, has `layout_timeout` s."""
+    failed = [err for terminal in terminals
+              for err in close(terminal, force, optional, layout_timeout)]
     if failed:
         raise ExceptionGroup("hcs done", failed)
 
@@ -739,7 +742,8 @@ class Done(_Subcommand):
         pairs = [(herdr.address(one, self.on), herdr.address(f"{one}-reviewer", self.on))
                  for one in py_.uniq([bead, *beads])]
         finish([terminal for pair in pairs for terminal in pair], self.force,
-               optional=frozenset(reviewer for _, reviewer in pairs))
+               optional=frozenset(reviewer for _, reviewer in pairs),
+               layout_timeout=config.load().hcs.layout_timeout)
         return 0
 
 

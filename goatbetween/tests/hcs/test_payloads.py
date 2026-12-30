@@ -5,6 +5,7 @@ failure ends hcs: one line on stderr, exit 2; a bug, in a traceback
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 import pytest
 from plumbum import colors, local
 
@@ -138,3 +139,83 @@ def test_options_may_follow_the_bead_names(
     assert hcs.main(["hcs", "launch", "b1", "--model", "opus", "b2", "--on", "vm"]) == 0
     assert [(call.beads, call.given, call.on) for call in launches] == [
         (["b1", "b2"], {"model": "opus"}, "vm")]
+
+
+# ------------------------- which herdr tab is focused ------------------------
+
+
+def view(tmp_path: Path, text: str) -> None:
+    """Write Herdr's view.json under the test's $HOME (tmp_path)."""
+    path = tmp_path / ".config" / "herdr-app" / "view.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+
+
+VIEW = """{"active": "sp1",
+ "spaces": {"sp1": "tab-a", "sp2": "tab-b"},
+ "tabs": {"tab-a": {"focused": "adopt:p:t1rp", "before": [], "zoomed": null},
+          "tab-b": {"focused": "p3850", "before": [], "zoomed": null},
+          "tab-c": {"focused": "vm/p77"},
+          "tab-d": {"focused": "pmod"}},
+ "recent": []}"""
+
+
+def block(pane: str, content: dict[str, Any]) -> dict[str, Any]:
+    return {"id": pane, "type": "block", "content": content}
+
+
+def layouts(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
+    """herdr_layout answers with a layout per machine; the machines asked, in order."""
+    asked: list[str | None] = []
+    tabs = {None: [block("adopt:p:t1rp", {"terminal": "t1rp"}),
+                   block("p3850", {"terminal": "t1rv"}), block("pmod", {"mod": "files"})],
+            "vm": [block("p77", {"terminal": "t3"})]}
+
+    def herdr_layout(on: str | None, timeout: float) -> herdr.Layout:
+        asked.append(on)
+        return herdr.Layout.model_validate({"spaces": [{"id": "sp1", "tabs": [
+            {"root": {"id": "row", "type": "row", "children": [one]}} for one in tabs[on]]}]})
+
+    monkeypatch.setattr(herdr, "herdr_layout", herdr_layout)
+    return asked
+
+
+@pytest.mark.parametrize(("shown_tab", "focused", "machine"), [
+    ("tab-a", "t1rp", None),     # a tab hcs adopted: its pane id names the terminal
+    ("tab-b", "t1rv", None),     # a tab Herdr made: its pane id is Herdr's own
+    ("tab-c", "vm/t3", "vm"),    # another machine's pane, looked up in its layout
+    ("tab-d", None, None),       # a mod pane: no terminal is focused
+])
+def test_focused_terminal_is_the_shown_tabs_pane_in_the_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    shown_tab: str, focused: str | None, machine: str | None,
+) -> None:
+    """Herdr's view.json since 2026-12: active is a space id, spaces maps each
+    space to its selected tab; another space's tab does not count. The
+    layout maps the focused pane's id to its terminal (dotfiles-axs)."""
+    asked = layouts(monkeypatch)
+    view(tmp_path, VIEW.replace('"sp1": "tab-a"', f'"sp1": "{shown_tab}"'))
+    assert herdr.focused_terminal(1) == focused
+    assert asked == [machine]
+
+
+def test_focused_terminal_without_a_view_is_none(tmp_path: Path) -> None:
+    assert herdr.focused_terminal(1) is None
+
+
+@pytest.mark.parametrize("text", [
+    '{"active": 0, "spaces": ["tab-a"], "tabs": {"tab-a": {"focused": "adopt:p:t1"}}}',
+    VIEW.replace('"active": "sp1"', '"active": "sp9"'),
+    VIEW.replace('"sp1": "tab-a"', '"sp1": "tab-z"'),
+    VIEW.replace('"adopt:p:t1rp", "before"', '"p-gone", "before"'),
+])
+def test_a_focus_hcs_cannot_follow_is_a_herdr_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str,
+) -> None:
+    """The old shape (active an index into a list), ids that lead nowhere, or
+    a pane the layout does not have: hcs can't tell which tab is focused,
+    and says so."""
+    layouts(monkeypatch)
+    view(tmp_path, text)
+    with pytest.raises(HerdrError, match="cannot tell which herdr tab is focused"):
+        herdr.focused_terminal(1)

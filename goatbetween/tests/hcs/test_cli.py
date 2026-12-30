@@ -531,7 +531,7 @@ def test_finish_skips_the_focused_tab_unless_forced(
 ) -> None:
     """The live herdr tab the user is looking at stays open; --force closes it
     too. Another herdr tab is closed either way."""
-    monkeypatch.setattr(herdr, "focused_terminal", lambda: "t1")
+    monkeypatch.setattr(herdr, "focused_terminal", lambda _timeout: "t1")
     gets = {"bd-1": {"state": "live", "address": "t1"},
             "bd-2": {"state": "live", "address": "t2"}}
     monkeypatch.setattr(herdr, "hc", lambda command, terminal: gets[terminal] if command == "get" else {})
@@ -545,7 +545,7 @@ def test_finish_skips_the_focused_tab_unless_forced(
 def test_finish_a_machine_tab_matches_the_views_machine_prefix(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(herdr, "focused_terminal", lambda: "vm/t3")
+    monkeypatch.setattr(herdr, "focused_terminal", lambda _timeout: "vm/t3")
     monkeypatch.setattr(herdr, "hc", lambda command, terminal:
                         {"state": "live", "address": "t3"} if command == "get" else {})
     finish(hcs, ["vm/bd-1"])
