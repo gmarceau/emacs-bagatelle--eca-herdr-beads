@@ -714,13 +714,16 @@ goatbetween does from its first poll.
 
 `eca-herdr-goatbetween --new` (instead of a CHAT) always creates a new
 chat, untitled (ECA titles it from its first prompt), in the session
-whose workspace holds `--cwd`. The herdr-core template `subagent-eca`
+whose workspace holds `--cwd`; `--model` and `--agent` pick the chat's
+model and agent among those the session offers (else it exits 1 and
+makes no chat). The herdr-core template `subagent-eca`
 runs it from the hc core's `PATH` (see [Install](#install)); `hcs`
-(this repo's `skills/eca-herdr/`) writes it at each launch. Its body is
+(this repo's `skills/eca-herdr/`) writes it at each launch, as
+`subagent-eca-<model>-agent-<agent>` with a model or agent. Its body is
 the subagent protocol, `prelude.md` beside `hcs`, the same as in the
 Claude templates. One `hc run`
 from the caller's own herdr tab starts the subagent and gives it its
-task (`hcs launch --agent eca` runs the same):
+task (`hcs launch --harness eca` runs the same):
 
     hc run --bg --name w1 --cwd <repo> subagent-eca '<bead id>: <title>'
 
@@ -747,14 +750,18 @@ On the Emacs side it calls seven functions of the eca-herdr file
 through emacsclient: `gm/bagatelle-eca-herdr-goatbetween-open-limit`
 (how long an attach may wait on ECA's servers),
 `gm/bagatelle-eca-herdr-goatbetween-attach`,
-`gm/bagatelle-eca-herdr-goatbetween-create` (a new chat, for `--new`),
+`gm/bagatelle-eca-herdr-goatbetween-create` (a new chat, for `--new`,
+with its model and agent),
 `gm/bagatelle-eca-herdr-goatbetween-status` (which also counts finished
 turns), `gm/bagatelle-eca-herdr-goatbetween-submit` (which sends the
 text, or queues it while the chat is busy; the text goes base64 on the
 command line), `gm/bagatelle-eca-herdr-goatbetween-stop` and
 `gm/bagatelle-eca-herdr-goatbetween-close` (stop the turn, then kill
 the buffer). They answer in JSON, base64-encoded so that
-emacsclient's printing leaves it intact.
+emacsclient's printing leaves it intact. `hcs launch --harness eca`
+calls an eighth, `gm/bagatelle-eca-herdr-goatbetween-choices`, for the
+models and agents the session offers, to check `--model` and `--agent`
+before it starts anything.
 
 Its tests come in three layers, in `goatbetween/tests/`:
 

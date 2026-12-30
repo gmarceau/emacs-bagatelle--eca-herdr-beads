@@ -112,7 +112,7 @@ def test_a_launched_task_names_its_sender(
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1")
+    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1")
     assert out == f"w1: started {goat_core.get('w1')['address']}\n"
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     body = PRELUDE.read_text()
@@ -127,7 +127,7 @@ def test_a_launch_whose_chat_is_not_created_exits_1_and_says_the_task_was_not_se
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     _, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1",
+    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
               exit=1)
     assert "but task NOT sent (it exited before it was ready)" in out
     assert fake_emacsclient.submitted() == []
@@ -140,7 +140,7 @@ def test_a_launch_whose_goatbetween_is_not_installed_says_how_to_install_it(
     prepare_home(goat_core, goat_bin, None)
     _, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(as_lead, tmp_path, "launch", "--agent", "eca", "--cwd", str(tmp_path), "w1",
+    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
               exit=1)
     assert "but task NOT sent (it exited before it was ready)" in out
     assert "eca-herdr-goatbetween is not on the hc core's PATH" in out

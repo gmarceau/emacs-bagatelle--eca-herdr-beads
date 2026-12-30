@@ -67,6 +67,24 @@ def test_create_sends_the_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> None
     ]]
 
 
+def test_create_with_a_model_or_an_agent_sends_both(fake_emacsclient: FakeEmacsclient) -> None:
+    """Empty is the session's default; Emacs gets both, in order."""
+    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c7"})
+    assert chats(fake_emacsclient).create("/w", agent="plan") == "c7"
+    assert fake_emacsclient.calls() == [[
+        "-s", "/tmp/s", "-e",
+        f'(gm/bagatelle-eca-herdr-goatbetween-create "/w" "{os.getpid()}" "" "plan")',
+    ]]
+
+
+def test_choices_asks_for_the_sessions_lists(fake_emacsclient: FakeEmacsclient) -> None:
+    lists = {"models": ["m1"], "agents": ["code", "plan"], "model": "m1", "agent": None}
+    fake_emacsclient.answer_json("goatbetween-choices", lists)
+    assert chats(fake_emacsclient).choices("/w") == lists
+    assert fake_emacsclient.calls() == [[
+        "-s", "/tmp/s", "-e", '(gm/bagatelle-eca-herdr-goatbetween-choices "/w")']]
+
+
 def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_json("goatbetween-status",
                                  {"live": True, "title": "T", "status": "running"})

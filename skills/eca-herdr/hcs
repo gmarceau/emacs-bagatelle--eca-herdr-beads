@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """hcs: run beads as visible hc subagents, one herdr tab per bead.
 
-  hcs launch [--on MACHINE] [--cwd DIR] [--agent claude|eca|...] BEAD...
+  hcs launch [--on MACHINE] [--cwd DIR] [--harness claude|eca]
+             [--model MODEL] [--effort LEVEL] [--agent AGENT] BEAD...
                      start one herdr tab each; each template asks its child to
                      hc send its REPORT line to you ($HC_TERMINAL_ID), so hcs
                      starts nothing without it; exits 1 when one did not
@@ -16,50 +17,38 @@
 herdr-smolvm VM. Give the same --on to launch and done: hc finds a machine's
 terminals only as MACHINE/NAME, never by bare name.
 
---agent eca opens a new ECA chat with a goatbetween as its herdr tab
-(subagent-eca), whose first message hc holds until the chat is there; never
-with --on.
+--harness claude (the default) runs Claude Code. --model and --effort are
+passed to it as they are; --agent must be one of its agents: a .md file in
+~/.claude/agents/ or in the project's .claude/agents/ (by its name:), or a
+plugin's, as PLUGIN:NAME.
+
+--harness eca opens a new ECA chat with a goatbetween as its herdr tab, whose
+first message hc holds until the chat is there; never with --on. --model and
+--agent must be ones the ECA session working in --cwd offers; no --effort.
+
+hcs checks --agent, and ECA's --model, before it starts anything, and names
+what there is when one is not found.
 
 Children ask the user in their herdr tab when stuck; they send REPORT: only
 when done. `hcs done` skips the herdr tab focused in the visible Herdr window
 (the user is reading it); --force closes that one too.
 """
 import argparse
-import collections
+import base64
+import dataclasses
 import hashlib
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import time
 
-# An agent's hc template: its name (`hc run NAME`), the command its herdr tab
-# runs, and its description. hcs writes the template file at each launch: this
-# frontmatter, then prelude.md (beside this script) as its body.
-Agent = collections.namedtuple("Agent", "template command description")
-CLAUDE = "claude --permission-mode auto"
+HARNESSES = ("claude", "eca")
 ONE_BEAD = "that does one bead (task = the bead id: its title)"
-# --agent -> its template. Another agent CLI or model is one more entry here.
-AGENTS = {
-    "claude": Agent("subagent", CLAUDE, f"Claude Code subagent {ONE_BEAD}"),
-    "claude-opus": Agent("subagent-opus", f"{CLAUDE} --model opus",
-                         f"Claude Code subagent (Opus) {ONE_BEAD}"),
-    "claude-opus-medium": Agent("subagent-opus-medium", f"{CLAUDE} --model opus --effort medium",
-                                f"Claude Code subagent (Opus, medium effort) {ONE_BEAD}"),
-    "claude-sonnet": Agent("subagent-sonnet", f"{CLAUDE} --model sonnet",
-                           f"Claude Code subagent (Sonnet) {ONE_BEAD}"),
-    "claude-fable-high": Agent("subagent-fable-high", f"{CLAUDE} --model fable --effort high",
-                               f"Claude Code subagent (Fable, high effort) {ONE_BEAD}"),
-    "claude-fable-medium": Agent("subagent-fable-medium", f"{CLAUDE} --model fable --effort medium",
-                                 f"Claude Code subagent (Fable, medium effort) {ONE_BEAD}"),
-    "claude-fable-low": Agent("subagent-fable-low", f"{CLAUDE} --model fable --effort low",
-                              f"Claude Code subagent (Fable, low effort) {ONE_BEAD}"),
-    "eca": Agent("subagent-eca", "eca-herdr-goatbetween --new",
-                 "ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new chat. "
-                 "Task: '<bead id>: <title>'"),
-}
 HERE = os.path.dirname(os.path.realpath(__file__))
-# The program subagent-eca runs (its command), found on the hc core's PATH.
+# The program an ECA child's herdr tab runs, found on the hc core's PATH.
 GOATBETWEEN = "eca-herdr-goatbetween"
 GOATBETWEEN_INSTALL = ("uv tool install 'git+https://github.com/gmarceau/"
                        "emacs-bagatelle--eca-herdr-beads#subdirectory=goatbetween'")
@@ -124,13 +113,117 @@ def space(cwd, on):
     return "hcs-" + hashlib.sha1(wanted.encode()).hexdigest()[:16]
 
 
-def template_text(agent):
-    """The hc template file of `agent` (a key of AGENTS): its frontmatter, then
-    prelude.md beside this script, the same body for every agent."""
-    name, command, description = AGENTS[agent]
+@dataclasses.dataclass(frozen=True)
+class Child:
+    """What runs in each child's herdr tab: a harness (claude or eca) and the
+    model, effort and agent asked for, each empty for the harness's default."""
+    harness: str = "claude"
+    model: str = ""
+    effort: str = ""
+    agent: str = ""
+
+    def template(self):
+        """The hc template's name (`hc run NAME`), made of the choices:
+        subagent-claude, subagent-claude-opus-medium, subagent-eca-agent-plan."""
+        parts = [self.harness, self.model, self.effort] + (["agent", self.agent] if self.agent else [])
+        return "subagent-" + "-".join(re.sub(r"[^A-Za-z0-9.]+", "-", part) for part in parts if part)
+
+    def command(self):
+        """The shell command line the child's herdr tab runs."""
+        program = ("claude --permission-mode auto" if self.harness == "claude"
+                   else f"{GOATBETWEEN} --new")
+        flags = [f"--{flag} {shlex.quote(value)}" for flag, value in
+                 (("model", self.model), ("effort", self.effort), ("agent", self.agent)) if value]
+        return " ".join([program, *flags])
+
+    def description(self):
+        chosen = ", ".join(f"{flag} {value}" for flag, value in
+                           (("model", self.model), ("effort", self.effort), ("agent", self.agent))
+                           if value)
+        chosen = f" ({chosen})" if chosen else ""
+        if self.harness == "claude":
+            return f"Claude Code subagent{chosen} {ONE_BEAD}"
+        return (f"ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new "
+                f"chat{chosen}. Task: '<bead id>: <title>'")
+
+
+def template_text(child):
+    """The hc template file of `child`: its frontmatter, then prelude.md beside
+    this script, the same body for every child."""
     with open(os.path.join(HERE, "prelude.md")) as f:
         prelude = f.read()
-    return f"---\nname: {name}\ndescription: {description}\ncommand: {command}\n---\n{prelude}"
+    return (f"---\nname: {child.template()}\ndescription: {child.description()}\n"
+            f"command: {child.command()}\n---\n{prelude}")
+
+
+# Lists, one name a line, the Claude Code agents of the machine's home and of
+# the project $1: each agent file's name:, a plugin's as PLUGIN:NAME (plugins
+# are in ~/.claude/plugins/cache/MARKETPLACE/PLUGIN/VERSION/).
+CLAUDE_AGENTS_SH = r"""
+names() { for f in "$1"/*.md; do [ -f "$f" ] && sed -n '/^name:/{s/^name:[[:space:]]*//p;q;}' "$f"; done; }
+names "$HOME/.claude/agents"
+names "$1/.claude/agents"
+for d in "$HOME"/.claude/plugins/cache/*/*/*/agents; do
+  plugin=$(basename "$(dirname "$(dirname "$d")")")
+  names "$d" | sed "s/^/$plugin:/"
+done
+true
+"""
+
+
+def claude_agents(cwd, on):
+    """The Claude Code agents a child working in cwd on the machine can be
+    (see CLAUDE_AGENTS_SH), read there with hc exec. Crashes when hc fails."""
+    out = hc("exec", *(["--on", on] if on else []), "sh", "-c", CLAUDE_AGENTS_SH, "sh", cwd)
+    if "error" in out or out.get("code") != 0:
+        raise RuntimeError(f"cannot list Claude Code's agents: {out}")
+    text = base64.b64decode(out.get("stdout") or "").decode()
+    return sorted({line.strip().strip("'\"") for line in text.splitlines() if line.strip()})
+
+
+def eca_choices(cwd):
+    """The models and agents ECA's session for cwd offers a new chat, asked of
+    Emacs (gm/bagatelle-eca-herdr-goatbetween-choices): {"models", "agents",
+    ...}, or {"error": ...} when Emacs or ECA can't say."""
+    path = '"' + cwd.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    try:
+        out = subprocess.run(["emacsclient", "-e", f"(gm/bagatelle-eca-herdr-goatbetween-choices {path})"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return {"error": str(err)}
+    if out.returncode != 0:
+        return {"error": out.stderr.strip() or f"emacsclient exited {out.returncode}"}
+    try:
+        return json.loads(base64.b64decode(out.stdout.strip().strip('"')).decode())
+    except ValueError:
+        return {"error": f"unexpected answer from Emacs: {out.stdout.strip()!r}"}
+
+
+def refusal(child, cwd, on):
+    """Why `child` can't be started, or None. Checks what can be checked
+    before any tab starts: Claude's agent, ECA's model and agent."""
+    if child.harness == "eca":
+        if on:  # a goatbetween needs the host's Emacs
+            return "no ECA children on a machine: use --harness claude"
+        if child.effort:
+            return "no --effort with --harness eca: ECA's variants differ per model"
+        if not (child.model or child.agent):
+            return None
+        choices = eca_choices(cwd)
+        if "error" in choices:
+            return f"cannot ask ECA which models and agents it has: {choices['error']}"
+        for flag, value, known in (("model", child.model, choices.get("models") or []),
+                                   ("agent", child.agent, choices.get("agents") or [])):
+            if value and value not in known:
+                return f"no ECA {flag} {value}; ECA's session for {cwd} has: {', '.join(known)}"
+        return None
+    if child.agent:
+        known = claude_agents(cwd, on)
+        if child.agent not in known:
+            where = f" on {on}" if on else ""
+            return (f"no Claude Code agent {child.agent}{where}; there are: "
+                    f"{', '.join(known) or 'none'}")
+    return None
 
 
 def task_text(cwd, bead):
@@ -147,27 +240,27 @@ def task_text(cwd, bead):
         return bead
 
 
-def write_template(agent):
-    """Write `agent`'s template into hc's templates folder, for this launch and
+def write_template(child):
+    """Write `child`'s template into hc's templates folder, for this launch and
     for `hc run` by hand. Replaces whatever is there, a link from an older hcs
     included, never writing through it."""
-    dest = os.path.expanduser(f"~/.config/herdr-core/templates/{AGENTS[agent].template}.md")
+    dest = os.path.expanduser(f"~/.config/herdr-core/templates/{child.template()}.md")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     tmp = f"{dest}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        f.write(template_text(agent))
+        f.write(template_text(child))
     os.replace(tmp, dest)  # replaces a link itself, not the file it points to
 
 
-def push_template(agent, on):
-    """Write `agent`'s template onto machine `on`: its own core resolves
+def push_template(child, on):
+    """Write `child`'s template onto machine `on`: its own core resolves
     templates, and starts with none. Overwrites, so the machine never keeps a
     stale copy. Crashes on failure, since a launch could not find the template
     anyway."""
-    name = AGENTS[agent].template
+    name = child.template()
     out = subprocess.run(
         ["hc", "file", "write", "--on", on, f".config/herdr-core/templates/{name}.md", "--json"],
-        input=template_text(agent), capture_output=True, text=True)
+        input=template_text(child), capture_output=True, text=True)
     if out.returncode != 0:
         raise RuntimeError(f"cannot copy template {name} to {on}: {out.stderr.strip()}")
 
@@ -177,7 +270,7 @@ def address(bead, on):
     return f"{on}/{bead}" if on else bead
 
 
-def start_bead(bead, template, agent, cwd, space_id, on):
+def start_bead(bead, template, cwd, space_id, on):
     """hc run one bead's tab; returns its one-line outcome: started, launch
     failed, or started with the task unsent."""
     machine_flags = ["--on", on] if on else []
@@ -207,32 +300,32 @@ def missing_goatbetween():
             "or restart the core from a shell that finds it")
 
 
-def launch(beads, cwd, agent, on=None):
+def launch(beads, cwd, child, on=None):
     """One tab per bead via hc run, one printed line each (started, launch
     failed, or started with the task unsent). With `on`, the children run on
     that hc machine: --cwd must be a path there (herdr-smolvm mounts a folder at
     the same path), and the printed hints name the terminal MACHINE/bead.
     Returns whether every bead started and got its task."""
-    template = AGENTS[agent].template
-    if on and agent == "eca":  # a goatbetween needs the host's Emacs
-        print("no ECA children on a machine: use a claude agent")
-        return False
+    template = child.template()
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
         print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
               "run `hcs tab` first, so children can hc send you their REPORT")
         return False
+    if why := refusal(child, cwd, on):
+        print(why)
+        return False
     if on:
-        push_template(agent, on)
+        push_template(child, on)
     else:
-        write_template(agent)
+        write_template(child)
     space_id = space(cwd, on)
     all_sent = True
     for bead in beads:
-        outcome = start_bead(bead, template, agent, cwd, space_id, on)
+        outcome = start_bead(bead, template, cwd, space_id, on)
         print(outcome)
         if "launch failed" in outcome or "task NOT sent" in outcome:
             all_sent = False
-    if not all_sent and agent == "eca" and (hint := missing_goatbetween()):
+    if not all_sent and child.harness == "eca" and (hint := missing_goatbetween()):
         print(hint)
     return all_sent
 
@@ -396,9 +489,15 @@ def parse_args(argv):
     launch_parser.add_argument(
         "--cwd", metavar="DIR", default=".", type=os.path.abspath,
         help="working directory for the children (a path on the machine with --on)")
-    launch_parser.add_argument("--agent", metavar="AGENT", default="claude",
-                               choices=list(AGENTS),
-                               help="child agent (default claude): " + ", ".join(AGENTS))
+    launch_parser.add_argument("--harness", choices=HARNESSES, default="claude",
+                               help="what the children run: Claude Code (default) or an ECA chat")
+    launch_parser.add_argument("--model", metavar="MODEL", default="",
+                               help="the children's model (default: the harness's)")
+    launch_parser.add_argument("--effort", metavar="LEVEL", default="",
+                               choices=("low", "medium", "high", "xhigh", "max"),
+                               help="Claude Code's effort: low, medium, high, xhigh or max")
+    launch_parser.add_argument("--agent", metavar="AGENT", default="",
+                               help="the children's agent, one the harness has (default: none)")
     launch_parser.add_argument("beads", metavar="BEAD", nargs="+",
                                help="bead ids, duplicates dropped")
     done_parser = subparsers.add_parser("done", help="kill and remove each bead's terminal")
@@ -426,7 +525,8 @@ def main(argv):
         return 0 if give_tab(args.name, args.cwd) else 1
     beads = list(dict.fromkeys(args.beads))
     if args.cmd == "launch":
-        return 0 if launch(beads, args.cwd, args.agent, args.on) else 1
+        child = Child(args.harness, args.model, args.effort, args.agent)
+        return 0 if launch(beads, args.cwd, child, args.on) else 1
     finish([address(bead, args.on) for bead in beads], args.force)
     return 0
 

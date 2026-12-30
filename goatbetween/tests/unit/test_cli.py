@@ -57,3 +57,31 @@ def test_the_help_lists_the_keys(capsys: pytest.CaptureFixture[str]) -> None:
     help_text = " ".join(capsys.readouterr().out.split())
     assert ("Ctrl-D on an empty line leaves: it exits 0 and the chat stays open in Emacs,"
             " its turn going on.") in help_text
+
+
+@pytest.mark.parametrize("switch", ["--model", "--agent"])
+def test_a_model_or_agent_is_only_for_a_new_chat(
+    switch: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A chat found by id or title keeps its own model and agent."""
+    _, code = GoatbetweenApp.run(["eca-herdr-goatbetween", switch, "x", "Fix the tests"],
+                                 exit=False)
+    assert code == 2
+    assert f"Given {switch}, the following are missing ['new']" in capsys.readouterr().out
+
+
+def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
+    fake_emacsclient: FakeEmacsclient,
+) -> None:
+    """--model and --agent reach Emacs's create; an unknown one ends the tab with Emacs's words."""
+    fake_emacsclient.answer_json("goatbetween-create",
+                                 {"error": "No ECA model m9; this session has: m1, m2"})
+    with open(os.devnull) as devnull:
+        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "--new",
+                               "--model", "m9", "--agent", "plan", "--cwd", "/w"],
+                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    assert done.returncode == 1
+    assert done.stdout.endswith("No ECA model m9; this session has: m1, m2\n")
+    [create] = [call for call in fake_emacsclient.calls() if "goatbetween-create" in call[-1]]
+    assert create[-1].startswith('(gm/bagatelle-eca-herdr-goatbetween-create "/w" "')
+    assert create[-1].endswith('" "m9" "plan")')

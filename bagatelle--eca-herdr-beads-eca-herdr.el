@@ -91,6 +91,12 @@ person's draft alone too: see `gm/bagatelle-eca-herdr--send-queued'.")
 (declare-function eca-session "eca-util" ())
 (declare-function eca-vals "eca-util" (map))
 (declare-function eca--session-workspace-folders "eca-util" (session))
+(declare-function eca--session-models "eca-util" (session))
+(declare-function eca--session-chat-agents "eca-util" (session))
+(declare-function eca--session-chat-default-model "eca-util" (session))
+(declare-function eca--session-chat-default-agent "eca-util" (session))
+(defvar eca-chat--selected-model)
+(defvar eca-chat--selected-agent)
 (declare-function eca-chat-title "eca-chat" ())
 (declare-function eca-chat--new-chat "eca-chat" (session))
 (declare-function eca-chat--get-last-buffer "eca-chat" (session))
@@ -272,12 +278,35 @@ ECA shows a placeholder title for an untitled chat; no title matches it."
               (equal (buffer-local-value 'eca-chat--id buffer) chat-id))
             (gm/bagatelle-eca-herdr--chat-buffers)))
 
-(defun gm/bagatelle-eca-herdr--new-chat (title cwd)
+(defun gm/bagatelle-eca-herdr--given-p (choice)
+  "Return non-nil when CHOICE, a model or agent name, is given: not nil or empty."
+  (not (member choice '(nil ""))))
+
+(defun gm/bagatelle-eca-herdr--check-choice (what choice choices)
+  "Signal an error unless CHOICE is one of CHOICES.
+WHAT names them in the message, which lists CHOICES."
+  (unless (member choice (append choices nil))
+    (error "No ECA %s %s; this session has: %s" what choice
+           (mapconcat #'identity (append choices nil) ", "))))
+
+(defun gm/bagatelle-eca-herdr--new-chat (title cwd &optional model agent)
   "Create a chat titled TITLE and return its buffer.
 It goes in the ECA session whose workspace holds CWD; with no such
-session, signal an error.  With TITLE nil, ECA titles the chat itself."
+session, signal an error.  With TITLE nil, ECA titles the chat itself.
+The chat uses MODEL and AGENT, each a name the session offers; nil or
+empty is the session's default.  Signal an error, before any chat is
+made, when the session offers no such model or agent."
   (let ((session (gm/bagatelle-eca-herdr--session-for cwd)))
+    (when (gm/bagatelle-eca-herdr--given-p model)
+      (gm/bagatelle-eca-herdr--check-choice "model" model (eca--session-models session)))
+    (when (gm/bagatelle-eca-herdr--given-p agent)
+      (gm/bagatelle-eca-herdr--check-choice "agent" agent (eca--session-chat-agents session)))
     (with-current-buffer (gm/bagatelle-eca-herdr--open-chat session)
+      ;; The chat sends its model and agent with each prompt.
+      (when (gm/bagatelle-eca-herdr--given-p model)
+        (setq-local eca-chat--selected-model model))
+      (when (gm/bagatelle-eca-herdr--given-p agent)
+        (setq-local eca-chat--selected-agent agent))
       (when title
         (setq-local eca-chat--custom-title title)
         ;; As `eca-chat-rename' does, so that ECA's tab line (its Emacs
@@ -576,18 +605,35 @@ takes Emacs for hung.  Return base64 JSON: {\"seconds\"}, or {\"error\"}."
                       (1+ (length (eca-vals eca--sessions)))))))
 
 ;;;###autoload
-(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd pid)
+(defun gm/bagatelle-eca-herdr-goatbetween-create (cwd pid &optional model agent)
   "Create a new chat, untitled, and return its id.
 It goes in the ECA session whose workspace holds CWD, an error when
 none does; ECA titles it from its first prompt.  This is the
 chat of a goatbetween started with --new, as the subagent-eca
 template does.  PID is the goatbetween's process id, as for
-`gm/bagatelle-eca-herdr-goatbetween-attach'.  Return base64 JSON:
+`gm/bagatelle-eca-herdr-goatbetween-attach'.  MODEL and AGENT, when
+given and not empty, are the chat's model and agent: an error, and no
+chat, when the session offers no such one.  Return base64 JSON:
 {\"chat_id\"}, or {\"error\"}."
   (gm/bagatelle-eca-herdr--b64-result
     (gm/bagatelle-eca-herdr--require-eca)
     (gm/bagatelle-eca-herdr--attached
-     (lambda () (gm/bagatelle-eca-herdr--new-chat nil cwd)) pid)))
+     (lambda () (gm/bagatelle-eca-herdr--new-chat nil cwd model agent)) pid)))
+
+;;;###autoload
+(defun gm/bagatelle-eca-herdr-goatbetween-choices (cwd)
+  "Return the models and agents a new chat for CWD can have.
+They are those of the ECA session whose workspace holds CWD, an error
+when none does, as its server last announced them.  Return base64
+JSON: {\"models\", \"agents\", \"model\", \"agent\"}, the last two the
+session's defaults (null when it has none), or {\"error\"}."
+  (gm/bagatelle-eca-herdr--b64-result
+    (gm/bagatelle-eca-herdr--require-eca)
+    (let ((session (gm/bagatelle-eca-herdr--session-for cwd)))
+      (list :models (vconcat (eca--session-models session))
+            :agents (vconcat (eca--session-chat-agents session))
+            :model (eca--session-chat-default-model session)
+            :agent (eca--session-chat-default-agent session)))))
 
 ;;;###autoload
 (defun gm/bagatelle-eca-herdr-goatbetween-status (chat-id)

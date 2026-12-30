@@ -135,10 +135,14 @@ class Goatbetween:
     def __init__(self, chats: Chats, chat: str | None, cwd: str, emit: Callable[[str], None],
                  label: Callable[[str | None], None] | None = None,
                  others: Callable[[str], list[str]] | None = None,
-                 attach_timeout: float = ATTACH_TIMEOUT) -> None:
+                 attach_timeout: float = ATTACH_TIMEOUT, model: str = "",
+                 agent: str = "") -> None:
         self.chats = chats
         self.chat = chat
         self.cwd = cwd
+        # A new chat's model and agent: empty, the ECA session's defaults.
+        self.model = model
+        self.agent = agent
         self.emit = emit
         self.label = label
         self.others = others
@@ -247,7 +251,7 @@ class Goatbetween:
         same: the error says so.
         """
         try:
-            return self.chats.create(self.cwd)
+            return self.chats.create(self.cwd, self.model, self.agent)
         except EmacsTimeout as err:
             raise ChatError(f"could not create a new chat, and will not try again"
                             f" (Emacs may have created it): {err}") from err

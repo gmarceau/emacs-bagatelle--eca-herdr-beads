@@ -179,6 +179,58 @@ list of its method, its params and its success callback."
       (should-not (memq #'gm/bagatelle-eca-herdr--tell-title eca-chat-finished-hook))
       (should (memq #'gm/bagatelle-eca-herdr--count-turn eca-chat-finished-hook)))))
 
+;;;; A new chat's model and agent
+
+(defmacro gm/bagatelle-eca-herdr-test-with-session-choices (&rest body)
+  "Run BODY with the fake session offering models m1, m2 and agents code, plan.
+Its defaults are m1 and code."
+  (declare (indent 0) (debug t))
+  `(cl-letf (((symbol-function 'eca--session-models) (lambda (_s) ["m1" "m2"]))
+             ((symbol-function 'eca--session-chat-agents) (lambda (_s) ["code" "plan"]))
+             ((symbol-function 'eca--session-chat-default-model) (lambda (_s) "m1"))
+             ((symbol-function 'eca--session-chat-default-agent) (lambda (_s) "code")))
+     ,@body))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/with-a-model-and-an-agent ()
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (gm/bagatelle-eca-herdr-test-with-session-choices
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-create
+                       "/w" gm/bagatelle-eca-herdr-test--pid "m2" "plan"))
+                     '((chat_id . "new-id"))))
+      (with-current-buffer (car created)
+        (should (equal eca-chat--selected-model "m2"))
+        (should (equal eca-chat--selected-agent "plan"))))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/empty-choices-keep-the-defaults ()
+  ;; The session's lists are not even read: ECA picks its defaults.
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (gm/bagatelle-eca-herdr-goatbetween-create "/w" gm/bagatelle-eca-herdr-test--pid "" "")
+    (with-current-buffer (car created)
+      (should-not (local-variable-p 'eca-chat--selected-model))
+      (should-not (local-variable-p 'eca-chat--selected-agent)))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-create/refuses-an-unknown-model-or-agent ()
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (gm/bagatelle-eca-herdr-test-with-session-choices
+      (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                        (gm/bagatelle-eca-herdr-goatbetween-create
+                                         "/w" gm/bagatelle-eca-herdr-test--pid "m9" "")))
+                     "No ECA model m9; this session has: m1, m2"))
+      (should (equal (alist-get 'error (gm/bagatelle-eca-herdr-test-decode
+                                        (gm/bagatelle-eca-herdr-goatbetween-create
+                                         "/w" gm/bagatelle-eca-herdr-test--pid "" "email")))
+                     "No ECA agent email; this session has: code, plan"))
+      (should-not created))))
+
+(ert-deftest gm/bagatelle-eca-herdr-goatbetween-choices/the-session-lists-and-defaults ()
+  (gm/bagatelle-eca-herdr-test-with-chats nil
+    (gm/bagatelle-eca-herdr-test-with-session-choices
+      (should (equal (gm/bagatelle-eca-herdr-test-decode
+                      (gm/bagatelle-eca-herdr-goatbetween-choices "/w"))
+                     '((models "m1" "m2") (agents "code" "plan")
+                       (model . "m1") (agent . "code")))))))
+
 ;; A pid no process has: pids stay below 2^22 on Linux and macOS.
 (defconst gm/bagatelle-eca-herdr-test--dead-pid "99999999"
   "The pid of a goatbetween that is gone.")

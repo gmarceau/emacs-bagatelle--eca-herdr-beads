@@ -57,15 +57,16 @@ class Launched:
 
 
 def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
-               capsys: pytest.CaptureFixture[str], *, agent: str,
+               capsys: pytest.CaptureFixture[str], *, harness: str = "claude",
                replies: Iterable[dict[str, Any]], beads: Iterable[str] = ("bd-1",),
                cwd: str = "/tmp/proj", space: str = "s1", on: str | None = None,
                missing: str | None = None) -> Launched:
     """Run hcs.launch from caller t9 ($HC_TERMINAL_ID) with every hc
     touchpoint stubbed.
 
-    Returns hc's recorded calls, the agents passed to write_template, the
-    (agent, machine) pairs passed to push_template, the (cwd, on) pairs space()
+    The children run `harness`, with no model, effort or agent. Returns hc's
+    recorded calls, the template names write_template wrote, the (template,
+    machine) pairs push_template pushed, the (cwd, on) pairs space()
     was asked for, what launch printed and what it returned. space is the
     Herdr space id space() returns; on is launch's machine; missing is what
     missing_goatbetween() answers (None: the goatbetween is on the core's PATH).
@@ -73,8 +74,9 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC(replies))
     monkeypatch.setattr(hcs, "hc", run.hc)
-    monkeypatch.setattr(hcs, "write_template", run.written.append)
-    monkeypatch.setattr(hcs, "push_template", lambda name, on_: run.pushed.append((name, on_)))
+    monkeypatch.setattr(hcs, "write_template", lambda child: run.written.append(child.template()))
+    monkeypatch.setattr(hcs, "push_template",
+                        lambda child, on_: run.pushed.append((child.template(), on_)))
     monkeypatch.setattr(hcs, "missing_goatbetween", lambda: missing)
 
     def ask_space(cwd_: str, on_: str | None) -> str:
@@ -82,7 +84,7 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
         return space
 
     monkeypatch.setattr(hcs, "space", ask_space)
-    run.returned = hcs.launch(list(beads), cwd, agent, on)
+    run.returned = hcs.launch(list(beads), cwd, hcs.Child(harness), on)
     run.out, run.err = capsys.readouterr()
     return run
 
@@ -130,8 +132,8 @@ BAD_ARGV = [
     ["frobnicate", "b1"],  # unknown command
     ["launch"],  # missing beads
     ["launch", "--cwd", "/x"],  # --cwd but no bead
-    ["launch", "--agent", "bogus", "b1"],  # unknown agent
-    ["launch", "--agent", "opencode", "b1"],  # opencode children are gone
+    ["launch", "--harness", "bogus", "b1"],  # unknown harness
+    ["launch", "--effort", "bogus", "b1"],  # unknown effort level
     ["wait", "b1"],  # hc wait --children replaces it
     ["hold", "b1"],  # gone: the agent just does not close a tab being read
     ["resume", "b1"],  # gone: launch a new child on the bead
@@ -152,22 +154,47 @@ def test_bad_argv_exits_two(
 
 def test_main_launch_routes_deduped_beads(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """main dedupes beads (first occurrence kept) before calling launch."""
-    got: list[tuple[list[str], str, str, str | None]] = []
+    got: list[tuple[list[str], str, Any, str | None]] = []
 
-    def launch(beads: list[str], cwd: str, agent: str, on: str | None) -> bool:
-        got.append((list(beads), cwd, agent, on))
+    def launch(beads: list[str], cwd: str, child: Any, on: str | None) -> bool:
+        got.append((list(beads), cwd, child, on))
         return True
 
     monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--cwd", "/tmp/x", "b2", "b1", "b2"]) == 0
-    assert got == [(["b2", "b1"], "/tmp/x", "claude", None)]
+    assert got == [(["b2", "b1"], "/tmp/x", hcs.Child("claude"), None)]
+
+
+def test_main_launch_takes_the_harness_model_effort_and_agent(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got: list[Any] = []
+
+    def launch(beads: list[str], cwd: str, child: Any, on: str | None) -> bool:
+        got.append(child)
+        return True
+
+    monkeypatch.setattr(hcs, "launch", launch)
+    assert hcs.main(["hcs", "launch", "--harness", "eca", "--model", "m", "--agent", "plan",
+                     "b1"]) == 0
+    assert hcs.main(["hcs", "launch", "--model", "opus", "--effort", "medium", "b1"]) == 0
+    assert got == [hcs.Child("eca", "m", "", "plan"), hcs.Child("claude", "opus", "medium", "")]
+
+
+@pytest.mark.parametrize("argv", [["--effort", "huge"], ["--harness", "pi"]])
+def test_main_launch_refuses_an_unknown_effort_or_harness(
+    hcs: ModuleType, argv: list[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        hcs.main(["hcs", "launch", *argv, "b1"])
+    assert exc.value.code == 2
 
 
 def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """--on reaches launch as its machine."""
     got: list[tuple[list[str], str | None]] = []
 
-    def launch(beads: list[str], cwd: str, agent: str, on: str | None) -> bool:
+    def launch(beads: list[str], cwd: str, child: Any, on: str | None) -> bool:
         got.append((list(beads), on))
         return True
 
@@ -209,22 +236,23 @@ class FakeRun:
 def test_push_template_writes_file_on_machine(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The agent's template text goes to the machine's templates folder, by a
+    """The child's template text goes to the machine's templates folder, by a
     path relative to its home, through hc file write's stdin: the same text as
     on the host, and no link, which a VM could not follow."""
     run = FakeRun()
     monkeypatch.setattr(hcs.subprocess, "run", run)
-    hcs.push_template("claude-opus", "vm")
+    child = hcs.Child("claude", "opus")
+    hcs.push_template(child, "vm")
     [(args, kwargs)] = run.calls
     assert args == ["hc", "file", "write", "--on", "vm",
-                    ".config/herdr-core/templates/subagent-opus.md", "--json"]
-    assert kwargs["input"] == hcs.template_text("claude-opus")
+                    ".config/herdr-core/templates/subagent-claude-opus.md", "--json"]
+    assert kwargs["input"] == hcs.template_text(child)
 
 
 def test_push_template_crashes_on_failure(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hcs.subprocess, "run", FakeRun(returncode=1, stderr="no machine"))
     with pytest.raises(RuntimeError, match="no machine"):
-        hcs.push_template("claude", "vm")
+        hcs.push_template(hcs.Child(), "vm")
 
 
 def test_main_done_calls_finish(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,7 +268,7 @@ def test_main_done_calls_finish(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch
 
 TASK = "bd-1"
 RUN_CALL = ("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
-            "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1", "subagent", TASK)
+            "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1", "subagent-claude", TASK)
 
 
 def test_launch_hc_error_prints_failed(
@@ -248,11 +276,11 @@ def test_launch_hc_error_prints_failed(
     tmp_path: Path,
 ) -> None:
     """A hc run error reports 'launch failed'; no files are written anywhere."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"error": {"kind": "unknown", "message": "herdr says no"}}])
     assert run.out == "bd-1: launch failed: herdr says no\n"
     assert run.hc.calls == [RUN_CALL]
-    assert run.written == ["claude"]
+    assert run.written == ["subagent-claude"]
     assert list(tmp_path.iterdir()) == []
 
 
@@ -262,7 +290,7 @@ def test_launch_claude_sent_prints_started(
 ) -> None:
     """A sent message means plain 'started', with hc run the only hc call and
     no state kept on disk (the tab's name and template are its state)."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.out == "bd-1: started a1\n"
     assert run.returned is True
@@ -274,7 +302,7 @@ def test_launch_not_sent_prints_reason(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """hcs never sends a task itself; hc's first_message reason is shown as-is."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"address": "a1",
                                "first_message": {"sent": False, "reason": "denied"}}])
     assert run.out == ("bd-1: started a1 but task NOT sent (denied); "
@@ -286,7 +314,7 @@ def test_launch_labels_tab_with_space(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The Herdr space and tab --label args come before the template."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.hc.calls == [RUN_CALL]
 
@@ -296,20 +324,20 @@ def test_launch_on_machine_pushes_template_and_runs_there(
 ) -> None:
     """--on copies the template to the machine (never links it locally) and
     passes --on to hc run; the terminal is still named after the bead."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude", on="vm",
+    run = run_launch(hcs, monkeypatch, capsys, on="vm",
                      replies=[{"address": "vm/t3", "first_message": {"sent": True}}])
-    assert run.pushed == [("claude", "vm")]
+    assert run.pushed == [("subagent-claude", "vm")]
     assert run.written == []
     assert run.hc.calls == [("run", "--bg", "--on", "vm", "--name", "bd-1", "--cwd", "/tmp/proj",
                              "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1",
-                             "subagent", TASK)]
+                             "subagent-claude", TASK)]
     assert run.out == "bd-1: started vm/t3\n"
 
 
 def test_launch_without_machine_never_pushes(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.pushed == []
 
@@ -319,7 +347,7 @@ def test_launch_on_machine_addresses_follow_ups_by_machine(
 ) -> None:
     """The 'task NOT sent' hint names MACHINE/bead, which is the only form hc
     resolves for a machine's terminals."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude", on="vm",
+    run = run_launch(hcs, monkeypatch, capsys, on="vm",
                      replies=[{"address": "vm/t3",
                                "first_message": {"sent": False, "reason": "exited"}}])
     assert run.out == ("bd-1: started vm/t3 but task NOT sent (exited); "
@@ -330,7 +358,7 @@ def test_launch_asks_space_once_for_its_cwd_and_machine(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Every bead of one launch goes to the space of --cwd on --on, asked once."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude", beads=("bd-1", "bd-2"), on="vm",
+    run = run_launch(hcs, monkeypatch, capsys, beads=("bd-1", "bd-2"), on="vm",
                      replies=[{"address": "vm/t3", "first_message": {"sent": True}}] * 2)
     assert run.spaces_asked == [("/tmp/proj", "vm")]
 
@@ -424,7 +452,7 @@ def test_launch_adds_nothing_to_the_task(
 ) -> None:
     """The task is the bead line alone: the template asks for the REPORT by
     hc send, and hc's envelope names the caller."""
-    run = run_launch(hcs, monkeypatch, capsys, agent="claude",
+    run = run_launch(hcs, monkeypatch, capsys,
                      replies=[{"address": "a1", "first_message": {"sent": True}}])
     assert run.hc.calls[0][-1] == TASK
 
@@ -443,53 +471,52 @@ PRELUDE_LINES = [
 
 
 def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
-    """One prelude for every agent, written once beside hcs: the bead stays
+    """One prelude for every child, written once beside hcs: the bead stays
     open, the report goes on it, and the REPORT line is sent to the parent by
     hc send. hc appends the task after 'Bead:'."""
     prelude = "\n".join(PRELUDE_LINES) + "\n"
     assert (Path(hcs.HERE) / "prelude.md").read_text() == prelude
-    for agent, (name, command, description) in hcs.AGENTS.items():
-        assert hcs.template_text(agent) == (f"---\nname: {name}\ndescription: {description}\n"
-                                            f"command: {command}\n---\n{prelude}"), agent
+    for child in (hcs.Child(), hcs.Child("claude", "opus", "medium", "allium:tend"),
+                  hcs.Child("eca", "m", "", "plan")):
+        assert hcs.template_text(child) == (
+            f"---\nname: {child.template()}\ndescription: {child.description()}\n"
+            f"command: {child.command()}\n---\n{prelude}")
 
 
-@pytest.mark.parametrize("agent, name, command, description", [
-    ("claude", "subagent", "claude --permission-mode auto",
-     "Claude Code subagent that does one bead (task = the bead id: its title)"),
-    ("claude-opus", "subagent-opus", "claude --permission-mode auto --model opus",
-     "Claude Code subagent (Opus) that does one bead (task = the bead id: its title)"),
-    ("claude-opus-medium", "subagent-opus-medium",
+ONE_BEAD = "that does one bead (task = the bead id: its title)"
+
+
+@pytest.mark.parametrize("child, name, command, description", [
+    (("claude",), "subagent-claude", "claude --permission-mode auto",
+     f"Claude Code subagent {ONE_BEAD}"),
+    (("claude", "opus", "medium"), "subagent-claude-opus-medium",
      "claude --permission-mode auto --model opus --effort medium",
-     "Claude Code subagent (Opus, medium effort) that does one bead (task = the bead id: its title)"),
-    ("claude-sonnet", "subagent-sonnet", "claude --permission-mode auto --model sonnet",
-     "Claude Code subagent (Sonnet) that does one bead (task = the bead id: its title)"),
-    ("claude-fable-high", "subagent-fable-high",
-     "claude --permission-mode auto --model fable --effort high",
-     "Claude Code subagent (Fable, high effort) that does one bead (task = the bead id: its title)"),
-    ("claude-fable-medium", "subagent-fable-medium",
-     "claude --permission-mode auto --model fable --effort medium",
-     "Claude Code subagent (Fable, medium effort) that does one bead (task = the bead id: its title)"),
-    ("claude-fable-low", "subagent-fable-low",
-     "claude --permission-mode auto --model fable --effort low",
-     "Claude Code subagent (Fable, low effort) that does one bead (task = the bead id: its title)"),
-    ("eca", "subagent-eca", "eca-herdr-goatbetween --new",
+     f"Claude Code subagent (model opus, effort medium) {ONE_BEAD}"),
+    (("claude", "", "", "allium:tend"), "subagent-claude-agent-allium-tend",
+     "claude --permission-mode auto --agent allium:tend",
+     f"Claude Code subagent (agent allium:tend) {ONE_BEAD}"),
+    (("eca",), "subagent-eca", "eca-herdr-goatbetween --new",
      "ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new chat. "
      "Task: '<bead id>: <title>'"),
+    (("eca", "inco/glm-5.3-flash:fast", "", "plan"),
+     "subagent-eca-inco-glm-5.3-flash-fast-agent-plan",
+     "eca-herdr-goatbetween --new --model inco/glm-5.3-flash:fast --agent plan",
+     "ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new chat "
+     "(model inco/glm-5.3-flash:fast, agent plan). Task: '<bead id>: <title>'"),
 ])
-def test_each_agent_keeps_its_template_name_command_and_description(
-    hcs: ModuleType, agent: str, name: str, command: str, description: str,
+def test_a_childs_template_is_made_of_its_choices(
+    hcs: ModuleType, child: tuple[str, ...], name: str, command: str, description: str,
 ) -> None:
-    """The agents and templates of the 8 template files hcs had before it wrote
-    them itself, unchanged: `hc run NAME` by hand still finds the same one."""
-    assert hcs.template_text(agent).split("\n---\n", 1)[0] == (
-        f"---\nname: {name}\ndescription: {description}\ncommand: {command}")
+    """No table: the template's name, command and description come from the
+    harness and the --model, --effort and --agent given."""
+    made = hcs.Child(*child)
+    assert (made.template(), made.command(), made.description()) == (name, command, description)
 
 
-def test_the_agent_table_is_every_agent(hcs: ModuleType) -> None:
-    """--agent offers exactly AGENTS, and no two agents share a template."""
-    assert len({agent.template for agent in hcs.AGENTS.values()}) == len(hcs.AGENTS) == 8
-    with pytest.raises(SystemExit):
-        hcs.parse_args(["launch", "--agent", "subagent-opus", "b1"])
+def test_a_command_quotes_what_the_shell_would_split(hcs: ModuleType) -> None:
+    """hc runs the command line with a shell."""
+    assert hcs.Child("claude", "my model; rm").command() == \
+        "claude --permission-mode auto --model 'my model; rm'"
 
 
 def templates_dir(home: Path) -> Path:
@@ -498,10 +525,11 @@ def templates_dir(home: Path) -> Path:
 
 def test_write_template_writes_the_file_hc_reads(hcs: ModuleType, tmp_path: Path) -> None:
     """With no templates folder yet: made, and the file holds the text, alone."""
-    hcs.write_template("claude-sonnet")
-    assert [p.name for p in templates_dir(tmp_path).iterdir()] == ["subagent-sonnet.md"]
-    assert (templates_dir(tmp_path) / "subagent-sonnet.md").read_text() == \
-        hcs.template_text("claude-sonnet")
+    child = hcs.Child("claude", "sonnet")
+    hcs.write_template(child)
+    assert [p.name for p in templates_dir(tmp_path).iterdir()] == ["subagent-claude-sonnet.md"]
+    assert (templates_dir(tmp_path) / "subagent-claude-sonnet.md").read_text() == \
+        hcs.template_text(child)
 
 
 @pytest.mark.parametrize("dangling", [False, True])
@@ -511,36 +539,38 @@ def test_write_template_replaces_an_old_link_without_writing_through_it(
     """An older hcs linked its template files into hc's folder: the link is
     replaced by a plain file, and the file it pointed to (an old checkout's
     template) is left as it was; a dangling link is replaced too."""
-    old = tmp_path / "old-checkout" / "subagent-opus.md"
+    old = tmp_path / "old-checkout" / "subagent-claude-opus.md"
     old.parent.mkdir()
     if not dangling:
         old.write_text("old template\n")
     templates_dir(tmp_path).mkdir(parents=True)
-    dest = templates_dir(tmp_path) / "subagent-opus.md"
+    dest = templates_dir(tmp_path) / "subagent-claude-opus.md"
     dest.symlink_to(old)
-    hcs.write_template("claude-opus")
+    child = hcs.Child("claude", "opus")
+    hcs.write_template(child)
     assert not dest.is_symlink()
-    assert dest.read_text() == hcs.template_text("claude-opus")
+    assert dest.read_text() == hcs.template_text(child)
     assert old.exists() is not dangling
     if not dangling:
         assert old.read_text() == "old template\n"
-    assert sorted(p.name for p in templates_dir(tmp_path).iterdir()) == ["subagent-opus.md"]
+    assert sorted(p.name for p in templates_dir(tmp_path).iterdir()) == ["subagent-claude-opus.md"]
 
 
 def test_write_template_overwrites_a_stale_file(hcs: ModuleType, tmp_path: Path) -> None:
     """An edited prelude reaches hc at the next launch."""
     templates_dir(tmp_path).mkdir(parents=True)
-    (templates_dir(tmp_path) / "subagent.md").write_text("stale\n")
-    hcs.write_template("claude")
-    assert (templates_dir(tmp_path) / "subagent.md").read_text() == hcs.template_text("claude")
+    (templates_dir(tmp_path) / "subagent-claude.md").write_text("stale\n")
+    hcs.write_template(hcs.Child())
+    assert (templates_dir(tmp_path) / "subagent-claude.md").read_text() == \
+        hcs.template_text(hcs.Child())
 
 
-def test_launch_writes_the_template_over_an_old_link(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     """hcs launch on the host, with hc's folder still holding an older hcs's
-    link: the link becomes the template, then hc run starts the bead."""
+    links (subagent.md, subagent-opus.md, ...): the launch writes its own
+    template beside them and starts the bead; the old links are not touched."""
     old = tmp_path / "subagent.md"
     old.write_text("old template\n")
     templates_dir(tmp_path).mkdir(parents=True)
@@ -549,31 +579,156 @@ def test_launch_writes_the_template_over_an_old_link(
     fake_hc = FakeHC([{"address": "a1", "first_message": {"sent": True}}])
     monkeypatch.setattr(hcs, "hc", fake_hc)
     monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
-    assert hcs.launch(["bd-1"], "/tmp/proj", "claude") is True
-    dest = templates_dir(tmp_path) / "subagent.md"
-    assert not dest.is_symlink() and dest.read_text() == hcs.template_text("claude")
+    assert hcs.launch(["bd-1"], "/tmp/proj", hcs.Child()) is True
+    dest = templates_dir(tmp_path) / "subagent-claude.md"
+    assert not dest.is_symlink() and dest.read_text() == hcs.template_text(hcs.Child())
+    assert (templates_dir(tmp_path) / "subagent.md").is_symlink()
     assert old.read_text() == "old template\n"
     assert fake_hc.calls == [RUN_CALL]
 
 
 def test_launch_on_a_machine_pushes_the_generated_template(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     """--on writes the generated text with hc file write, and leaves the
-    host's templates folder (and any old link in it) alone."""
-    templates_dir(tmp_path).mkdir(parents=True)
-    (templates_dir(tmp_path) / "subagent-sonnet.md").symlink_to(tmp_path / "gone.md")
+    host's templates folder alone."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = FakeRun()
     monkeypatch.setattr(hcs.subprocess, "run", run)
     monkeypatch.setattr(hcs, "hc", FakeHC([{"address": "vm/t3", "first_message": {"sent": True}}]))
     monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
-    assert hcs.launch(["bd-1"], "/tmp/proj", "claude-sonnet", "vm") is True
+    child = hcs.Child("claude", "sonnet")
+    assert hcs.launch(["bd-1"], "/tmp/proj", child, "vm") is True
     [(args, kwargs)] = [call for call in run.calls if call[0][:3] == ["hc", "file", "write"]]
-    assert args[-2:] == [".config/herdr-core/templates/subagent-sonnet.md", "--json"]
-    assert kwargs["input"] == hcs.template_text("claude-sonnet")
-    assert (templates_dir(tmp_path) / "subagent-sonnet.md").is_symlink()
+    assert args[-2:] == [".config/herdr-core/templates/subagent-claude-sonnet.md", "--json"]
+    assert kwargs["input"] == hcs.template_text(child)
+    assert not templates_dir(tmp_path).exists()
+
+
+# ------------------------- checking the choices first -------------------------
+
+
+def b64(text: str) -> str:
+    import base64
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_claude_agents_lists_the_names_hc_exec_prints(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The listing runs on the children's machine (hc exec --on), with the
+    project as $1; quotes around a name: are dropped."""
+    fake_hc = FakeHC([{"code": 0, "stdout": b64("reviewer\n'quoted'\nallium:tend\n")}])
+    monkeypatch.setattr(hcs, "hc", fake_hc)
+    assert hcs.claude_agents("/w", "vm") == ["allium:tend", "quoted", "reviewer"]
+    [call] = fake_hc.calls
+    assert call[:4] == ("exec", "--on", "vm", "sh") and call[-2:] == ("sh", "/w")
+
+
+def test_claude_agents_sh_finds_home_project_and_plugin_agents(
+    hcs: ModuleType, tmp_path: Path,
+) -> None:
+    """The real listing script, by sh, on a fake home and project."""
+    home, project = tmp_path / "home", tmp_path / "proj"
+    for folder, name, text in [
+        (home / ".claude" / "agents", "a.md", "---\nname: reviewer\nmodel: opus\n---\nname: no\n"),
+        (project / ".claude" / "agents", "b.md", "---\nname: tester\n---\n"),
+        (home / ".claude" / "plugins" / "cache" / "mkt" / "allium" / "3.17.0" / "agents",
+         "tend.md", "---\nname: tend\n---\n"),
+    ]:
+        folder.mkdir(parents=True)
+        (folder / name).write_text(text)
+    out = subprocess.run(["sh", "-c", hcs.CLAUDE_AGENTS_SH, "sh", str(project)],
+                         env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True)
+    assert sorted(out.stdout.split()) == ["allium:tend", "reviewer", "tester"]
+
+
+def test_claude_agents_sh_with_no_agents_prints_nothing(hcs: ModuleType, tmp_path: Path) -> None:
+    out = subprocess.run(["sh", "-c", hcs.CLAUDE_AGENTS_SH, "sh", str(tmp_path)],
+                         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True, check=True)
+    assert out.stdout == ""
+
+
+@pytest.mark.parametrize("child, on, why", [
+    (("claude", "anything-at-all", "high"), None, None),  # Claude's model is not checked
+    (("claude", "", "", "reviewer"), None, None),
+    (("claude", "", "", "nope"), None, "no Claude Code agent nope; there are: allium:tend, reviewer"),
+    (("claude", "", "", "nope"), "vm",
+     "no Claude Code agent nope on vm; there are: allium:tend, reviewer"),
+    (("eca",), "vm", "no ECA children on a machine: use --harness claude"),
+    (("eca", "", "high"), None, "no --effort with --harness eca: ECA's variants differ per model"),
+    (("eca", "m2", "", "plan"), None, None),
+    (("eca", "m9"), None, "no ECA model m9; ECA's session for /w has: m1, m2"),
+    (("eca", "", "", "email"), None, "no ECA agent email; ECA's session for /w has: code, plan"),
+])
+def test_refusal_checks_the_agent_and_ecas_model(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, child: tuple[str, ...],
+    on: str | None, why: str | None,
+) -> None:
+    monkeypatch.setattr(hcs, "claude_agents", lambda cwd, on_: ["allium:tend", "reviewer"])
+    monkeypatch.setattr(hcs, "eca_choices", lambda cwd: {
+        "models": ["m1", "m2"], "agents": ["code", "plan"], "model": "m1", "agent": "code"})
+    assert hcs.refusal(hcs.Child(*child), "/w", on) == why
+
+
+def test_refusal_asks_nothing_when_nothing_is_to_check(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plain launch starts as fast as before: no hc exec, no emacsclient."""
+    def boom(*_args: Any) -> None:
+        raise AssertionError("asked")
+
+    monkeypatch.setattr(hcs, "claude_agents", boom)
+    monkeypatch.setattr(hcs, "eca_choices", boom)
+    assert hcs.refusal(hcs.Child("claude", "opus", "low"), "/w", None) is None
+    assert hcs.refusal(hcs.Child("eca"), "/w", None) is None
+
+
+def test_refusal_says_when_ecas_lists_cannot_be_had(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hcs, "eca_choices", lambda cwd: {"error": "No ECA session holds /w"})
+    assert hcs.refusal(hcs.Child("eca", "m1"), "/w", None) == \
+        "cannot ask ECA which models and agents it has: No ECA session holds /w"
+
+
+def test_eca_choices_asks_emacs(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One emacsclient call, the cwd an Elisp string; Emacs answers base64 JSON."""
+    calls: list[list[str]] = []
+    lists = '{"models": ["m1"], "agents": ["plan"], "model": "m1", "agent": null}'
+
+    def run(args: list[str], **_kwargs: Any) -> SimpleNamespace:
+        calls.append(args)
+        return SimpleNamespace(returncode=0, stdout=f'"{b64(lists)}"\n', stderr="")
+
+    monkeypatch.setattr(hcs.subprocess, "run", run)
+    assert hcs.eca_choices('/w/"x"') == {"models": ["m1"], "agents": ["plan"], "model": "m1",
+                                          "agent": None}
+    assert calls == [["emacsclient", "-e",
+                      '(gm/bagatelle-eca-herdr-goatbetween-choices "/w/\\"x\\"")']]
+
+
+def test_eca_choices_passes_on_emacsclients_error(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hcs.subprocess, "run", lambda *_a, **_k: SimpleNamespace(
+        returncode=1, stdout="", stderr="can't find socket"))
+    assert hcs.eca_choices("/w") == {"error": "can't find socket"}
+
+
+def test_a_refused_launch_starts_nothing_and_exits_1(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    started: list[Any] = []
+    monkeypatch.setattr(hcs, "claude_agents", lambda cwd, on: [])
+    monkeypatch.setattr(hcs, "write_template", started.append)
+    monkeypatch.setattr(hcs, "start_bead", lambda *args: started.append(args))
+    assert hcs.main(["hcs", "launch", "--agent", "nope", "b1"]) == 1
+    assert started == []
+    assert capsys.readouterr().out.startswith("no Claude Code agent nope; there are: none")
 
 
 def test_launch_without_address_fails_before_any_tab(
@@ -583,7 +738,7 @@ def test_launch_without_address_fails_before_any_tab(
     nothing and exits 1."""
     started = []
     monkeypatch.setattr(hcs, "hc", lambda *args: started.append(args))
-    monkeypatch.setattr(hcs, "write_template", lambda agent: started.append(agent))
+    monkeypatch.setattr(hcs, "write_template", lambda child: started.append(child))
     assert hcs.main(["hcs", "launch", "b1"]) == 1
     assert started == []
     assert "no HC_TERMINAL_ID" in capsys.readouterr().out
@@ -592,7 +747,7 @@ def test_launch_without_address_fails_before_any_tab(
 def run_eca_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
                    capsys: pytest.CaptureFixture[str], replies: Iterable[dict[str, Any]],
                    on: str | None = None, missing: str | None = None) -> Launched:
-    return run_launch(hcs, monkeypatch, capsys, agent="eca", replies=replies, on=on,
+    return run_launch(hcs, monkeypatch, capsys, harness="eca", replies=replies, on=on,
                       missing=missing)
 
 
@@ -606,7 +761,7 @@ def test_launch_eca_gives_the_task_to_hc_run_in_one_step(
     assert run.hc.calls == [("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
                              "--label", "herdr.space=s1", "--label", "herdr.tab=tab-bd-1",
                              "subagent-eca", "bd-1")]
-    assert run.written == ["eca"]
+    assert run.written == ["subagent-eca"]
     assert run.out == "bd-1: started t5\n"
 
 
@@ -688,7 +843,7 @@ def test_launch_exits_1_when_a_bead_did_not_get_its_task(
 ) -> None:
     """The other beads are still launched, and every outcome is printed."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    monkeypatch.setattr(hcs, "write_template", lambda _agent: None)
+    monkeypatch.setattr(hcs, "write_template", lambda _child: None)
     monkeypatch.setattr(hcs, "space", lambda cwd, on: "s1")
     replies = list(outcomes)
     monkeypatch.setattr(hcs, "start_bead", lambda *_args: replies.pop(0))
@@ -697,4 +852,4 @@ def test_launch_exits_1_when_a_bead_did_not_get_its_task(
 
 
 def test_launch_eca_on_a_machine_exits_1(hcs: ModuleType) -> None:
-    assert hcs.main(["hcs", "launch", "--on", "vm", "--agent", "eca", "b1"]) == 1
+    assert hcs.main(["hcs", "launch", "--on", "vm", "--harness", "eca", "b1"]) == 1

@@ -44,20 +44,24 @@ first.
 - It needs `bd` and a beads database in `--cwd`. `hcs` is beside this file:
   if it is not on PATH, `chmod +x` it and link it into `~/.local/bin`.
 
-## Agents
+## Choosing the child
 
-| `--agent` | Runs |
+`hcs launch` takes what each child runs as options:
+
+| Option | Means |
 | --- | --- |
-| `claude` (default) | Claude Code, its default model |
-| `claude-opus`, `claude-opus-medium` | Opus, default or medium effort |
-| `claude-sonnet` | Sonnet: easy mechanical work |
-| `claude-fable-high`, `-medium`, `-low` | Fable: writing docs and prose |
-| `eca` | a new ECA chat in Emacs, with a goatbetween as its herdr tab |
+| `--harness claude` (default) | Claude Code |
+| `--harness eca` | a new ECA chat in Emacs, with a goatbetween as its herdr tab |
+| `--model M` | its model: `opus`, `sonnet`, `fable`, a full name; for ECA, one its session offers |
+| `--effort E` | Claude Code only: `low`, `medium`, `high`, `xhigh`, `max` |
+| `--agent A` | its agent: one of Claude Code's (`~/.claude/agents/`, the project's `.claude/agents/`, a plugin's as `PLUGIN:NAME`) or of the ECA session |
 
-A bead's `Model:` line names its agent. For another CLI or model, add one
-entry to `AGENTS` in `hcs`: its template name, its command (interactive) and
-its description. Every agent gets the same prelude, `prelude.md` beside `hcs`;
-`hcs launch` writes the template where hc reads it.
+Without them, the harness picks its defaults. `hcs` checks `--agent` (and
+ECA's `--model`) before it starts anything, and says what there is when one
+is not found. A bead's `Model:` line gives the options, such as
+`Model: --model opus --effort medium`. Every child gets the same prelude,
+`prelude.md` beside `hcs`; `hcs launch` writes the template where hc reads
+it, named after the options (`subagent-claude-opus-medium`).
 
 ## A VM
 
@@ -81,7 +85,7 @@ the details of the goatbetween.
 
   To collect, end your turn: reports arrive as new prompts, and `hc wait`
   does not wake on a message in an ECA chat.
-- **An ECA child** (`--agent eca`, never in a VM). Its goatbetween shows no
+- **An ECA child** (`--harness eca`, never in a VM). Its goatbetween shows no
   transcript: ask the child to `hc send` you what you need. A busy chat
   queues a send until its turn ends. Killing the goatbetween closes the
   chat's buffer, but ECA keeps the chat: `hc run --bg --name <bead>

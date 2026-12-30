@@ -84,12 +84,23 @@ class Chats:
         return str(self.call("attach", chat, cwd, str(os.getpid()),
                              timeout=self.emacs.timeout + limit)["chat_id"])
 
-    def create(self, cwd: str) -> str:
+    def create(self, cwd: str, model: str = "", agent: str = "") -> str:
         """Create a new, untitled chat for `cwd`; return its id.  ECA titles it later.
 
-        Emacs gets this process's id, as for `attach`.
+        Emacs gets this process's id, as for `attach`.  The chat uses
+        `model` and `agent`, names the ECA session offers; empty, its
+        defaults.  Raise `ChatError` when the session offers no such one.
         """
-        return str(self.call("create", cwd, str(os.getpid()))["chat_id"])
+        choices = (model, agent) if model or agent else ()
+        return str(self.call("create", cwd, str(os.getpid()), *choices)["chat_id"])
+
+    def choices(self, cwd: str) -> dict[str, Any]:
+        """Return the models and agents a new chat for `cwd` can have.
+
+        The object has "models" and "agents", lists of names, and "model"
+        and "agent", the session's defaults (None when it has none).
+        """
+        return self.call("choices", cwd)
 
     def state(self, chat_id: str) -> ChatState | None:
         """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
