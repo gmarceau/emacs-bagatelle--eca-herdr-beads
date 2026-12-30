@@ -28,7 +28,7 @@ class GoatbetweenApp(cli.Application):
     instead of CHAT, always create a new chat there, untitled: ECA
     titles it from its first prompt, and --model and --agent pick its
     model and agent among those the ECA session offers (it exits 1 on
-    one it does not offer).  When no ECA session holds --cwd,
+    one it does not offer, and when given with CHAT).  When no ECA session holds --cwd,
     it exits 1 and makes no chat.  The subagent-eca template runs
     this: the herdr tab reports no status until it has its chat, and
     herdr-core holds the template's first message (the task) until then.
@@ -67,9 +67,9 @@ class GoatbetweenApp(cli.Application):
                               help="seconds between two polls")
     hc = cli.SwitchAttr("--hc", str, default="hc", help="the hc to run")
     new = cli.Flag("--new", help="stand in for a new chat, instead of CHAT")
-    model = cli.SwitchAttr("--model", str, default="", requires=["--new"],
+    model = cli.SwitchAttr("--model", str, default="",
                            help="the new chat's model (default: the ECA session's)")
-    agent = cli.SwitchAttr("--agent", str, default="", requires=["--new"],
+    agent = cli.SwitchAttr("--agent", str, default="",
                            help="the new chat's agent (default: the ECA session's)")
 
     def main(self, chat: str = "") -> int:

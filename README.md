@@ -716,7 +716,8 @@ goatbetween does from its first poll.
 chat, untitled (ECA titles it from its first prompt), in the session
 whose workspace holds `--cwd`; `--model` and `--agent` pick the chat's
 model and agent among those the session offers (else it exits 1 and
-makes no chat). The herdr-core template `subagent-eca`
+makes no chat; given with a CHAT, it exits 1 too, before it looks for
+the chat). The herdr-core template `subagent-eca`
 runs it from the hc core's `PATH` (see [Install](#install)); `hcs`
 (this repo's `skills/eca-herdr/`) writes it at each launch, as
 `subagent-eca-<model>-agent-<agent>` with a model or agent. Its body is

@@ -109,8 +109,8 @@ entity HerdrTab {
     wanted: String?
 
     -- The model and agent asked for the new chat, each absent when not
-    -- asked for. Only a herdr tab for a new chat has any: see
-    -- OnlyANewChatIsGivenAModelOrAgent.
+    -- asked for. A herdr tab that asks for one and names a chat is
+    -- refused: see RefuseModelOrAgentForANamedChat.
     model: String?
     agent: String?
 
@@ -201,12 +201,9 @@ config {
 rule StartHerdrTab {
     when: HerdrTabRequested(terminal, cwd, wanted?, parent?, model?, agent?)
 
-    -- A model or an agent is chosen only for a new chat (--new --model M
-    -- --agent A, either one or both). Asked together with an id or a title,
-    -- the command is refused as misuse before it looks for any chat: the
-    -- chat named may exist already, with a model and an agent of its own.
-    -- An empty name is the same as none.
-    requires: wanted = null or (model = null and agent = null)
+    -- A model or an agent is for a new chat (--new --model M --agent A,
+    -- either one or both); with an id or a title it is refused: see
+    -- RefuseModelOrAgentForANamedChat. An empty name is the same as none.
 
     -- The herdr tab reports nothing until it is attached (ReportOnAttach),
     -- or in trouble (ReportTrouble). The core holds a template's first
@@ -266,6 +263,19 @@ rule AttachToNewChat {
         herdrTab.chat = chat
 }
 
+rule RefuseModelOrAgentForANamedChat {
+    when: herdrTab: HerdrTab.created
+    requires: herdrTab.wanted != null
+    requires: herdrTab.model != null or herdrTab.agent != null
+
+    -- Refused as any other herdr tab is, with the reason, and before any
+    -- chat is looked for, reopened or made: the chat named may exist
+    -- already, with a model and an agent of its own, and a title no chat
+    -- has is refused the same.
+    ensures: herdrTab.status = ended
+    ensures: herdrTab.outcome = refused
+}
+
 rule RefuseUnknownModelOrAgent {
     when: herdrTab: HerdrTab.created
     requires: herdrTab.wanted = null
@@ -290,6 +300,7 @@ rule AttachToOpenChat {
     when: herdrTab: HerdrTab.created
     let found = chats_named(herdrTab.wanted)
     requires: herdrTab.wanted != null
+    requires: herdrTab.model = null and herdrTab.agent = null
     requires: found.count = 1
     requires: the_only(found).presence = open
     requires: the_only(found).herdr_tab = null
@@ -320,6 +331,7 @@ rule ReopenSavedChat {
     when: herdrTab: HerdrTab.created
     let found = chats_named(herdrTab.wanted)
     requires: herdrTab.wanted != null
+    requires: herdrTab.model = null and herdrTab.agent = null
     requires: found.count = 1
     requires: the_only(found).presence = saved
     let chat = the_only(found)
@@ -368,6 +380,7 @@ rule RefuseWhenSavedChatsCannotBeSearched {
 rule CreateChatForNewTitle {
     when: herdrTab: HerdrTab.created
     requires: herdrTab.wanted != null
+    requires: herdrTab.model = null and herdrTab.agent = null
     requires: not is_chat_id(herdrTab.wanted)
     requires: chats_named(herdrTab.wanted).count = 0
     requires: session_for(herdrTab.cwd) != null
@@ -394,6 +407,9 @@ rule RefuseNewChatOutsideEverySession {
     requires: herdrTab.wanted = null or chats_named(herdrTab.wanted).count = 0
     requires: session_for(herdrTab.cwd) = null
 
+    -- Also when a model or an agent is asked for: with no session there is
+    -- no list to check the name against, so the error is about the folder,
+    -- and says nothing of the name.
     ensures: herdrTab.status = ended
     ensures: herdrTab.outcome = refused
 }
@@ -763,7 +779,7 @@ invariant AttachedHerdrTabHasAnOpenChat {
 -- A chat found by id or title keeps the model and agent it has.
 invariant OnlyANewChatIsGivenAModelOrAgent {
     for herdrTab in HerdrTab:
-        herdrTab.wanted != null implies
+        (herdrTab.status = attached and herdrTab.wanted != null) implies
             (herdrTab.model = null and herdrTab.agent = null)
 }
 

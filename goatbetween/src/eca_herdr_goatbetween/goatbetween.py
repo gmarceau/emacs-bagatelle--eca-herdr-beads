@@ -228,8 +228,15 @@ class Goatbetween:
         A new chat that Emacs did not create raises `ChatError`: when
         Emacs did not answer in time it may create it all the same, and
         asking again could make a second one.
+
+        A model or an agent asked for a chat named by id or title raises
+        `ChatError` before any chat is looked for: only a new chat gets
+        one, and the chat named may have its own.
         """
         if self.found is None:
+            if self.chat is not None and (self.model or self.agent):
+                raise ChatError("--model and --agent are only for a new chat (--new):"
+                                f" {self.chat} would keep its own")
             if self.chat is None:
                 self.found = self.chat_id = self.create()
             else:

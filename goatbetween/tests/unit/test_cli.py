@@ -61,13 +61,17 @@ def test_the_help_lists_the_keys(capsys: pytest.CaptureFixture[str]) -> None:
 
 @pytest.mark.parametrize("switch", ["--model", "--agent"])
 def test_a_model_or_agent_is_only_for_a_new_chat(
-    switch: str, capsys: pytest.CaptureFixture[str],
+    switch: str, fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    """A chat found by id or title keeps its own model and agent."""
-    _, code = GoatbetweenApp.run(["eca-herdr-goatbetween", switch, "x", "Fix the tests"],
-                                 exit=False)
-    assert code == 2
-    assert f"Given {switch}, the following are missing ['new']" in capsys.readouterr().out
+    """A chat found by id or title keeps its own: refused as any other, with no chat looked for."""
+    with open(os.devnull) as devnull:
+        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path,
+                               switch, "x", "Fix the tests"],
+                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    assert done.returncode == 1
+    assert done.stdout.endswith("--model and --agent are only for a new chat (--new):"
+                                " Fix the tests would keep its own\n")
+    assert fake_emacsclient.calls() == []
 
 
 def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
