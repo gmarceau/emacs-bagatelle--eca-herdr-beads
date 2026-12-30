@@ -27,7 +27,7 @@ vars:
     test/bagatelle--eca-herdr-beads-herdr-contract-test.el
     test/bagatelle--eca-herdr-beads-herdr-live-test.el
   EMACS: emacs -Q --batch -L . -L test -l test/test-deps.el
-  # How many tests pytest runs at once (pytest-xdist); `task gate` gives
+  # How many tests rstest runs at once; `task gate` gives
   # each layer fewer, as they run side by side.
   WORKERS: 6
 
@@ -53,7 +53,7 @@ tasks:
     internal: true
     dir: goatbetween
     cmds:
-      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/unit tests/hcs"}}
+      - uv run rstest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/unit tests/hcs"}}
 
   typecheck:
     desc: mypy --strict on the goatbetween and its tests
@@ -87,7 +87,7 @@ tasks:
     env:
       ECA_HERDR_LIVE: '1'
     cmds:
-      - uv run pytest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/contract tests/live"}}
+      - uv run rstest -n {{.WORKERS}} {{.CLI_ARGS | default "tests/contract tests/live"}}
 
   gate:
     desc: "Everything before a merge, side by side: test, integration-test, compile and checkdoc; prints the log of each that fails"

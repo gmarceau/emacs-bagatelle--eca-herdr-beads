@@ -12,10 +12,10 @@ record main's calls; ``launch_env`` answers what a launch asks the outside.
 
 import importlib.util
 from collections.abc import Collection, Iterable
-from pathlib import Path
 from types import ModuleType
 
 import pytest
+from plumbum import LocalPath
 
 from eca_herdr_goatbetween import bd, herdr
 from tests.support import FinishCall, LaunchCall
@@ -35,10 +35,10 @@ def hcs() -> ModuleType:
 
 
 @pytest.fixture(autouse=True)
-def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp: LocalPath) -> None:
     """Isolate hcs from the real home and the caller's hc address: $HOME is
-    tmp_path, and $HC_TERMINAL_ID is unset (tests that need it set it)."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    `tmp`, and $HC_TERMINAL_ID is unset (tests that need it set it)."""
+    monkeypatch.setenv("HOME", str(tmp))
     monkeypatch.delenv("HC_TERMINAL_ID", raising=False)
 
 

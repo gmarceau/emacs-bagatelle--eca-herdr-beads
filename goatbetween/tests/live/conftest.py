@@ -16,14 +16,14 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import pytest
+from plumbum import local
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.support import HC, REPO, emacs, env_flag
 
-FAKE_ECA = Path(__file__).resolve().parent / "fake-eca"
+FAKE_ECA = local.path(__file__).resolve().parent / "fake-eca"
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +45,7 @@ def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
     # Emacs wants its socket in a directory that only we can open, and
     # not under a symlink (/tmp is one on macOS); the path must also stay
     # under 104 bytes.
-    root = Path(tempfile.mkdtemp(prefix="emgb.", dir="/private/tmp"))
+    root = local.path(tempfile.mkdtemp(prefix="emgb.", dir="/private/tmp"))
     socket = str(root / "server")
     daemon: subprocess.Popen[bytes] | None = None
     try:
@@ -62,7 +62,7 @@ def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         deadline = time.monotonic() + 10
-        while not Path(socket).exists():
+        while not local.path(socket).exists():
             if daemon.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError("the Emacs daemon did not start")
             time.sleep(0.1)

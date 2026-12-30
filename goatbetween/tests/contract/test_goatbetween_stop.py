@@ -7,15 +7,15 @@ marks it finished and types a note about it into its parent.
 """
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
-from plumbum import ProcessExecutionError
+from plumbum import LocalPath, ProcessExecutionError
 
 from tests.contract.test_goatbetween_send import chat_answers
 from tests.contract.test_goatbetween_tab import start
-from tests.support import GONE, FakeEmacsclient, HcCore, answer, lead_tab, wait_for
+from tests.support import (GONE, FakeEmacsclient, HcCore, answer, lead_tab, read_lossily,
+                           wait_for)
 
 def running_chat() -> list[dict[str, Any]]:
     """Return the fake Emacs's answers for a running chat: a stop makes it
@@ -33,12 +33,12 @@ def open_tab(hc_core: HcCore, fake: FakeEmacsclient) -> str:
     return address
 
 
-def note(log: Path) -> str | None:
+def note(log: LocalPath) -> str | None:
     """Return what hc typed into the parent once it holds a whole note, else None.
 
     The Enter hc presses after the note is left out.
     """
-    text = log.read_text(errors="replace").strip() if log.exists() else ""
+    text = read_lossily(log).strip() if log.exists() else ""
     return text if text.endswith("</hc>") else None
 
 
@@ -64,11 +64,11 @@ def test_hc_interrupt_stops_the_turn(
 
 
 def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: rule-success.KillClosesTheChat
     # obligation: rule-success.TellTheParent
-    log = tmp_path / "lead.log"
+    log = tmp / "lead.log"
     _, lead = lead_tab(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
     result = json.loads(hc_core.hc("kill", "--json", address))
@@ -83,7 +83,7 @@ def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
 
 
 def test_the_end_of_the_chat_reaches_the_parent(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: rule-success.ClosingTheChatEndsItsHerdrTab
     # obligation: rule-success.TellTheParent
@@ -94,7 +94,7 @@ def test_the_end_of_the_chat_reaches_the_parent(
     # obligation: rule-failure.AcceptTypedMessage.1
     # obligation: surface-provides.HerdrTabForAgents
     # obligation: transition-terminal.HerdrTab.status
-    log = tmp_path / "lead.log"
+    log = tmp / "lead.log"
     _, lead = lead_tab(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
     got = hc_core.get(address)

@@ -12,10 +12,10 @@ missing.
 import os
 import shlex
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
+from plumbum import LocalPath, local
 
 from tests.contract.test_goatbetween_send import open_tab
 from tests.live.eca_server import ECA, EcaServer
@@ -26,19 +26,19 @@ MODULE = REPO / "goatbetween" / "eca-module" / "gm_eca_herdr.clj"
 
 def require_eca() -> None:
     """Skip when there is no ECA server."""
-    if not Path(ECA).exists():
+    if not local.path(ECA).exists():
         pytest.skip(f"no ECA server at {ECA}")
 
 
 @pytest.fixture
-def eca_server(hc_core: HcCore, tmp_path: Path) -> Iterator[EcaServer]:
+def eca_server(hc_core: HcCore, tmp: LocalPath) -> Iterator[EcaServer]:
     """A real ECA server with the module, reaching the throwaway core.
 
     It runs as if Emacs were started in a herdr tab of that core (t99), whose
     identity a chat with no herdr tab of its own must not take.
     """
     require_eca()
-    with EcaServer(tmp_path / "eca", MODULE, {
+    with EcaServer(tmp / "eca", MODULE, {
             "HC_SOCKET": hc_core.socket,
             "HC_TERMINAL_ID": "t99", "HC_TERMINAL_SOCKET": hc_core.socket}) as server:
         yield server
@@ -65,7 +65,7 @@ def test_a_chat_without_a_tab_runs_its_commands_as_no_tab(
     assert eca_server.command("c2", "/hc-tab") == "HC_TERMINAL_ID= HC_TERMINAL_SOCKET="
 
 
-def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
+def chat_start_hook(command: str, out: LocalPath) -> dict[str, Any]:
     """ECA hooks that run `command` as each chat starts, its output going to `out`."""
     return {"chat-commands": {"type": "chatStart", "actions": [
         {"type": "shell", "shell": f"{{ {command}; }} > {shlex.quote(str(out))} 2>&1"}]}}
@@ -80,16 +80,16 @@ def chat_start_hook(command: str, out: Path) -> dict[str, Any]:
      "herdr tab t1 has no eca.socket label"),
 ], ids=["hc fails", "hc prints no JSON", "tab has no socket label"])
 def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
-    tmp_path: Path, fake_hc: str, why: str,
+    tmp: LocalPath, fake_hc: str, why: str,
 ) -> None:
     # obligation: rule-success.RefuseToSendWhenTheHerdrTabIsUnknown
     """Its hc commands fail and say why; its other commands still run."""
     require_eca()
-    (tmp_path / "bin").mkdir()
-    script(tmp_path / "bin" / "hc", f"#!/bin/sh\n{fake_hc}\n")
-    out = tmp_path / "chat-commands.out"
+    (tmp / "bin").mkdir()
+    script(tmp / "bin" / "hc", f"#!/bin/sh\n{fake_hc}\n")
+    out = tmp / "chat-commands.out"
     with EcaServer(
-        tmp_path / "eca", MODULE, {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        tmp / "eca", MODULE, {"PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"},
         hooks=chat_start_hook('hc send t1 hi; echo "hc: $?"; echo "other: ran"', out),
     ) as server:
         shown = server.command("c3", "/hc-tab")

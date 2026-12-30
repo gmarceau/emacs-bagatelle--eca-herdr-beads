@@ -8,8 +8,9 @@ in test_subagent_eca.py.
 
 import json
 import time
-from pathlib import Path
 from typing import Any
+
+from plumbum import LocalPath
 
 from tests.contract.test_goatbetween_tab import start
 from tests.support import (Background, FakeEmacsclient, HcCore, answer, lead_tab, wait_for,
@@ -70,7 +71,7 @@ def test_the_screen_is_the_status_line_and_the_draft(
 
 
 def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: surface-guarantee.HerdrTabForAgents.WaitFollowsTheTurn
     # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
@@ -95,7 +96,7 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     # A plain wait started now by another caller follows the queued
     # prompt's turn.  (The same caller's wait would follow its send's turn.)
     # hc tags a send with its sender only once the sender reported a status.
-    _, other = lead_tab(hc_core, tmp_path / "other.log")
+    _, other = lead_tab(hc_core, tmp / "other.log")
     later = Background(lambda: json.loads(other.hc("wait", "--json", address)))
     time.sleep(0.5)
     assert later.running()

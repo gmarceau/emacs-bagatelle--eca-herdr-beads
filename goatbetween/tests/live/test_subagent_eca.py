@@ -10,36 +10,37 @@ tagged with the subagent's herdr tab.
 
 import json
 import shutil
-from pathlib import Path
+
+from plumbum import LocalPath
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.contract.test_goatbetween_identity import as_the_chat
 from tests.live.test_goatbetween_send import finish_turn, prompts
 from tests.support import (GOATBETWEEN, PRELUDE, HcCore, first_message, lead_tab,
-                           wait_for, wait_until)
+                           read_lossily, wait_for, wait_until)
 
 REPORT = "REPORT: done — the tests pass"
 TASK = "dotfiles-x: run the tests"
 
 
 def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(
-    hc_core: HcCore, emacs_daemon: Emacs, tmp_path: Path,
+    hc_core: HcCore, emacs_daemon: Emacs, tmp: LocalPath,
 ) -> None:
     # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: rule-success.AttachToNewChat
     # obligation: rule-entity-creation.AcceptMessage.1
     assert emacs_daemon.socket is not None
-    emacs_daemon.eval(f'(fake-eca-add-session "{tmp_path}")')
+    emacs_daemon.eval(f'(fake-eca-add-session "{tmp}")')
     body = PRELUDE.read_text()
     hc_core.add_template(
         "subagent-eca", GOATBETWEEN, "--new", "--interval", "0.2",
         "--emacsclient", shutil.which("emacsclient") or "emacsclient",
         "--socket", emacs_daemon.socket, body=body)
-    log = tmp_path / "lead.log"
+    log = tmp / "lead.log"
     lead, as_lead = lead_tab(hc_core, log)
 
     run = json.loads(as_lead.hc("run", "--bg", "--json", "--name", "w1",
-                                "--cwd", str(tmp_path), "subagent-eca", TASK))
+                                "--cwd", str(tmp), "subagent-eca", TASK))
     assert run["first_message"]["sent"] is True
     worker = str(run["address"])
     chat_id = hc_core.get(worker)["labels"]["eca.chat"]
@@ -49,6 +50,6 @@ def test_a_task_sent_to_a_subagent_eca_tab_comes_back_as_a_report(
 
     as_the_chat(hc_core, chat_id).send(lead, REPORT)
     wait_until(lambda: f'<hc from="{worker} w1">{REPORT}</hc>'
-               in log.read_text(errors="replace"), timeout=15)
+               in read_lossily(log), timeout=15)
     finish_turn(emacs_daemon, chat_id)
     wait_for(lambda: hc_core.find("w1", "idle"), timeout=10)

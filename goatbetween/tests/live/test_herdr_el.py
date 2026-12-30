@@ -13,10 +13,10 @@ import json
 import os
 import shutil
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
+from plumbum import LocalPath, local
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.conftest import throwaway_core
@@ -47,16 +47,16 @@ def herdr_emacs() -> Iterator[Emacs]:
 
 
 @pytest.fixture
-def goat_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def goat_bin(tmp_path_factory: pytest.TempPathFactory) -> LocalPath:
     """A directory for `eca-herdr-goatbetween`: the goatbetween, aimed at the test's Emacs.
 
     The Emacs socket is filled in by `aim`; herdr.el runs the program by
     its name alone, so it reaches the test's Emacs through this wrapper.
     """
-    return tmp_path_factory.mktemp("goatbin")
+    return local.path(str(tmp_path_factory.mktemp("goatbin")))
 
 
-def aim(goat_bin: Path, emacs: Emacs) -> None:
+def aim(goat_bin: LocalPath, emacs: Emacs) -> None:
     """Write the wrapper in GOAT_BIN that runs the goatbetween against EMACS."""
     assert emacs.socket is not None
     script(goat_bin / HARNESS,
@@ -66,7 +66,7 @@ def aim(goat_bin: Path, emacs: Emacs) -> None:
 
 
 @pytest.fixture
-def goat_core(goat_bin: Path) -> Iterator[HcCore]:
+def goat_core(goat_bin: LocalPath) -> Iterator[HcCore]:
     """A throwaway hc core with `goat_bin` first on its PATH."""
     with throwaway_core(PATH=f"{goat_bin}:{os.environ.get('PATH', '')}") as core:
         yield core
@@ -97,10 +97,10 @@ def test_herdr_el_lists_a_goatbetween_tab_and_sends_to_it(
 
 
 def test_herdr_el_starts_and_resumes_eca_chats(
-    goat_bin: Path, goat_core: HcCore, herdr_emacs: Emacs, tmp_path: Path,
+    goat_bin: LocalPath, goat_core: HcCore, herdr_emacs: Emacs, tmp: LocalPath,
 ) -> None:
     aim(goat_bin, herdr_emacs)
-    project = tmp_path.resolve()
+    project = tmp.resolve()
     herdr_emacs.eval(f'(fake-eca-add-session "{project}")')
     start = (f'(herdr-agent-session-terminal (herdr-agent-start "{HARNESS}" nil'
              f' :project-root "{project}" :attach nil))')

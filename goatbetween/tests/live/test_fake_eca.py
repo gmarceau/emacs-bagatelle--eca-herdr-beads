@@ -11,8 +11,9 @@ server ($ECA) is missing.
 import json
 import time
 import uuid
-from pathlib import Path
 from typing import Any, Protocol
+
+from plumbum import LocalPath
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.eca_server import MODEL, EcaServer
@@ -103,21 +104,21 @@ def journey(server: Server) -> list[Any]:
 
 
 def test_the_fake_eca_server_answers_as_a_real_one(
-    emacs_daemon: Emacs, tmp_path: Path,
+    emacs_daemon: Emacs, tmp: LocalPath,
 ) -> None:
     require_eca()
     expected = [[], (False, None), ["Renamed"], (True, "Renamed"), (False, None)]
     assert journey(FakeServer(emacs_daemon)) == expected
-    with EcaServer(tmp_path / "eca", MODULE, {}) as real:
+    with EcaServer(tmp / "eca", MODULE, {}) as real:
         assert journey(RealServer(real)) == expected
 
 
-def test_a_real_servers_chat_list_dates_each_chat_in_milliseconds(tmp_path: Path) -> None:
+def test_a_real_servers_chat_list_dates_each_chat_in_milliseconds(tmp: LocalPath) -> None:
     """herdr.el's resume picker sorts closed chats by chat/list's updatedAt,
     which its unit tests take for milliseconds since the epoch, with the
     chat's id and title beside it."""
     require_eca()
-    with EcaServer(tmp_path / "eca", MODULE, {}) as real:
+    with EcaServer(tmp / "eca", MODULE, {}) as real:
         server = RealServer(real)
         chat = server.new_chat()
         before = time.time() * 1000

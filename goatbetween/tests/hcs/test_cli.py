@@ -2,7 +2,7 @@
 
 Scope: ``main``/plumbum dispatch plus the ``launch`` and ``finish``
 branches. The ``hcs`` fixture loads a fresh module per test and the autouse
-fixture points HOME at tmp_path. Tests never spawn the real ``hc`` binary:
+fixture points HOME at `tmp`. Tests never spawn the real ``hc`` binary:
 they monkeypatch module attributes (herdr.hc, herdr.write_template, herdr.space)
 with recording stubs. hc error JSON always has the shape
 ``{'error': {'kind': ..., 'message': ...}}``; usage errors exit with code 2.
@@ -11,17 +11,15 @@ through hcs.outcome, as main does, for what the user would see.
 """
 
 import inspect
-import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 
-from plumbum import CommandNotFound, cli, local
+from plumbum import CommandNotFound, LocalPath, cli, local
 
 from eca_herdr_goatbetween import bd, harness, herdr
 from eca_herdr_goatbetween.chat import ChatError, Choices
@@ -157,20 +155,19 @@ def test_skill_prints_skill_md_without_frontmatter(
         hcs.main(["hcs", "--skill"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    skill_md = (Path(hcs.HERE) / "SKILL.md").read_text()
+    skill_md = (local.path(hcs.HERE) / "SKILL.md").read_text()
     assert out.startswith("# Subagents run in herdr tabs")
     assert "name: eca-herdr" not in out
     assert skill_md.endswith(out)
 
 
-def test_skill_through_a_symlink(tmp_path: Path) -> None:
+def test_skill_through_a_symlink(tmp: LocalPath) -> None:
     """Run as a symlink (as on PATH), hcs still finds the SKILL.md beside its real file."""
-    link = tmp_path / "hcs"
+    link = tmp / "hcs"
     link.symlink_to(HCS_PATH)
-    done = subprocess.run([sys.executable, str(link), "--skill"],
-                          capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("# Subagents run in herdr tabs")
+    code, out, err = local[sys.executable][link, "--skill"].run(retcode=None)
+    assert code == 0, err
+    assert out.startswith("# Subagents run in herdr tabs")
 
 
 BAD_ARGV = [
@@ -345,7 +342,7 @@ RUN_CALL = ("run", "--bg", "--name", "bd-1", "--cwd", "/tmp/proj",
 
 def test_launch_hc_error_prints_failed(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    tmp: LocalPath,
 ) -> None:
     """A hc run error reports 'launch failed'; no files are written anywhere."""
     run = run_launch(hcs, monkeypatch, capsys,
@@ -353,12 +350,12 @@ def test_launch_hc_error_prints_failed(
     assert run.out == "bd-1: launch failed: herdr says no\n"
     assert run.hc.calls == [RUN_CALL]
     assert run.written == ["subagent-claude"]
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp.iterdir()) == []
 
 
 def test_launch_claude_sent_prints_started(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    tmp: LocalPath,
 ) -> None:
     """A sent message means plain 'started', with hc run the only hc call and
     no state kept on disk (the herdr tab's name and template are its state)."""
@@ -367,7 +364,7 @@ def test_launch_claude_sent_prints_started(
     assert run.out == "bd-1: started a1 as claude\n"
     assert run.returned == 0
     assert len(run.hc.calls) == 1
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp.iterdir()) == []
     assert run.claimed == [("/tmp/proj", "bd-1")]
 
 
@@ -498,12 +495,12 @@ def test_finish_says_a_terminal_hc_cannot_get_and_goes_on(
 
 def test_finish_stops_when_the_focus_cannot_be_told(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    tmp: LocalPath,
 ) -> None:
     """A Herdr view that can't be read: closing a live herdr tab might close
     the one the user reads, so nothing more is closed; done exits 2."""
-    view = tmp_path / ".config" / "herdr-app" / "view.json"
-    view.parent.mkdir(parents=True)
+    view = tmp / ".config" / "herdr-app" / "view.json"
+    view.parent.mkdir()
     view.write_text("{not json")
     fake_hc = FakeHC({"get": {"state": "live", "address": "t1"}})
     monkeypatch.setattr(herdr, "hc", fake_hc)
@@ -584,7 +581,7 @@ def test_every_template_has_the_same_protocol(hcs: ModuleType) -> None:
     open, the report goes on it, and the REPORT line is sent to the parent by
     hc send. hc appends the task (the child's name and bead) after it."""
     prelude = "\n".join(PRELUDE_LINES) + "\n"
-    assert (Path(hcs.HERE) / "prelude.md").read_text() == prelude
+    assert (local.path(hcs.HERE) / "prelude.md").read_text() == prelude
     for child in (harness.Child(), harness.Child("claude", "opus", "medium", "allium:tend"),
                   harness.Child("eca", "m", "", "plan")):
         assert harness.template_text(child) == (
@@ -628,32 +625,32 @@ def test_a_command_quotes_what_the_shell_would_split(hcs: ModuleType) -> None:
         "claude --permission-mode auto --model 'my model; rm'"
 
 
-def templates_dir(home: Path) -> Path:
+def templates_dir(home: LocalPath) -> LocalPath:
     return home / ".config" / "herdr-core" / "templates"
 
 
-def test_write_template_writes_the_file_hc_reads(hcs: ModuleType, tmp_path: Path) -> None:
+def test_write_template_writes_the_file_hc_reads(hcs: ModuleType, tmp: LocalPath) -> None:
     """With no templates folder yet: made, and the file holds the text, alone."""
     child = harness.Child("claude", "sonnet")
     herdr.write_template(child.template(), harness.template_text(child))
-    assert [p.name for p in templates_dir(tmp_path).iterdir()] == ["subagent-claude-sonnet.md"]
-    assert (templates_dir(tmp_path) / "subagent-claude-sonnet.md").read_text() == \
+    assert [p.name for p in templates_dir(tmp).iterdir()] == ["subagent-claude-sonnet.md"]
+    assert (templates_dir(tmp) / "subagent-claude-sonnet.md").read_text() == \
         harness.template_text(child)
 
 
 @pytest.mark.parametrize("dangling", [False, True])
 def test_write_template_replaces_an_old_link_without_writing_through_it(
-    hcs: ModuleType, tmp_path: Path, dangling: bool,
+    hcs: ModuleType, tmp: LocalPath, dangling: bool,
 ) -> None:
     """An older hcs linked its template files into hc's folder: the link is
     replaced by a plain file, and the file it pointed to (an old checkout's
     template) is left as it was; a dangling link is replaced too."""
-    old = tmp_path / "old-checkout" / "subagent-claude-opus.md"
+    old = tmp / "old-checkout" / "subagent-claude-opus.md"
     old.parent.mkdir()
     if not dangling:
         old.write_text("old template\n")
-    templates_dir(tmp_path).mkdir(parents=True)
-    dest = templates_dir(tmp_path) / "subagent-claude-opus.md"
+    templates_dir(tmp).mkdir()
+    dest = templates_dir(tmp) / "subagent-claude-opus.md"
     dest.symlink_to(old)
     child = harness.Child("claude", "opus")
     herdr.write_template(child.template(), harness.template_text(child))
@@ -662,42 +659,42 @@ def test_write_template_replaces_an_old_link_without_writing_through_it(
     assert old.exists() is not dangling
     if not dangling:
         assert old.read_text() == "old template\n"
-    assert sorted(p.name for p in templates_dir(tmp_path).iterdir()) == ["subagent-claude-opus.md"]
+    assert sorted(p.name for p in templates_dir(tmp).iterdir()) == ["subagent-claude-opus.md"]
 
 
-def test_write_template_overwrites_a_stale_file(hcs: ModuleType, tmp_path: Path) -> None:
+def test_write_template_overwrites_a_stale_file(hcs: ModuleType, tmp: LocalPath) -> None:
     """An edited prelude reaches hc at the next launch."""
-    templates_dir(tmp_path).mkdir(parents=True)
-    (templates_dir(tmp_path) / "subagent-claude.md").write_text("stale\n")
+    templates_dir(tmp).mkdir()
+    (templates_dir(tmp) / "subagent-claude.md").write_text("stale\n")
     herdr.write_template(harness.Child().template(), harness.template_text(harness.Child()))
-    assert (templates_dir(tmp_path) / "subagent-claude.md").read_text() == \
+    assert (templates_dir(tmp) / "subagent-claude.md").read_text() == \
         harness.template_text(harness.Child())
 
 
 @pytest.mark.usefixtures("launch_env")
 def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp: LocalPath,
 ) -> None:
     """hcs launch on the host, with hc's folder still holding an older hcs's
     links (subagent.md, subagent-opus.md, ...): the launch writes its own
     template beside them and starts the bead; the old links are not touched."""
-    old = tmp_path / "subagent.md"
+    old = tmp / "subagent.md"
     old.write_text("old template\n")
-    templates_dir(tmp_path).mkdir(parents=True)
-    (templates_dir(tmp_path) / "subagent.md").symlink_to(old)
+    templates_dir(tmp).mkdir()
+    (templates_dir(tmp) / "subagent.md").symlink_to(old)
     fake_hc = FakeHC([{"address": "a1", "first_message": {"sent": True}}])
     monkeypatch.setattr(herdr, "hc", fake_hc)
     assert launch(hcs, ["bd-1"], "/tmp/proj", {}) == 0
-    dest = templates_dir(tmp_path) / "subagent-claude.md"
+    dest = templates_dir(tmp) / "subagent-claude.md"
     assert not dest.is_symlink() and dest.read_text() == harness.template_text(harness.Child())
-    assert (templates_dir(tmp_path) / "subagent.md").is_symlink()
+    assert (templates_dir(tmp) / "subagent.md").is_symlink()
     assert old.read_text() == "old template\n"
     assert fake_hc.calls == [RUN_CALL]
 
 
 @pytest.mark.usefixtures("launch_env")
 def test_launch_on_a_machine_pushes_the_generated_template(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp: LocalPath,
 ) -> None:
     """--on writes the generated text with hc file write, and leaves the
     host's templates folder alone."""
@@ -709,7 +706,7 @@ def test_launch_on_a_machine_pushes_the_generated_template(
     [(args, stdin)] = [call for call in run.calls if call[0][:3] == ["hc", "file", "write"]]
     assert args[-2:] == [".config/herdr-core/templates/subagent-claude-sonnet.md", "--json"]
     assert stdin == harness.template_text(child)
-    assert not templates_dir(tmp_path).exists()
+    assert not templates_dir(tmp).exists()
 
 
 # ------------------------- checking the choices first -------------------------
@@ -727,30 +724,32 @@ def test_claude_agents_lists_the_names_hc_exec_prints(
     assert call[:4] == ("exec", "--on", "vm", "sh") and call[-2:] == ("sh", "/w")
 
 
+def claude_agents_sh(home: LocalPath, project: LocalPath) -> str:
+    """Run harness.CLAUDE_AGENTS_SH on `project` as sh does, in an environment
+    with only HOME (`home`) and a bare PATH; return what it prints."""
+    return str(local["env"]["-i", f"HOME={home}", "PATH=/usr/bin:/bin",
+                             "sh", "-c", harness.CLAUDE_AGENTS_SH, "sh", project]())
+
+
 def test_claude_agents_sh_finds_home_project_and_plugin_agents(
-    hcs: ModuleType, tmp_path: Path,
+    hcs: ModuleType, tmp: LocalPath,
 ) -> None:
     """The real listing script, by sh, on a fake home and project."""
-    home, project = tmp_path / "home", tmp_path / "proj"
+    home, project = tmp / "home", tmp / "proj"
     for folder, name, text in [
         (home / ".claude" / "agents", "a.md", "---\nname: reviewer\nmodel: opus\n---\nname: no\n"),
         (project / ".claude" / "agents", "b.md", "---\nname: tester\n---\n"),
         (home / ".claude" / "plugins" / "cache" / "mkt" / "allium" / "3.17.0" / "agents",
          "tend.md", "---\nname: tend\n---\n"),
     ]:
-        folder.mkdir(parents=True)
+        folder.mkdir()
         (folder / name).write_text(text)
-    out = subprocess.run(["sh", "-c", harness.CLAUDE_AGENTS_SH, "sh", str(project)],
-                         env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
-                         capture_output=True, text=True, check=True)
-    assert sorted(out.stdout.split()) == ["allium:tend", "reviewer", "tester"]
+    out = claude_agents_sh(home, project)
+    assert sorted(out.split()) == ["allium:tend", "reviewer", "tester"]
 
 
-def test_claude_agents_sh_with_no_agents_prints_nothing(hcs: ModuleType, tmp_path: Path) -> None:
-    out = subprocess.run(["sh", "-c", harness.CLAUDE_AGENTS_SH, "sh", str(tmp_path)],
-                         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
-                         capture_output=True, text=True, check=True)
-    assert out.stdout == ""
+def test_claude_agents_sh_with_no_agents_prints_nothing(hcs: ModuleType, tmp: LocalPath) -> None:
+    assert claude_agents_sh(tmp, tmp) == ""
 
 
 @pytest.mark.parametrize("child, on, why", [
@@ -854,10 +853,10 @@ def test_a_bead_whose_ecas_lists_cannot_be_had_is_refused(
 
 def test_a_bead_whose_emacsclient_is_missing_is_refused_saying_so(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    tmp: LocalPath,
 ) -> None:
     """plumbum's own CommandNotFound for emacsclient, in hcs's words."""
-    with local.env(PATH=str(tmp_path)):
+    with local.env(PATH=str(tmp)):
         run = run_launch(hcs, monkeypatch, capsys, given={"harness": "eca", "model": "m1"},
                          replies=[])
     assert run.out == ("bd-1: refused: cannot ask ECA which models and agents it has: "
@@ -1301,20 +1300,20 @@ def test_claim_says_why_it_failed_in_one_line(
     assert str(err.value) == why
 
 
-def test_claim_without_bd_says_so(hcs: ModuleType, tmp_path: Path) -> None:
+def test_claim_without_bd_says_so(hcs: ModuleType, tmp: LocalPath) -> None:
     """No bd on PATH: plumbum's own CommandNotFound, said in hcs's words."""
-    with local.env(PATH=str(tmp_path)), pytest.raises(CommandNotFound) as err:
-        bd.claim(str(tmp_path), "b1", 60)
+    with local.env(PATH=str(tmp)), pytest.raises(CommandNotFound) as err:
+        bd.claim(str(tmp), "b1", 60)
     assert hcs.describe(err.value) == "bd not found on PATH"
 
 
 def test_a_cwd_this_host_does_not_have_refuses_the_bead_in_words(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
+    tmp: LocalPath,
 ) -> None:
     """The real bd.read_bead, in a --cwd that is not there: no traceback."""
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    missing = str(tmp_path / "nowhere")
+    missing = str(tmp / "nowhere")
     assert launch(hcs, ["zz-1"], missing, {}) == 1
     assert capsys.readouterr().out == \
         f"zz-1: refused: cannot read its bead: No such file or directory: {missing}\n"

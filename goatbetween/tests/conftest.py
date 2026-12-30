@@ -4,12 +4,18 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path  # pytest's tmp_path, which the tmp fixture wraps
 
 import pytest
-from plumbum import colors, local
+from plumbum import LocalPath, colors, local
 
 from tests.support import HC, TESTS, FakeEmacsclient, HcCore
+
+
+@pytest.fixture
+def tmp(tmp_path: Path) -> LocalPath:
+    """pytest's `tmp_path`, as a plumbum path."""
+    return local.path(str(tmp_path))
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +27,7 @@ def no_color(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def fake_emacsclient(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp: LocalPath, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[FakeEmacsclient]:
     """A fake emacsclient that records its calls and serves scripted answers.
 
@@ -30,10 +36,10 @@ def fake_emacsclient(
     """
     fake = FakeEmacsclient(
         path=str(TESTS / "fake-emacsclient"),
-        log=tmp_path / "emacsclient-calls.jsonl",
-        answers_file=tmp_path / "emacsclient-answers.json",
+        log=tmp / "emacsclient-calls.jsonl",
+        answers_file=tmp / "emacsclient-answers.json",
     )
-    fake.answers_file.write_text("[]")
+    fake.reset()
     settings = fake.env()
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
@@ -53,7 +59,7 @@ def throwaway_core(**extra_env: str) -> Iterator[HcCore]:
     """
     # A Unix socket path must stay under 104 bytes on macOS, so the
     # core's files go in a fresh private directory under /private/tmp.
-    root = Path(tempfile.mkdtemp(prefix="hcgb.", dir="/private/tmp"))
+    root = local.path(tempfile.mkdtemp(prefix="hcgb.", dir="/private/tmp"))
     env = {
         "HOME": str(root / "home"),
         "XDG_STATE_HOME": str(root / "state"),
@@ -67,7 +73,7 @@ def throwaway_core(**extra_env: str) -> Iterator[HcCore]:
         **extra_env,
     }
     for name in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
-        Path(env[name]).mkdir()
+        local.path(env[name]).mkdir()
     core = HcCore(socket=env["HC_SOCKET"], env=env)
     try:
         core.hc("server", "start")
@@ -75,7 +81,7 @@ def throwaway_core(**extra_env: str) -> Iterator[HcCore]:
     finally:
         with local.env(**env):
             local[HC]["server", "stop"].run(retcode=None)
-        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(str(root), ignore_errors=True)
 
 
 @pytest.fixture

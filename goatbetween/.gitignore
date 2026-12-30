@@ -2,3 +2,5 @@
 __pycache__/
 .mypy_cache/
 src/eca_herdr_goatbetween/config/local.yml
+.pytest_cache/
+.rstest_cache/

@@ -7,16 +7,14 @@ space and the saved sessions are stubbed too. resume raises when it
 refuses: `resumed` runs it through hcs.outcome, as main does."""
 
 import os
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
-from plumbum import local
+from plumbum import LocalPath, local
 
 from eca_herdr_goatbetween import bd, harness, herdr, sessions
 from eca_herdr_goatbetween.errors import HcFailed
@@ -170,21 +168,20 @@ def test_resume_command_line(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -
     (harness.Child(model="opus"), "claude --permission-mode auto --model opus --resume 0b5e-55"),
     (harness.Child(harness="eca"), f"{harness.GOATBETWEEN} 0b5e-55"),
 ])
-def test_resume_command_reads_the_label(tmp_path: Path, child: harness.Child,
+def test_resume_command_reads_the_label(tmp: LocalPath, child: harness.Child,
                                         expected: str) -> None:
     """The resume template's command, run by sh as hc runs it, finds the
     session id in its herdr tab's label: a fake hc prints the terminal,
     and fake claude and goatbetween print their words."""
     for program in ("claude", harness.GOATBETWEEN):
-        fake = tmp_path / program
+        fake = tmp / program
         fake.write_text(f'#!/bin/sh\necho {program} "$@"\n')
         fake.chmod(0o755)
-    (tmp_path / "hc").write_text(
+    (tmp / "hc").write_text(
         '#!/bin/sh\n[ "$1 $2 $3" = "get t7 --json" ] || exit 9\n'
         'echo \'{"address":"t7","labels":{"herdr.space":"s1","hcs.resume":"0b5e-55",'
         '"herdr.tab":"tab-bd-1"},"state":"live"}\'\n')
-    (tmp_path / "hc").chmod(0o755)
-    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "HC_TERMINAL_ID": "t7"}
-    ran = subprocess.run(["sh", "-c", child.resume_command()], env=env, capture_output=True,
-                         text=True, check=True)
-    assert ran.stdout.strip() == expected
+    (tmp / "hc").chmod(0o755)
+    resume = local["sh"]["-c", child.resume_command()].with_env(
+        PATH=f"{tmp}:{os.environ['PATH']}", HC_TERMINAL_ID="t7")
+    assert resume().strip() == expected

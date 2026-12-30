@@ -63,8 +63,12 @@ def test_the_tab_is_titled_with_the_chat_and_follows_a_rename(
     """herdr.el labels a herdr tab with no name by its title (dotfiles-5px.20)."""
     fake_emacsclient.answer_chat("Fix the tests", "idle")
     unnamed = start(hc_core, fake_emacsclient, name=None)
-    wait_until(lambda: hc_core.get(unnamed)["title"] == "Fix the tests", timeout=10)
-    assert hc_core.get(unnamed)["name"] is None
+    # Its first report, not its title: the herdr tab is titled before it
+    # finds the chat, and a rename that comes while it is still looking
+    # would not be a rename.
+    wait_until(lambda: hc_core.get(unnamed)["status"] is not None, timeout=10)
+    assert (hc_core.get(unnamed)["name"], hc_core.get(unnamed)["title"]) == (
+        None, "Fix the tests")
 
     fake_emacsclient.answer_chat("Fixed", "idle")
     wait_until(lambda: hc_core.get(unnamed)["title"] == "Fixed", timeout=10)

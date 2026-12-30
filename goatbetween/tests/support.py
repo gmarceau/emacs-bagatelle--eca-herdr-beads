@@ -14,11 +14,10 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal
 
 import pydash as py_
-from plumbum import ProcessExecutionError, local
+from plumbum import LocalPath, ProcessExecutionError, local
 
 from eca_herdr_goatbetween import config, herdr
 from eca_herdr_goatbetween.chat import Chats, ChatState
@@ -26,7 +25,7 @@ from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.osc import report
 from eca_herdr_goatbetween.state import Goatbetween
 
-TESTS = Path(__file__).resolve().parent
+TESTS = local.path(__file__).resolve().dirname
 REPO = TESTS.parent.parent
 HC = os.environ.get("HC", "hc")
 # The goatbetween's settings as shipped (config/default.yml), and local.yml
@@ -48,8 +47,8 @@ SKILL = REPO / "skills" / "eca-herdr"
 PRELUDE = SKILL / "prelude.md"
 # The console scripts of this checkout, installed (editable) next to the
 # Python that runs the tests: never the ones on PATH.
-GOATBETWEEN = str(Path(sys.executable).parent / "eca-herdr-goatbetween")
-HCS = Path(sys.executable).parent / "hcs"
+GOATBETWEEN = str(local.path(sys.executable).dirname / "eca-herdr-goatbetween")
+HCS = local.path(sys.executable).dirname / "hcs"
 
 
 def env_flag(name: str) -> bool:
@@ -67,7 +66,20 @@ def b64_json(obj: object) -> str:
     return '"' + b64(json.dumps(obj)) + '"'
 
 
-def script(path: Path, text: str) -> str:
+def read_lossily(path: LocalPath) -> str:
+    """Return the text of the file `path`, as UTF-8, with any byte that is not
+    replaced (a log of a terminal may cut a character in two)."""
+    return path.read_bytes().decode("utf-8", errors="replace")
+
+
+def write_atomically(path: LocalPath, text: str) -> None:
+    """Write `text` to the file `path` in one step: a reader sees the old text or the new."""
+    staged = path.with_name(f".{path.name}.new")
+    staged.write_text(text)
+    staged.move(path)
+
+
+def script(path: LocalPath, text: str) -> str:
     """Write `text` to `path` as a program; return the path."""
     path.write_text(text)
     path.chmod(0o755)
@@ -91,8 +103,8 @@ class FakeEmacsclient:
     """The fake emacsclient: its path, the calls it got, the answers it gives."""
 
     path: str
-    log: Path
-    answers_file: Path
+    log: LocalPath
+    answers_file: LocalPath
 
     def env(self) -> dict[str, str]:
         """The environment variables that point the fake emacsclient at its files."""
@@ -141,8 +153,12 @@ class FakeEmacsclient:
                          {"live": True, "title": title, "status": status})
 
     def set_answers(self, answers: list[dict[str, Any]]) -> None:
-        """Replace all answers with `answers`, in the answers file's format."""
-        self.answers_file.write_text(json.dumps(answers))
+        """Replace all answers with `answers`, in the answers file's format.
+
+        In one step: the fake emacsclient, which may be running, reads
+        either the old answers or the new ones.
+        """
+        write_atomically(self.answers_file, json.dumps(answers))
 
     def answer_chat(self, title: str | None, status: str = "idle", turns: int = 0) -> None:
         """Answer, from now on, as Emacs with the one chat c1.
@@ -152,19 +168,19 @@ class FakeEmacsclient:
         submit is queued unless the chat is idle; a stop stops a chat
         that is not idle; a close kills a live chat's buffer.
         """
-        self.reset()
-        self.answer_json("goatbetween-attach", {"chat_id": "c1"})
-        self.answer_json("goatbetween-submit", {"queued": status != "idle"})
-        self.answer_json("goatbetween-stop", {"stopped": status != "idle"})
-        self.answer_json("goatbetween-close", {"closed": title is not None}, then=GONE)
-        self.answer_json("goatbetween-status",
-                         {"live": False} if title is None
-                         else {"live": True, "title": title, "status": status,
-                               "turns": turns})
+        self.set_answers([
+            answer("goatbetween-attach", {"chat_id": "c1"}),
+            answer("goatbetween-submit", {"queued": status != "idle"}),
+            answer("goatbetween-stop", {"stopped": status != "idle"}),
+            answer("goatbetween-close", {"closed": title is not None}, then=GONE),
+            answer("goatbetween-status",
+                   {"live": False} if title is None
+                   else {"live": True, "title": title, "status": status, "turns": turns}),
+        ])
 
     def reset(self) -> None:
         """Forget every answer given so far."""
-        self.answers_file.write_text("[]")
+        self.set_answers([])
 
     def submitted(self) -> list[str]:
         """Return the texts goatbetween-submit got so far, decoded."""
@@ -326,8 +342,8 @@ class HcCore:
 
         The core runs a template's command with a shell, so each word is quoted.
         """
-        templates = Path(self.env["XDG_CONFIG_HOME"]) / "herdr-core" / "templates"
-        templates.mkdir(parents=True, exist_ok=True)
+        templates = local.path(self.env["XDG_CONFIG_HOME"]) / "herdr-core" / "templates"
+        templates.mkdir()
         (templates / f"{name}.md").write_text(
             f"---\nname: {name}\ndescription: test template {name}\n"
             f"command: {shlex.join(command)}\n---\n{body}")
@@ -350,7 +366,7 @@ with open(sys.argv[2], "ab") as log:
 """
 
 
-def lead_tab(hc_core: HcCore, log: Path) -> tuple[str, HcCore]:
+def lead_tab(hc_core: HcCore, log: LocalPath) -> tuple[str, HcCore]:
     """Start a herdr tab named lead that logs what it gets to `log`, as an agent would.
 
     Return its address and hc as run from inside it.

@@ -49,9 +49,13 @@ run seldom for another reason:
 Run `integration-test` before a merge and after an update of hc, ECA or
 herdr.el.
 
-pytest runs 6 tests at a time (pytest-xdist). `task integration-test
+The pytest tests run with [rstest](https://github.com/KovantAI/rstest),
+a pytest-compatible runner, 6 at a time. `task integration-test
 WORKERS=2` runs 2, and `-n 0` after `--` runs one at a time, as `--pdb`
-needs. Arguments after `--` replace the task's default paths, so name a
+needs. rstest passes the pytest arguments it does not know on to pytest.
+It keeps each test's history in `goatbetween/.rstest_cache/`; it does not
+set aside a test that fails now and then (`auto-quarantine = 0` in
+`goatbetween/pyproject.toml`). Arguments after `--` replace the task's default paths, so name a
 path with them to stay in one layer.
 
 ### What the tests load

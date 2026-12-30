@@ -3,11 +3,10 @@ failure ends hcs: one line on stderr, exit 2; a bug, in a traceback
 (dotfiles-zzd)."""
 
 import sys
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 import pytest
-from plumbum import colors, local
+from plumbum import LocalPath, colors, local
 
 from eca_herdr_goatbetween import herdr
 from eca_herdr_goatbetween.errors import HcFailed, HerdrError
@@ -76,21 +75,21 @@ def test_a_failure_hcs_cannot_go_on_from_is_one_line_on_stderr_exit_2(
 
 
 def test_hc_not_on_path_is_one_line_on_stderr_exit_2(
-    hcs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    hcs: ModuleType, tmp: LocalPath, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """plumbum's own CommandNotFound, from the real run_hc: said, no traceback."""
-    with local.env(PATH=str(tmp_path)):
+    with local.env(PATH=str(tmp)):
         assert hcs.main(["hcs", "done", "x"]) == 2
     out, err = capsys.readouterr()
     assert (out, err) == ("", "hcs: hc not found on PATH\n")
 
 
 def test_hc_connect_past_its_timeout_is_one_line_on_stderr_exit_2(
-    hcs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    hcs: ModuleType, tmp: LocalPath, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The layout read past its timeout: plumbum's ProcessTimedOut, said."""
-    script(tmp_path / "hc", "#!/bin/sh\nexec /bin/sleep 5\n")
-    with local.env(PATH=str(tmp_path)):
+    script(tmp / "hc", "#!/bin/sh\nexec /bin/sleep 5\n")
+    with local.env(PATH=str(tmp)):
         assert hcs.outcome(lambda: herdr.herdr_layout(None, 0.2) and 0) == 2
     out, err = capsys.readouterr()
     assert (out, err) == ("", "hcs: hc gave no answer in time: hc connect\n")
@@ -144,10 +143,10 @@ def test_options_may_follow_the_bead_names(
 # ------------------------- which herdr tab is focused ------------------------
 
 
-def view(tmp_path: Path, text: str) -> None:
-    """Write Herdr's view.json under the test's $HOME (tmp_path)."""
-    path = tmp_path / ".config" / "herdr-app" / "view.json"
-    path.parent.mkdir(parents=True)
+def view(tmp: LocalPath, text: str) -> None:
+    """Write Herdr's view.json under the test's $HOME (`tmp`)."""
+    path = tmp / ".config" / "herdr-app" / "view.json"
+    path.parent.mkdir()
     path.write_text(text)
 
 
@@ -187,19 +186,19 @@ def layouts(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     ("tab-d", None, None),       # a mod pane: no terminal is focused
 ])
 def test_focused_terminal_is_the_shown_tabs_pane_in_the_layout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp: LocalPath, monkeypatch: pytest.MonkeyPatch,
     shown_tab: str, focused: str | None, machine: str | None,
 ) -> None:
     """Herdr's view.json since 2026-12: active is a space id, spaces maps each
     space to its selected tab; another space's tab does not count. The
     layout maps the focused pane's id to its terminal (dotfiles-axs)."""
     asked = layouts(monkeypatch)
-    view(tmp_path, VIEW.replace('"sp1": "tab-a"', f'"sp1": "{shown_tab}"'))
+    view(tmp, VIEW.replace('"sp1": "tab-a"', f'"sp1": "{shown_tab}"'))
     assert herdr.focused_terminal(1) == focused
     assert asked == [machine]
 
 
-def test_focused_terminal_without_a_view_is_none(tmp_path: Path) -> None:
+def test_focused_terminal_without_a_view_is_none(tmp: LocalPath) -> None:
     assert herdr.focused_terminal(1) is None
 
 
@@ -210,12 +209,12 @@ def test_focused_terminal_without_a_view_is_none(tmp_path: Path) -> None:
     VIEW.replace('"adopt:p:t1rp", "before"', '"p-gone", "before"'),
 ])
 def test_a_focus_hcs_cannot_follow_is_a_herdr_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str,
+    tmp: LocalPath, monkeypatch: pytest.MonkeyPatch, text: str,
 ) -> None:
     """The old shape (active an index into a list), ids that lead nowhere, or
     a pane the layout does not have: hcs can't tell which tab is focused,
     and says so."""
     layouts(monkeypatch)
-    view(tmp_path, text)
+    view(tmp, text)
     with pytest.raises(HerdrError, match="cannot tell which herdr tab is focused"):
         herdr.focused_terminal(1)

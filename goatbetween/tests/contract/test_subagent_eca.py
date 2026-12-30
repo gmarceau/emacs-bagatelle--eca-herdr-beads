@@ -10,13 +10,13 @@ the herdr tab never gets a chat, the core does not send the task and says so.
 """
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
+from plumbum import LocalPath
 
 from tests.support import (GOATBETWEEN, PRELUDE, FakeEmacsclient, HcCore, first_message,
-                           lead_tab, wait_until)
+                           lead_tab, read_lossily, wait_until)
 
 TASK = "dotfiles-x: do it"
 
@@ -37,7 +37,7 @@ def add_subagent_eca(hc_core: HcCore, fake: FakeEmacsclient) -> str:
     return body
 
 
-def run_subagent_eca(as_lead: HcCore, cwd: Path) -> dict[str, Any]:
+def run_subagent_eca(as_lead: HcCore, cwd: LocalPath) -> dict[str, Any]:
     """Run `hc run --bg subagent-eca TASK` from the lead; return hc's answer."""
     answer: dict[str, Any] = json.loads(as_lead.hc(
         "run", "--bg", "--json", "--name", "w1", "--cwd", str(cwd), "subagent-eca", TASK))
@@ -45,7 +45,7 @@ def run_subagent_eca(as_lead: HcCore, cwd: Path) -> dict[str, Any]:
 
 
 def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_caller(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: rule-success.AttachToNewChat
@@ -57,9 +57,9 @@ def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_call
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
     body = add_subagent_eca(hc_core, fake_emacsclient)
     assert body.strip().startswith("You are a subagent")
-    lead, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
+    lead, as_lead = lead_tab(hc_core, tmp / "lead.log")
 
-    worker = run_subagent_eca(as_lead, tmp_path)
+    worker = run_subagent_eca(as_lead, tmp)
     assert (worker["parent"], worker["template"]) == (lead, "subagent-eca")
     assert worker["first_message"]["sent"] is True
     assert fake_emacsclient.called("create") == 1
@@ -70,13 +70,13 @@ def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_call
 
 
 def test_nothing_is_reported_while_the_chat_is_created(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: rule-entity-creation.StartHerdrTab.1
     # obligation: entity-optional.HerdrTab.report
     fake_emacsclient.answer_new_chat(sleep=SLOW_CREATE)
     out = hc_core.hc(
-        "run", "--bg", "--json", "--name", "w1", "--cwd", str(tmp_path), "env",
+        "run", "--bg", "--json", "--name", "w1", "--cwd", str(tmp), "env",
         *fake_emacsclient.env_words(),
         GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "--interval", "0.2", "--new")
     address = json.loads(out)["address"]
@@ -94,7 +94,7 @@ def test_nothing_is_reported_while_the_chat_is_created(
     (None, "can't find socket"),
 ], ids=["refused", "emacs fails"])
 def test_a_chat_that_is_not_created_leaves_the_task_unsent_and_says_so(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
     refuse: dict[str, str] | None, said: str,
 ) -> None:
     # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
@@ -105,12 +105,12 @@ def test_a_chat_that_is_not_created_leaves_the_task_unsent_and_says_so(
     else:
         fake_emacsclient.answer("goatbetween-create", "", exit=1, stderr=said)
     add_subagent_eca(hc_core, fake_emacsclient)
-    lead, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
+    lead, as_lead = lead_tab(hc_core, tmp / "lead.log")
 
-    worker = run_subagent_eca(as_lead, tmp_path)
+    worker = run_subagent_eca(as_lead, tmp)
     # hc run exits 0 all the same: only first_message tells.
     assert worker["first_message"] == {"sent": False, "reason": "it exited before it was ready"}
     assert fake_emacsclient.submitted() == []
     assert said in hc_core.hc("read", worker["address"])
     wait_until(lambda: f"{worker['address']} w1 exited (exit 1)"
-               in (tmp_path / "lead.log").read_text(errors="replace"), timeout=10)
+               in read_lossily((tmp / "lead.log")), timeout=10)

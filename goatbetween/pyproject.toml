@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.15"
 dependencies = [
     "misty-config",
-    "plumbum>=1.9,<3",
+    "plumbum>=2,<3",
     "prompt-toolkit>=3.0.48",
     "pydantic>=2",
     "pydash>=8.1.0",
@@ -20,7 +20,7 @@ hcs = "eca_herdr_goatbetween.hcs:main"
 dev = [
     "pytest>=8",
     "mypy>=1.13",
-    "pytest-xdist>=3.9.0",
+    "rstest>=0.18.0",
 ]
 
 [build-system]
@@ -34,8 +34,12 @@ module-name = "eca_herdr_goatbetween"
 misty-config = { git = "https://github.com/gmarceau/misty-config-py", tag = "v0.3.0" }
 
 [tool.pytest.ini_options]
-addopts = "-p no:cacheprovider"
 testpaths = ["tests"]
+
+[tool.rstest]
+# A test that fails now and then fails the run: rstest would otherwise set
+# it aside, unseen, once it has flipped three times.
+auto-quarantine = 0
 
 [tool.mypy]
 strict = true

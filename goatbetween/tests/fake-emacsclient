@@ -34,8 +34,11 @@ if answers_file:
 for answer in answers:
     if answer.get("match", "") in expr:
         if "then" in answer:
-            with open(answers_file, "w") as f:
+            # In one step, as the tests write it: another call may be reading it.
+            staged = f"{answers_file}.{os.getpid()}"
+            with open(staged, "w") as f:
                 json.dump(answer["then"], f)
+            os.replace(staged, answers_file)
         time.sleep(answer.get("sleep", 0))
         sys.stdout.write(answer.get("stdout", "nil") + "\n")
         sys.stderr.write(answer.get("stderr", ""))

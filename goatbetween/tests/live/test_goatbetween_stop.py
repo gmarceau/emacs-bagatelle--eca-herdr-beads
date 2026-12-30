@@ -2,7 +2,8 @@
 
 import json
 import time
-from pathlib import Path
+
+from plumbum import LocalPath
 
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.live.test_goatbetween_resume import saved_chat, titles
@@ -44,14 +45,14 @@ def test_hc_interrupt_stops_the_turn_and_hc_kill_closes_the_chat(
 
 
 def test_a_tab_killed_while_its_chat_reopens_leaves_no_chat_open(
-    hc_core: HcCore, emacs_daemon: Emacs, tmp_path: Path,
+    hc_core: HcCore, emacs_daemon: Emacs, tmp: LocalPath,
 ) -> None:
     # obligation: rule-success.KillBeforeAttach
     # obligation: when-set.KillBeforeAttach.HerdrTab.outcome
     emacs_daemon.eval('(fake-eca-add-session "/w")')
     chat_id = saved_chat(emacs_daemon, "Reopening")
     # A file tells that it is reopening: Emacs may answer nothing meanwhile.
-    opening = tmp_path / "opening"
+    opening = tmp / "opening"
     # It takes 2 s, longer than hc's second before the SIGKILL.
     emacs_daemon.eval(
         "(advice-add 'eca-api-request-sync :before"

@@ -15,10 +15,13 @@ import queue
 import subprocess
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
-ECA = os.environ.get("ECA", str(Path.home() / ".emacs.d" / "eca" / "eca"))
+from plumbum import LocalPath, local
+
+from tests.support import read_lossily
+
+ECA = os.environ.get("ECA", str(local.env.expand("~/.emacs.d/eca/eca")))
 MODEL = "fake/m"
 CONFIG = {
     "providers": {"fake": {"api": "openai-chat", "url": "http://127.0.0.1:9", "key": "x",
@@ -31,15 +34,15 @@ class EcaServer:
     """`eca server` on workspace `root`, with the module `module`, the environment
     `env` and the hooks `hooks`."""
 
-    def __init__(self, root: Path, module: Path, env: dict[str, str],
+    def __init__(self, root: LocalPath, module: LocalPath, env: dict[str, str],
                  hooks: dict[str, Any] | None = None) -> None:
         self.root = root
-        root.mkdir(parents=True, exist_ok=True)
+        root.mkdir()
         (root / "config.json").write_text(json.dumps({**CONFIG, "hooks": hooks or {}}))
         folders = {name: root / name.lower() for name in (
             "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")}
         for folder in folders.values():
-            folder.mkdir(exist_ok=True)
+            folder.mkdir()
         full = {"PATH": os.environ.get("PATH", ""), **env,
                 **{name: str(folder) for name, folder in folders.items()}}
         self.stderr = (root / "stderr.log").open("wb")
@@ -112,7 +115,7 @@ class EcaServer:
         self.write({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         log = self.root / "stderr.log"
         deadline = time.monotonic() + 30
-        while "Loaded module :gm/eca-herdr" not in log.read_text(errors="replace"):
+        while "Loaded module :gm/eca-herdr" not in read_lossily(log):
             if time.monotonic() > deadline or self.process.poll() is not None:
                 raise RuntimeError(f"the module did not load: {log.read_text()[-2000:]}")
             time.sleep(0.2)

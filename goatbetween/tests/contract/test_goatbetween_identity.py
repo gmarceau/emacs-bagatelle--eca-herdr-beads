@@ -11,12 +11,12 @@ HC_TERMINAL_ID, and empty variables read as unset.
 """
 
 import json
-from pathlib import Path
 
 import pydash as py_
+from plumbum import LocalPath
 
 from tests.contract.test_goatbetween_send import open_tab
-from tests.support import FakeEmacsclient, HcCore, lead_tab, wait_for, wait_until
+from tests.support import FakeEmacsclient, HcCore, lead_tab, read_lossily, wait_for, wait_until
 
 
 def as_the_chat(hc_core: HcCore, chat_id: str) -> HcCore:
@@ -55,12 +55,12 @@ def test_what_the_chat_runs_is_the_tabs_child_and_its_exit_note_reaches_the_chat
 
 
 def test_a_send_from_the_chat_is_tagged_with_the_tab(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp: LocalPath,
 ) -> None:
     # obligation: rule-success.ChatSendsAsItsHerdrTab
     address = open_tab(hc_core, fake_emacsclient, "idle")
     chat = as_the_chat(hc_core, "c1")
-    log = tmp_path / "typed"
+    log = tmp / "typed"
     # A receiver that reports working: a send to an idle herdr tab waits 5 s
     # for its turn to start.
     receiver, _ = lead_tab(hc_core, log)
@@ -68,7 +68,7 @@ def test_a_send_from_the_chat_is_tagged_with_the_tab(
     chat.send(receiver, "hello")
     # (hc does not tag a send a herdr tab makes to itself.)
     wait_until(lambda: log.exists() and f'<hc from="{address} goat">hello</hc>'
-               in log.read_text(errors="replace"), timeout=15)
+               in read_lossily(log), timeout=15)
 
 
 def test_a_name_is_not_an_identity_and_empty_variables_are_none(
