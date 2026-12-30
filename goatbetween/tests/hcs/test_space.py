@@ -155,6 +155,21 @@ def test_a_closed_first_terminal_skips_the_space(hcs: ModuleType, fake_herdr: He
     assert herdr.space("/Users/g/code/triefocals", None, LAYOUT_TIMEOUT).startswith("hcs-")
 
 
+def test_a_first_terminal_hc_cannot_say_skips_the_space(
+    hcs: ModuleType, fake_herdr: Herdr, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An hc get error other than not_found is no guide either: skipped."""
+    answer = herdr.hc
+
+    def get(command: str, address: str) -> Json:
+        if address == "t19p":
+            return {"error": {"kind": "runtime", "message": "busy"}}
+        return answer(command, address)  # type: ignore[return-value]
+
+    monkeypatch.setattr(herdr, "hc", get)
+    assert herdr.space("/Users/g/code/triefocals", None, LAYOUT_TIMEOUT).startswith("hcs-")
+
+
 def test_space_on_a_machine_reads_that_machines_layout_and_terminals(
     hcs: ModuleType, fake_herdr: Herdr,
 ) -> None:

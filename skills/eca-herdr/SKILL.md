@@ -37,7 +37,8 @@ first.
   hc terminal) named after its bead, where the user watches and steers it.
   The child gets only its name and the bead's id and title, so the bead
   holds the whole task. Once the child's herdr tab has started, `hcs` claims the bead for
-  it (`bd update --claim`); the line it prints says when a claim failed.
+  it (`bd update --claim`); a claim that failed is said on its own line,
+  after the started ones, and `hcs` exits 1.
   Its template asks it to leave a `REPORT:` note on the bead, leave
   the bead open, and `hc send` you `REPORT: done — <summary>`. Given more
   work later, it reports again only if you ask.

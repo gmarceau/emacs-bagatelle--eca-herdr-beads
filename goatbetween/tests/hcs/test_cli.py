@@ -810,6 +810,19 @@ def test_a_bead_whose_ecas_lists_cannot_be_had_is_refused(
     assert run.returned == 1
 
 
+def test_a_bead_whose_emacsclient_is_missing_is_refused_saying_so(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """plumbum's own CommandNotFound for emacsclient, in hcs's words."""
+    with local.env(PATH=str(tmp_path)):
+        run = run_launch(hcs, monkeypatch, capsys, given={"harness": "eca", "model": "m1"},
+                         replies=[])
+    assert run.out == ("bd-1: refused: cannot ask ECA which models and agents it has: "
+                       "emacsclient not found on PATH\n")
+    assert run.returned == 1
+
+
 def test_eca_choices_asks_emacs(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, fake_emacsclient: FakeEmacsclient,
 ) -> None:

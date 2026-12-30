@@ -271,8 +271,9 @@ def space(cwd: str, on: str | None, layout_timeout: float) -> str:
         terminal = next(filter(None, (first_terminal(tab.root) for tab in spc.tabs)), None)
         if not terminal:
             continue
-        got = find(address(terminal, on))
-        if got is None:
+        try:
+            got = get(address(terminal, on))
+        except HcFailed:  # gone, or hc can't say: this space is no guide
             continue
         where = (got.foreground and got.foreground.cwd) or got.cwd  # live, else start
         if where and project(where, on) == wanted:

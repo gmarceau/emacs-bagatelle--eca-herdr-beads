@@ -402,6 +402,8 @@ def describe(err: BaseException) -> str:
         case ModelLineError(args=(lines,)):
             quoted = "; ".join(f"'{f'Model: {line}'.strip()}'" for line in lines)
             return f"its Model: lines differ: {quoted}"
+        case CommandNotFound(program="emacsclient"):
+            return f"cannot ask ECA which models and agents it has: {err.program} not found on PATH"
         case CommandNotFound():
             return f"{err.program} not found on PATH"
         case ProcessTimedOut():
@@ -461,7 +463,7 @@ class Hcs(_Command):
                          child; each template asks its child to hc send its
                          REPORT line to you ($HC_TERMINAL_ID), so hcs starts
                          nothing without it; exits 1 when one was refused, did
-                         not start or did not get its task.
+                         not start, did not get its task or was not claimed.
       hcs launch --name NAME [options] [BEAD]
                          one herdr tab named NAME, for a team: the reviewer of
                          BEAD (BEAD-reviewer), or the integrator (no BEAD).
@@ -500,7 +502,8 @@ class Hcs(_Command):
     there is. A refused bead is not started; the others are. The line printed
     for a started bead says what it runs (`started t5 as claude --model opus`).
     Once its herdr tab has started, hcs claims the bead (bd update --claim in
-    --cwd); a claim that fails is said on that line, and the child runs on.
+    --cwd); a claim that fails is said on its own line, after the started
+    ones, and the child runs on.
 
     A team (the skill team-of-n-agents) runs on one machine, so its agents
     reach each other by name: the author `BEAD` (plain hcs launch), its reviewer
