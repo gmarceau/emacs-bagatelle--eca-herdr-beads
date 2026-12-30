@@ -102,21 +102,13 @@ def test_the_output_explains_what_this_run_did(
     what it runs and why, what works now, and where to read more."""
     _, out = give(chat, monkeypatch, capsys, StubHC())
     assert out == (
-        "registered ECA chat c1: herdr tab t5 (orchestrator), space s1 (chosen for --cwd /proj)\n"
+        "registered ECA chat c1: herdr tab t5 (orchestrator), space s1 (for --cwd /proj)\n"
         "- t5 runs eca-herdr-goatbetween, labelled eca.chat=c1: "
         "hc send t5 becomes a prompt in this chat\n"
         "- ECA module gm/eca-herdr sets HC_TERMINAL_ID=t5 for this chat's next shell commands: "
         "hcs launch works; REPORTs arrive as prompts once your turn ends\n"
         "more: hcs --skill (ECA chats); "
         "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads#the-goatbetween\n")
-
-
-def test_the_output_says_when_herdr_makes_a_new_space(
-    chat: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setattr(chat, "space", lambda cwd, on: "hcs-0123")
-    _, out = give(chat, monkeypatch, capsys, StubHC())
-    assert "space hcs-0123 (created for --cwd /proj)" in out
 
 
 def test_a_taken_name_gets_the_next_free_suffix(

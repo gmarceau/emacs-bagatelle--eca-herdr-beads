@@ -586,10 +586,9 @@ def registered_text(chat, terminal, wanted, name, cwd, space_id):
     """What `hcs register` did: this run's facts in a few terse lines, for an
     agent that has never heard of a goatbetween, with where to read more."""
     taken = f"; {wanted} was taken" if name != wanted else ""
-    made = "created" if space_id.startswith("hcs-") else "chosen"
     return "\n".join([
         f"registered ECA chat {chat}: herdr tab {terminal} ({name}{taken}), "
-        f"space {space_id} ({made} for --cwd {cwd})",
+        f"space {space_id} (for --cwd {cwd})",
         f"- {terminal} runs {GOATBETWEEN}, labelled eca.chat={chat}: "
         f"hc send {terminal} becomes a prompt in this chat",
         f"- ECA module gm/eca-herdr sets HC_TERMINAL_ID={terminal} for this chat's next "
