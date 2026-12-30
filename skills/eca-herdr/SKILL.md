@@ -74,7 +74,8 @@ that is not these options alone, such as an old `Model: Opus.`, refuses its
 bead with a message that quotes it; so do two `Model:` lines that differ.
 `hcs` checks each bead's choices before it starts any tab: `--agent`, and
 ECA's `--model`, against what the harness has, saying what there is when one
-is not found. A refused bead is not started, the others are, and `hcs`
+is not found. A bead that bd can't show is refused too: its `Model:` line
+is unknown. A refused bead is not started, the others are, and `hcs`
 exits 1. The line printed for a started bead says what it runs, as it
 starts: `b1: started t5 as claude --model opus --effort medium`. What
 failed for a bead comes after those lines, one line each (`b2: refused:

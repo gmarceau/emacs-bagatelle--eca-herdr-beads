@@ -50,7 +50,7 @@ class Emacs:
 
     def args(self, expr: str) -> list[str]:
         """Return the arguments of an emacsclient that evaluates `expr`."""
-        return (["-s", self.socket] if self.socket else []) + ["-e", expr]
+        return ["-s", self.socket, "-e", expr] if self.socket else ["-e", expr]
 
     def eval_detached(self, expr: str, wait: float) -> str | None:
         """Evaluate `expr` from an emacsclient in a session of its own.

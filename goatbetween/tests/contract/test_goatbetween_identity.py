@@ -13,6 +13,8 @@ HC_TERMINAL_ID, and empty variables read as unset.
 import json
 from pathlib import Path
 
+import pydash as py_
+
 from tests.contract.test_goatbetween_send import open_tab
 from tests.support import FakeEmacsclient, HcCore, lead_tab, wait_for, wait_until
 
@@ -46,8 +48,8 @@ def test_what_the_chat_runs_is_the_tabs_child_and_its_exit_note_reaches_the_chat
     child = json.loads(chat.hc("run", "--bg", "--json", "--name", "kid", "sh", "-c",
                                "echo kid says bye; sleep 1; exit 3"))
     assert child["parent"] == address
-    note = wait_for(lambda: next((t for t in fake_emacsclient.submitted()
-                                  if "kid exited" in t), None), timeout=15)
+    note = wait_for(lambda: py_.find(fake_emacsclient.submitted(), lambda t: "kid exited" in t),
+                    timeout=15)
     assert note.startswith(f"<hc>{child['address']} kid exited (exit 3).")
     assert f"hc read {child['address']}" in note
 

@@ -19,7 +19,7 @@ import pytest
 
 from tests.contract.test_goatbetween_send import open_tab
 from tests.live.eca_server import ECA, EcaServer
-from tests.support import REPO, FakeEmacsclient, HcCore, wait_until
+from tests.support import REPO, FakeEmacsclient, HcCore, script, wait_until
 
 MODULE = REPO / "goatbetween" / "eca-module" / "gm_eca_herdr.clj"
 
@@ -38,14 +38,10 @@ def eca_server(hc_core: HcCore, tmp_path: Path) -> Iterator[EcaServer]:
     identity a chat with no herdr tab of its own must not take.
     """
     require_eca()
-    server = EcaServer(tmp_path / "eca", MODULE, {
-        "HC_SOCKET": hc_core.socket,
-        "HC_TERMINAL_ID": "t99", "HC_TERMINAL_SOCKET": hc_core.socket})
-    try:
-        server.start()
+    with EcaServer(tmp_path / "eca", MODULE, {
+            "HC_SOCKET": hc_core.socket,
+            "HC_TERMINAL_ID": "t99", "HC_TERMINAL_SOCKET": hc_core.socket}) as server:
         yield server
-    finally:
-        server.stop()
 
 
 def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
@@ -89,20 +85,15 @@ def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
     # obligation: rule-success.RefuseToSendWhenTheHerdrTabIsUnknown
     """Its hc commands fail and say why; its other commands still run."""
     require_eca()
-    fake = tmp_path / "bin" / "hc"
-    fake.parent.mkdir()
-    fake.write_text(f"#!/bin/sh\n{fake_hc}\n")
-    fake.chmod(0o755)
+    (tmp_path / "bin").mkdir()
+    script(tmp_path / "bin" / "hc", f"#!/bin/sh\n{fake_hc}\n")
     out = tmp_path / "chat-commands.out"
-    server = EcaServer(
-        tmp_path / "eca", MODULE, {"PATH": f"{fake.parent}:{os.environ['PATH']}"},
-        hooks=chat_start_hook('hc send t1 hi; echo "hc: $?"; echo "other: ran"', out))
-    try:
-        server.start()
+    with EcaServer(
+        tmp_path / "eca", MODULE, {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        hooks=chat_start_hook('hc send t1 hi; echo "hc: $?"; echo "other: ran"', out),
+    ) as server:
         shown = server.command("c3", "/hc-tab")
         wait_until(lambda: out.exists() and "other:" in out.read_text(), timeout=10)
-    finally:
-        server.stop()
     said = out.read_text()
     assert "gm/eca-herdr" in said and "chat c3" in said and why in said
     assert "hc: 1" in said

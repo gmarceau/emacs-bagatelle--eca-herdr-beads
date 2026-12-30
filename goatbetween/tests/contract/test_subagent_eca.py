@@ -32,8 +32,7 @@ def add_subagent_eca(hc_core: HcCore, fake: FakeEmacsclient) -> str:
     """
     body = PRELUDE.read_text()
     hc_core.add_template(
-        "subagent-eca", "env", f"FAKE_EMACSCLIENT_LOG={fake.log}",
-        f"FAKE_EMACSCLIENT_ANSWERS={fake.answers_file}",
+        "subagent-eca", "env", *fake.env_words(),
         GOATBETWEEN, "--emacsclient", fake.path, "--interval", "0.2", "--new", body=body)
     return body
 
@@ -54,10 +53,8 @@ def test_one_hc_run_gives_the_new_chat_the_protocol_and_the_task_naming_the_call
     # obligation: rule-entity-creation.AcceptMessage.1
     # obligation: entity-optional.Message.sender
     # obligation: invariant.AgentMessagesNameTheirSender
-    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"}, sleep=SLOW_CREATE)
+    fake_emacsclient.answer_new_chat(sleep=SLOW_CREATE)
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
-    fake_emacsclient.answer_json("goatbetween-status",
-                                 {"live": True, "title": "Empty chat", "status": "idle"})
     body = add_subagent_eca(hc_core, fake_emacsclient)
     assert body.strip().startswith("You are a subagent")
     lead, as_lead = lead_tab(hc_core, tmp_path / "lead.log")
@@ -77,13 +74,10 @@ def test_nothing_is_reported_while_the_chat_is_created(
 ) -> None:
     # obligation: rule-entity-creation.StartHerdrTab.1
     # obligation: entity-optional.HerdrTab.report
-    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"}, sleep=SLOW_CREATE)
-    fake_emacsclient.answer_json("goatbetween-status",
-                                 {"live": True, "title": "Empty chat", "status": "idle"})
+    fake_emacsclient.answer_new_chat(sleep=SLOW_CREATE)
     out = hc_core.hc(
         "run", "--bg", "--json", "--name", "w1", "--cwd", str(tmp_path), "env",
-        f"FAKE_EMACSCLIENT_LOG={fake_emacsclient.log}",
-        f"FAKE_EMACSCLIENT_ANSWERS={fake_emacsclient.answers_file}",
+        *fake_emacsclient.env_words(),
         GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "--interval", "0.2", "--new")
     address = json.loads(out)["address"]
     wait_until(lambda: fake_emacsclient.called("create") == 1, timeout=10)

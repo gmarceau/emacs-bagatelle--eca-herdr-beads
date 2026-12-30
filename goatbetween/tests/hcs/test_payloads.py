@@ -2,20 +2,20 @@
 failure ends hcs: one line on stderr, exit 2; a bug, in a traceback
 (dotfiles-zzd)."""
 
+import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
-
 import pytest
-from plumbum import local
+from plumbum import colors, local
 
-from eca_herdr_goatbetween import bd, herdr
+from eca_herdr_goatbetween import herdr
 from eca_herdr_goatbetween.errors import HcFailed, HerdrError
+from tests.support import FakeRunHc, LaunchCall, script
 
 
 def answers(monkeypatch: pytest.MonkeyPatch, code: int, out: str = "", err: str = "") -> None:
     """Every hc command ends with `code`, printing `out` and `err`."""
-    monkeypatch.setattr(herdr, "run_hc", lambda *_a, **_k: herdr.Ran(code, out, err))
+    monkeypatch.setattr(herdr, "run_hc", FakeRunHc(code, out, err))
 
 
 def test_hc_printing_no_json_is_a_herdr_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,12 +57,11 @@ def test_the_terminals_hc_lists_are_parsed(monkeypatch: pytest.MonkeyPatch) -> N
                           herdr.Terminal(address="7")]
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_a_failure_hcs_cannot_go_on_from_is_one_line_on_stderr_exit_2(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """hc's layout unreadable mid-launch: no traceback, the reason, exit 2."""
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "write_template", lambda name, text: None)
 
     def space(cwd: str, on: str | None, timeout: float) -> str:
@@ -89,13 +88,29 @@ def test_hc_connect_past_its_timeout_is_one_line_on_stderr_exit_2(
     hcs: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The layout read past its timeout: plumbum's ProcessTimedOut, said."""
-    slow = tmp_path / "hc"
-    slow.write_text("#!/bin/sh\nexec /bin/sleep 5\n")
-    slow.chmod(0o755)
+    script(tmp_path / "hc", "#!/bin/sh\nexec /bin/sleep 5\n")
     with local.env(PATH=str(tmp_path)):
         assert hcs.outcome(lambda: herdr.herdr_layout(None, 0.2) and 0) == 2
     out, err = capsys.readouterr()
     assert (out, err) == ("", "hcs: hc gave no answer in time: hc connect\n")
+
+
+def test_a_failure_is_red_on_a_terminal(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """plumbum's colors, when they are on (a terminal, no NO_COLOR), and
+    stderr is a terminal too; never in a log."""
+    monkeypatch.setattr(colors, "use_color", 1)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+
+    def fails() -> int:
+        raise HerdrError("no server")
+
+    assert hcs.outcome(fails) == 2
+    assert capsys.readouterr().err == "\x1b[31mhcs: no server\x1b[39m\n"
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)  # hcs ... 2>log
+    assert hcs.outcome(fails) == 2
+    assert capsys.readouterr().err == "hcs: no server\n"
 
 
 def test_a_bug_in_hcs_still_ends_in_a_traceback(hcs: ModuleType) -> None:
@@ -116,16 +131,10 @@ def test_a_bug_in_hcs_still_ends_in_a_traceback(hcs: ModuleType) -> None:
 
 
 def test_options_may_follow_the_bead_names(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+    hcs: ModuleType, launches: list[LaunchCall],
 ) -> None:
     """plumbum.cli takes switches anywhere before `--` (argparse took them
     only before the beads)."""
-    got: list[Any] = []
-
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
-               name: str | None = None, *, settings: Any) -> None:
-        got.append((beads, given, on))
-
-    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "b1", "--model", "opus", "b2", "--on", "vm"]) == 0
-    assert got == [(["b1", "b2"], {"model": "opus"}, "vm")]
+    assert [(call.beads, call.given, call.on) for call in launches] == [
+        (["b1", "b2"], {"model": "opus"}, "vm")]

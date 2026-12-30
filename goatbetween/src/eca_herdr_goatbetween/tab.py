@@ -29,6 +29,9 @@ from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.own_tab import HcError, OwnTab
 from eca_herdr_goatbetween.state import Goatbetween
 
+# The signals that end the herdr tab: its terminal hung up, or a kill.
+HANGUP_SIGNALS = (signal.SIGHUP, signal.SIGTERM)
+
 PROMPT = "> "
 
 # What the herdr tab says under its status line after a Ctrl-C with no turn to stop.
@@ -152,15 +155,15 @@ class Tab:
 
     async def poll(self) -> None:
         """Poll the chat until it is gone or Emacs refuses it; then end the editor."""
-        code = 0
         try:
             while not self.done.done() and await asyncio.to_thread(self.goat.step):
                 self.session.app.invalidate()
                 await asyncio.sleep(self.interval)
         except ChatError as err:
             self.failure = str(err)
-            code = 1
-        self.finish(code)
+            self.finish(1)
+        else:
+            self.finish(0)
 
     async def read_line(self) -> str | None:
         """Return the next line entered; None once the editor ends.
@@ -205,7 +208,7 @@ class Tab:
         of the chat.
         A message that did not reach the chat is said last.
         """
-        for signum in (signal.SIGHUP, signal.SIGTERM):
+        for signum in HANGUP_SIGNALS:
             self.loop.add_signal_handler(signum, self.hang_up)
         self.write(self.goat.first_title())
         try:
@@ -217,7 +220,7 @@ class Tab:
             elif self.failure is None:
                 await self.unlabel()
         finally:
-            for signum in (signal.SIGHUP, signal.SIGTERM):
+            for signum in HANGUP_SIGNALS:
                 self.loop.remove_signal_handler(signum)
         if self.failure is not None:
             self.write(f"eca-herdr-goatbetween: {self.failure}\n")

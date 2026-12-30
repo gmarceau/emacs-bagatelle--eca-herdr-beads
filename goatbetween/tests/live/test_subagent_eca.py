@@ -15,8 +15,6 @@ from pathlib import Path
 from eca_herdr_goatbetween.emacs import Emacs
 from tests.contract.test_goatbetween_identity import as_the_chat
 from tests.live.test_goatbetween_send import finish_turn, prompts
-import pytest
-
 from tests.support import (GOATBETWEEN, PRELUDE, HcCore, first_message, lead_tab,
                            wait_for, wait_until)
 

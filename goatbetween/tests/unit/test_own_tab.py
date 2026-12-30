@@ -1,12 +1,11 @@
 """Layer 1: the goatbetween's own herdr tab, labelled through a fake hc."""
 
-import stat
 from pathlib import Path
 
 import pytest
 
 from eca_herdr_goatbetween.own_tab import HcError, OwnTab
-from tests.support import HC_TIMEOUT
+from tests.support import HC_TIMEOUT, script
 
 FAKE_HC = """#!/bin/sh
 printf '%s\\n' "$HC_SOCKET" "$@" > "$(dirname "$0")/calls"
@@ -17,10 +16,7 @@ exit {code}
 
 def fake_hc(tmp_path: Path, code: int = 0, out: str = "") -> str:
     """Write a fake hc that records its socket and arguments, prints `out` and exits `code`."""
-    path = tmp_path / "hc"
-    path.write_text(FAKE_HC.format(code=code, out=out))
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return str(path)
+    return script(tmp_path / "hc", FAKE_HC.format(code=code, out=out))
 
 
 def test_the_tab_comes_from_the_cores_variables() -> None:
@@ -70,10 +66,7 @@ def test_others_raises_when_hc_cannot_tell(tmp_path: Path, code: int, out: str) 
 
 def hanging_hc(tmp_path: Path) -> str:
     """Write a fake hc that never answers."""
-    path = tmp_path / "hc"
-    path.write_text("#!/bin/sh\nexec sleep 30\n")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return str(path)
+    return script(tmp_path / "hc", "#!/bin/sh\nexec sleep 30\n")
 
 
 def test_a_label_that_hangs_raises_in_time(tmp_path: Path) -> None:

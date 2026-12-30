@@ -7,28 +7,15 @@ marks it finished and types a note about it into its parent.
 """
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 from plumbum import ProcessExecutionError
 
-from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_send import chat_answers
 from tests.contract.test_goatbetween_tab import start
-from tests.support import GONE, FakeEmacsclient, HcCore, answer, wait_for, wait_until
-
-# A parent that reports its status and logs what hc types into it.
-PARENT = """
-import os, sys, tty
-tty.setraw(0)
-sys.stdout.write(sys.argv[2]); sys.stdout.flush()
-with open(sys.argv[1], "ab", buffering=0) as log:
-    while True:
-        log.write(os.read(0, 4096))
-"""
-
+from tests.support import GONE, FakeEmacsclient, HcCore, answer, lead_tab, wait_for
 
 def running_chat() -> list[dict[str, Any]]:
     """Return the fake Emacs's answers for a running chat: a stop makes it
@@ -44,17 +31,6 @@ def open_tab(hc_core: HcCore, fake: FakeEmacsclient) -> str:
     address = start(hc_core, fake)
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     return address
-
-
-def parent(hc_core: HcCore, log: Path) -> HcCore:
-    """Start a parent terminal that logs what hc types into it to `log`;
-    return hc as that parent, so the terminals it runs are its children."""
-    out = hc_core.hc("run", "--bg", "--json", "--name", "lead", sys.executable, "-c",
-                     PARENT, str(log), report("working", app="claude"))
-    address = str(json.loads(out)["address"])
-    wait_until(lambda: bool(hc_core.get(address)["status"]), timeout=10)
-    return HcCore(hc_core.socket, {**hc_core.env, "HC_TERMINAL_ID": address,
-                                   "HC_TERMINAL_SOCKET": hc_core.socket})
 
 
 def note(log: Path) -> str | None:
@@ -93,7 +69,7 @@ def test_hc_kill_closes_the_chat_and_the_parent_hears_of_it(
     # obligation: rule-success.KillClosesTheChat
     # obligation: rule-success.TellTheParent
     log = tmp_path / "lead.log"
-    lead = parent(hc_core, log)
+    _, lead = lead_tab(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
     result = json.loads(hc_core.hc("kill", "--json", address))
     assert fake_emacsclient.called("close") == 1
@@ -119,7 +95,7 @@ def test_the_end_of_the_chat_reaches_the_parent(
     # obligation: surface-provides.HerdrTabForAgents
     # obligation: transition-terminal.HerdrTab.status
     log = tmp_path / "lead.log"
-    lead = parent(hc_core, log)
+    _, lead = lead_tab(hc_core, log)
     address = open_tab(lead, fake_emacsclient)
     got = hc_core.get(address)
     assert got["parent"] == lead.env["HC_TERMINAL_ID"]

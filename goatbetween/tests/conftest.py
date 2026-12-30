@@ -7,9 +7,16 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from plumbum import local
+from plumbum import colors, local
 
 from tests.support import HC, TESTS, FakeEmacsclient, HcCore
+
+
+@pytest.fixture(autouse=True)
+def no_color(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No colors in what the tests read, whatever terminal runs them
+    (plumbum picks them once, at import, from stdout)."""
+    monkeypatch.setattr(colors, "use_color", 0)
 
 
 @pytest.fixture
@@ -27,10 +34,7 @@ def fake_emacsclient(
         answers_file=tmp_path / "emacsclient-answers.json",
     )
     fake.answers_file.write_text("[]")
-    settings = {
-        "FAKE_EMACSCLIENT_LOG": str(fake.log),
-        "FAKE_EMACSCLIENT_ANSWERS": str(fake.answers_file),
-    }
+    settings = fake.env()
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
     # plumbum keeps its own copy of the environment, taken at import.

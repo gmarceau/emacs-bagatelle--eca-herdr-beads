@@ -2,15 +2,14 @@
 
 import pytest
 
-from eca_herdr_goatbetween.chat import ChatError, Chats
+from eca_herdr_goatbetween.chat import ChatError
 from eca_herdr_goatbetween.state import Goatbetween
-from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs
+from tests.support import FakeEmacsclient, goatbetween
 
 
 def new_chat(fake: FakeEmacsclient, timeout: float = 10.0) -> Goatbetween:
     """Return the goatbetween of a new chat, on `fake`, which has `timeout` s to answer."""
-    return Goatbetween(Chats(emacs(client=fake.path, timeout=timeout)), None, "/w",
-                       lambda _: None, attach_timeout=ATTACH_TIMEOUT)
+    return goatbetween(fake.chats(timeout), None)[0]
 
 
 def test_close_before_the_chat_is_found_returns_at_once(
@@ -40,7 +39,7 @@ def test_a_create_emacs_does_not_answer_fails_and_is_not_tried_again(
 def test_a_create_emacs_cannot_be_reached_for_fails(fake_emacsclient: FakeEmacsclient) -> None:
     # obligation: rule-success.GiveUpOnANewChatEmacsFailedToCreate
     # obligation: rule-failure.ReportTrouble.2
-    fake_emacsclient.answer("goatbetween-create", "", exit=1, stderr="can't find socket")
+    fake_emacsclient.unreachable("goatbetween-create")
     with pytest.raises(ChatError, match="could not create a new chat: emacsclient exited 1") as err:
         new_chat(fake_emacsclient).step()
     # Emacs never got the request: it did not create the chat.

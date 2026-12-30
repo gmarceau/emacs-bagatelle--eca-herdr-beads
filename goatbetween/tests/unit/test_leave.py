@@ -2,7 +2,6 @@
 
 import asyncio
 import io
-import json
 from dataclasses import dataclass, field
 
 from prompt_toolkit.application import create_app_session
@@ -11,9 +10,8 @@ from prompt_toolkit.input.base import PipeInput
 from prompt_toolkit.output import DummyOutput
 
 from eca_herdr_goatbetween import tab
-from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.own_tab import OwnTab
-from tests.support import ATTACH_TIMEOUT, HC_TIMEOUT, FakeEmacsclient, emacs, wait_until
+from tests.support import ATTACH_TIMEOUT, HC_TIMEOUT, FakeEmacsclient, wait_until
 from tests.unit.test_tab import run_tab
 
 CTRL_C, CTRL_D = "\x03", "\x04"
@@ -97,10 +95,8 @@ def test_ctrl_d_before_the_chat_is_found_leaves(fake_emacsclient: FakeEmacsclien
 def test_a_message_sent_before_ctrl_d_is_handed_over_first(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    fake_emacsclient.answer_json("goatbetween-submit", {"queued": False}, sleep=0.5)
-    first = json.loads(fake_emacsclient.answers_file.read_text())
     fake_emacsclient.answer_chat("Fix", "idle")
-    fake_emacsclient.set_answers(first + json.loads(fake_emacsclient.answers_file.read_text()))
+    fake_emacsclient.answer_json("goatbetween-submit", {"queued": False}, sleep=0.5, first=True)
 
     def drive(pipe: PipeInput) -> None:
         wait_until(fake_emacsclient.polled)
@@ -113,11 +109,9 @@ def test_a_message_sent_before_ctrl_d_is_handed_over_first(
 
 
 def test_a_lost_message_is_said_as_the_tab_leaves(fake_emacsclient: FakeEmacsclient) -> None:
-    fake_emacsclient.answer_json("goatbetween-submit", {"error": "the chat is gone"})
-    first = json.loads(fake_emacsclient.answers_file.read_text())
     fake_emacsclient.answer_chat("Fix", "idle")
     # The first answer that matches is given: the error, before answer_chat's.
-    fake_emacsclient.set_answers(first + json.loads(fake_emacsclient.answers_file.read_text()))
+    fake_emacsclient.answer_json("goatbetween-submit", {"error": "the chat is gone"}, first=True)
 
     def drive(pipe: PipeInput) -> None:
         wait_until(fake_emacsclient.polled)
@@ -154,9 +148,8 @@ def test_closed_input_leaves_the_tab_polling(fake_emacsclient: FakeEmacsclient) 
         with create_pipe_input() as pipe:
             pipe.close()
             with create_app_session(input=pipe, output=DummyOutput()):
-                task = asyncio.create_task(tab.run(Chats(emacs(client=fake_emacsclient.path)),
-                                                   "Fix", "/w", out, interval=0.05,
-                                                   attach_timeout=ATTACH_TIMEOUT))
+                task = asyncio.create_task(tab.run(fake_emacsclient.chats(), "Fix", "/w", out,
+                                                   interval=0.05, attach_timeout=ATTACH_TIMEOUT))
                 await asyncio.to_thread(wait_until, lambda: fake_emacsclient.called("status") > 2)
                 assert not task.done()
                 fake_emacsclient.answer_chat(None)
@@ -172,7 +165,7 @@ def test_ctrl_c_with_no_turn_running_says_ctrl_d_leaves(
 
     async def main() -> tuple[str, str]:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            t = tab.Tab(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO(),
+            t = tab.Tab(fake_emacsclient.chats(), "Fix", "/w", io.StringIO(),
                         attach_timeout=ATTACH_TIMEOUT)
             t.goat.step()
             before = t.message()
@@ -189,7 +182,7 @@ def test_ctrl_c_that_stops_a_turn_says_nothing_more(fake_emacsclient: FakeEmacsc
 
     async def main() -> str:
         with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            t = tab.Tab(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w", io.StringIO(),
+            t = tab.Tab(fake_emacsclient.chats(), "Fix", "/w", io.StringIO(),
                         attach_timeout=ATTACH_TIMEOUT)
             t.goat.step()
             await t.stop(hint=True)

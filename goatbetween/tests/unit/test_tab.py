@@ -4,8 +4,8 @@ import asyncio
 import io
 import os
 import signal
-import threading
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -15,11 +15,10 @@ from prompt_toolkit.output import DummyOutput
 
 from eca_herdr_goatbetween import state as gb
 from eca_herdr_goatbetween import tab
-from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.osc import title
 from eca_herdr_goatbetween.own_tab import OwnTab
 from eca_herdr_goatbetween.state import View
-from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs, wait_until
+from tests.support import ATTACH_TIMEOUT, Background, FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
@@ -36,14 +35,13 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
 
     async def main(pipe: PipeInput) -> int:
         with create_app_session(input=pipe, output=DummyOutput()):
-            return await tab.run(Chats(emacs(client=fake.path)), chat, "/w", out,
+            return await tab.run(fake.chats(), chat, "/w", out,
                                  interval=0.05, own=own, attach_timeout=ATTACH_TIMEOUT)
 
     with create_pipe_input() as pipe:
-        driver = threading.Thread(target=drive, args=(pipe,))
-        driver.start()
+        driver = Background(partial(drive, pipe))
         code = asyncio.run(asyncio.wait_for(main(pipe), timeout=20))
-        driver.join()
+        driver.result(20)
     return code, out.getvalue()
 
 
@@ -100,11 +98,6 @@ def fails(entry: str, error: str) -> Callable[[FakeEmacsclient], None]:
     return lambda fake: fake.answer_json(f"goatbetween-{entry}", {"error": error})
 
 
-def unreachable(fake: FakeEmacsclient) -> None:
-    """Make emacsclient fail to reach Emacs."""
-    fake.answer("", "", exit=1, stderr="can't find socket")
-
-
 @pytest.mark.parametrize(("chat", "refuse", "said"), [
     ("Fix", fails("attach", '2 chats are titled "Fix": c1, c2; name one by its id'),
      '2 chats are titled "Fix": c1, c2; name one by its id'),
@@ -114,7 +107,8 @@ def unreachable(fake: FakeEmacsclient) -> None:
      "The ECA server of /a failed chat/list (waiting at most 10s): down"),
     (None, fails("create", "No ECA session holds /w; the sessions hold: /a"),
      "No ECA session holds /w; the sessions hold: /a"),
-    (None, unreachable, "could not create a new chat: emacsclient exited 1: can't find socket"),
+    (None, FakeEmacsclient.unreachable,
+     "could not create a new chat: emacsclient exited 1: can't find socket"),
 ], ids=["ambiguous title", "unknown id", "server fails", "outside every session",
         "emacs fails to create"])
 def test_a_refused_attach_exits_1_and_says_why(
@@ -144,7 +138,7 @@ def test_trouble_finding_the_chat_is_the_first_report(
     # obligation: rule-success.ReportTrouble
     """The herdr tab reports nothing until it has its chat, but an Emacs it
     cannot reach shows at once, as an error."""
-    fake_emacsclient.answer("goatbetween-attach", "", exit=1, stderr="can't find socket")
+    fake_emacsclient.unreachable("goatbetween-attach")
 
     def emacs_comes_back(pipe: PipeInput) -> None:
         wait_until(lambda: fake_emacsclient.called("attach") > 0)

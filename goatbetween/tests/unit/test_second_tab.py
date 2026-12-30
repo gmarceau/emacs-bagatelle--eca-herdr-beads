@@ -6,13 +6,14 @@ keeps it.  The fake hc here keeps labels in a dict, as the core does.
 """
 
 import threading
+from functools import partial
 
 import pytest
 
-from eca_herdr_goatbetween.chat import ChatError, Chats
+from eca_herdr_goatbetween.chat import ChatError
 from eca_herdr_goatbetween.own_tab import HcError
 from eca_herdr_goatbetween.state import Goatbetween
-from tests.support import ATTACH_TIMEOUT, FakeEmacsclient, emacs
+from tests.support import Background, FakeEmacsclient, goatbetween
 
 
 def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
@@ -27,28 +28,17 @@ def test_a_kill_during_the_check_leaves_the_first_tabs_chat_open(
         assert answer.wait(5)
         return ["t5"]
 
-    goat = Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
-                       lambda _: None, label=lambda _: None, others=others,
-                       attach_timeout=ATTACH_TIMEOUT)
+    goat, _ = goatbetween(fake_emacsclient.chats(), label=lambda _: None, others=others)
     fake_emacsclient.answer_chat("Fix", "idle")
-    errors: list[Exception] = []
-
-    def step() -> None:
-        try:
-            goat.step()
-        except ChatError as err:
-            errors.append(err)
-
-    poll = threading.Thread(target=step)
-    poll.start()
+    poll = Background(goat.step)
     assert checking.wait(5)
     # hc kill: the hangup closes the chat without the lock.
     closed = goat.close()
     answer.set()
-    poll.join(5)
     assert not closed
     assert fake_emacsclient.called("close") == 0
-    assert len(errors) == 1 and "already has herdr tab t5" in str(errors[0])
+    with pytest.raises(ChatError, match="already has herdr tab t5"):
+        poll.result(5)
 
 
 class FakeCore:
@@ -84,27 +74,24 @@ def test_of_two_tabs_attaching_at_once_at_most_one_keeps_the_chat(
             both_asking.wait()
             return answer
 
-        return Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
-                           lambda _: None, label=lambda c: core.label(terminal, c),
-                           others=others, attach_timeout=ATTACH_TIMEOUT)
+        goat, _ = goatbetween(fake_emacsclient.chats(), label=lambda c: core.label(terminal, c),
+                              others=others)
+        return goat
 
     fake_emacsclient.answer_chat("Fix", "idle")
     tabs = {"t1": tab("t1"), "t2": tab("t2")}
-    kept: list[str] = []
-    refused: dict[str, str] = {}
 
-    def step(terminal: str) -> None:
+    def step(terminal: str) -> bool | ChatError:
         try:
-            if tabs[terminal].step():
-                kept.append(terminal)
+            return tabs[terminal].step()
         except ChatError as err:
-            refused[terminal] = str(err)
+            return err
 
-    threads = [threading.Thread(target=step, args=(t,)) for t in tabs]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(10)
+    runs = {t: Background(partial(step, t)) for t in tabs}
+    outcomes = {t: run.result(10) for t, run in runs.items()}
+    kept = [t for t, outcome in outcomes.items() if outcome is True]
+    refused = {t: str(outcome) for t, outcome in outcomes.items()
+               if isinstance(outcome, ChatError)}
     assert len(kept) <= 1
     for terminal, why in refused.items():
         other = "t2" if terminal == "t1" else "t1"
@@ -120,9 +107,7 @@ def test_a_refused_tab_whose_label_hc_cannot_remove_says_so(
         if chat_id is None:
             raise HcError("hc label exited 1: no core")
 
-    goat = Goatbetween(Chats(emacs(client=fake_emacsclient.path)), "Fix", "/w",
-                       lambda _: None, label=label, others=lambda c: ["t5"],
-                       attach_timeout=ATTACH_TIMEOUT)
+    goat, _ = goatbetween(fake_emacsclient.chats(), label=label, others=lambda c: ["t5"])
     fake_emacsclient.answer_chat("Fix", "idle")
     with pytest.raises(ChatError, match="already has herdr tab t5.*label.*no core"):
         goat.step()

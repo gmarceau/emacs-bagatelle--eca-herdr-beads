@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -29,7 +29,8 @@ from eca_herdr_goatbetween.emacs import EmacsError
 from eca_herdr_goatbetween.errors import (BdError, HarnessError, HcFailed, HerdrError,
                                           ModelLineError)
 from tests.support import HCS as HCS_PATH
-from tests.support import HCS_SETTINGS, FakeEmacsclient, emacs
+from tests.support import (HCS_SETTINGS, FakeEmacsclient, FakeRunHc, FinishCall, LaunchCall, b64,
+                           emacs)
 
 
 def said(hcs: ModuleType, command: Callable[[], object]) -> int:
@@ -93,7 +94,8 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
                shown: Mapping[str, dict[str, Any]] | None = None,
                cwd: str = "/tmp/proj", space: str = "s1", on: str | None = None,
                missing: str | None = None, claim_fails: str | None = None,
-               on_path: Callable[[], bool] | None = None) -> Launched:
+               on_path: Callable[[], bool] | None = None,
+               read: Callable[[str, str], bd.Bead] | None = None) -> Launched:
     """Run hcs.launch from caller t9 ($HC_TERMINAL_ID) with every hc and bd
     touchpoint stubbed.
 
@@ -106,13 +108,13 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
     the Herdr space id space() returns; on is launch's machine; missing,
     when given, says the goatbetween is not on the core's PATH;
     claim_fails is why every claim fails (None: they succeed); on_path, when
-    given, stands for harness.goatbetween_on_path.
+    given, stands for harness.goatbetween_on_path, and read for bd.read_bead.
     """
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC(replies))
     monkeypatch.setattr(herdr, "hc", run.hc)
-    monkeypatch.setattr(bd, "read_bead",
-                        lambda cwd_, bead: as_bead((shown or {}).get(bead, {}), bead))
+    monkeypatch.setattr(bd, "read_bead", read or (lambda cwd_, bead: (
+        as_bead((shown or {}).get(bead, {}), bead) or bd.Bead(id=bead))))
 
     def claim(cwd_: str, bead: str, timeout: float) -> None:
         run.claimed.append((cwd_, bead))
@@ -130,7 +132,7 @@ def run_launch(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
         return space
 
     monkeypatch.setattr(herdr, "space", ask_space)
-    options = dict(given or {}, **({"harness": harness_name} if harness_name else {}))
+    options = {**(given or {}), **({"harness": harness_name} if harness_name else {})}
     run.returned = launch(hcs, list(beads), cwd, options, on)
     run.out, run.err = capsys.readouterr()
     return run
@@ -197,37 +199,24 @@ def test_bad_argv_exits_two(
     assert out.startswith("Error: ") and "Usage:" in out
 
 
-def test_main_launch_routes_deduped_beads(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_launch_routes_deduped_beads(hcs: ModuleType, launches: list[LaunchCall]) -> None:
     """main dedupes beads (first occurrence kept) before calling launch."""
-    got: list[tuple[list[str], str, Any, str | None]] = []
-
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
-               name: str | None = None, *, settings: Any) -> None:
-        got.append((list(beads), cwd, given, on))
-
-    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--cwd", "/tmp/x", "b2", "b1", "b2"]) == 0
-    assert got == [(["b2", "b1"], "/tmp/x", {}, None)]
+    assert launches == [LaunchCall(["b2", "b1"], "/tmp/x", {}, None, None)]
 
 
 def test_main_launch_takes_the_options_given_and_only_those(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+    hcs: ModuleType, launches: list[LaunchCall],
 ) -> None:
     """An option not given is left out, so a bead's Model: line can give it;
     --harness claude given is told from no --harness."""
-    got: list[Any] = []
-
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
-               name: str | None = None, *, settings: Any) -> None:
-        got.append(given)
-
-    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--harness", "eca", "--model", "m", "--agent", "plan",
                      "b1"]) == 0
     assert hcs.main(["hcs", "launch", "--model", "opus", "--effort", "medium", "b1"]) == 0
     assert hcs.main(["hcs", "launch", "--harness", "claude", "b1"]) == 0
-    assert got == [{"harness": "eca", "model": "m", "agent": "plan"},
-                   {"model": "opus", "effort": "medium"}, {"harness": "claude"}]
+    assert [call.given for call in launches] == [
+        {"harness": "eca", "model": "m", "agent": "plan"},
+        {"model": "opus", "effort": "medium"}, {"harness": "claude"}]
 
 
 @pytest.mark.parametrize("argv", [["--effort", "huge"], ["--harness", "pi"]])
@@ -237,53 +226,29 @@ def test_main_launch_refuses_an_unknown_effort_or_harness(
     assert hcs.main(["hcs", "launch", *argv, "b1"]) == 2
 
 
-def test_main_launch_passes_machine(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_launch_passes_machine(hcs: ModuleType, launches: list[LaunchCall]) -> None:
     """--on reaches launch as its machine."""
-    got: list[tuple[list[str], str | None]] = []
-
-    def launch(beads: list[str], cwd: str, child: Any, on: str | None,
-               name: str | None = None, *, settings: Any) -> None:
-        got.append((list(beads), on))
-
-    monkeypatch.setattr(hcs, "launch", launch)
     assert hcs.main(["hcs", "launch", "--on", "vm", "b1"]) == 0
-    assert got == [(["b1"], "vm")]
+    assert [(call.beads, call.on) for call in launches] == [(["b1"], "vm")]
 
 
 def test_main_done_addresses_beads_on_machine(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
+    hcs: ModuleType, finishes: list[FinishCall],
 ) -> None:
     """With --on, done gets MACHINE/bead addresses, deduped, in order, each
     bead followed by its reviewer, which may be missing: hc finds a
     machine's terminals only by that form."""
-    finished: list[tuple[list[str], bool, set[str]]] = []
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=():
-                        finished.append((list(beads), force, set(optional))))
     assert hcs.main(["hcs", "done", "--on", "vm", "b2", "b1", "b2"]) == 0
     assert hcs.main(["hcs", "done", "--force", "b1"]) == 0
-    assert finished == [
-        (["vm/b2", "vm/b2-reviewer", "vm/b1", "vm/b1-reviewer"], False,
-         {"vm/b2-reviewer", "vm/b1-reviewer"}),
-        (["b1", "b1-reviewer"], True, {"b1-reviewer"})]
+    assert finishes == [
+        FinishCall(["vm/b2", "vm/b2-reviewer", "vm/b1", "vm/b1-reviewer"], False,
+                   {"vm/b2-reviewer", "vm/b1-reviewer"}),
+        FinishCall(["b1", "b1-reviewer"], True, {"b1-reviewer"})]
 
 
 def test_address_is_bare_name_without_machine(hcs: ModuleType) -> None:
     assert herdr.address("b1", None) == "b1"
     assert herdr.address("b1", "vm") == "vm/b1"
-
-
-class FakeRunHc:
-    """Stand-in for herdr.run_hc, which runs every hc command: records each
-    call as (hc's argv, its stdin) and replies with a fixed outcome."""
-
-    def __init__(self, code: int = 0, err: str = "") -> None:
-        self.calls: list[tuple[list[str], str | None]] = []
-        self._reply = herdr.Ran(code, "{}", err)
-
-    def __call__(self, args: list[str], *, stdin: str | None = None,
-                 **_kwargs: Any) -> herdr.Ran:
-        self.calls.append((["hc", *args], stdin))
-        return self._reply
 
 
 def test_push_template_writes_file_on_machine(
@@ -308,12 +273,10 @@ def test_push_template_crashes_on_failure(hcs: ModuleType, monkeypatch: pytest.M
         herdr.push_template("subagent-claude", "text", "vm")
 
 
-def test_main_done_calls_finish(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_done_calls_finish(hcs: ModuleType, finishes: list[FinishCall]) -> None:
     """done routes to finish, again with an order-preserving dedupe."""
-    got: list[list[str]] = []
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=(): got.append(list(beads)))
     assert hcs.main(["hcs", "done", "x", "x", "y"]) == 0
-    assert got == [["x", "x-reviewer", "y", "y-reviewer"]]
+    assert [call.terminals for call in finishes] == [["x", "x-reviewer", "y", "y-reviewer"]]
 
 
 # ---------------------------------- launch ----------------------------------
@@ -418,6 +381,7 @@ def test_launch_asks_space_once_for_its_cwd_and_machine(
     assert run.spaces_asked == [("/tmp/proj", "vm")]
 
 
+@pytest.mark.usefixtures("finishes")
 def test_main_line_buffers_stdout(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     """main switches stdout to line buffering, so every command's lines reach
     a piped caller as they're printed."""
@@ -428,7 +392,6 @@ def test_main_line_buffers_stdout(hcs: ModuleType, monkeypatch: pytest.MonkeyPat
             got.append(kwargs)
 
     monkeypatch.setattr(hcs.sys, "stdout", Out())
-    monkeypatch.setattr(hcs, "finish", lambda beads, force=False, optional=(): None)
     assert hcs.main(["hcs", "done", "b1"]) == 0
     assert got == [{"line_buffering": True}]
 
@@ -448,16 +411,50 @@ def test_finish_reports_kill_and_rm_errors(
 ) -> None:
     """finish looks the herdr tab up, then runs kill then rm even when kill fails,
     and says each error in its line; done exits 1 then."""
-    replies: dict[str, dict[str, Any]] = {}
-    if kill_err:
-        replies["kill"] = {"error": {"kind": "runtime", "message": kill_err}}
-    if rm_err:
-        replies["rm"] = {"error": {"kind": "runtime", "message": rm_err}}
+    replies: dict[str, dict[str, Any]] = {
+        command: {"error": {"kind": "runtime", "message": err}}
+        for command, err in (("kill", kill_err), ("rm", rm_err)) if err}
     fake_hc = FakeHC(replies)
     monkeypatch.setattr(herdr, "hc", fake_hc)
     assert finish(hcs, ["bd-1"]) == (1 if kill_err or rm_err else 0)
     assert capsys.readouterr().out == expected + "\n"
     assert fake_hc.calls == [("get", "bd-1"), ("kill", "bd-1"), ("rm", "bd-1")]
+
+
+def test_finish_says_a_terminal_hc_cannot_get_and_goes_on(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An hc error answer to get: that terminal is not closed (no kill, no
+    rm), the next one is; done exits 1."""
+    calls: list[tuple[str, ...]] = []
+
+    def hc(*args: str) -> dict[str, Any]:
+        calls.append(args)
+        if args == ("get", "bd-1"):
+            return {"error": {"kind": "runtime", "message": "busy"}}
+        return {"address": args[-1]} if args[0] == "get" else {}
+
+    monkeypatch.setattr(herdr, "hc", hc)
+    assert finish(hcs, ["bd-1", "bd-2"]) == 1
+    assert capsys.readouterr().out == "bd-2: removed\nbd-1: not closed: busy\n"
+    assert calls == [("get", "bd-1"), ("get", "bd-2"), ("kill", "bd-2"), ("rm", "bd-2")]
+
+
+def test_finish_stops_when_the_focus_cannot_be_told(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """A Herdr view that can't be read: closing a live herdr tab might close
+    the one the user reads, so nothing more is closed; done exits 2."""
+    view = tmp_path / ".config" / "herdr-app" / "view.json"
+    view.parent.mkdir(parents=True)
+    view.write_text("{not json")
+    fake_hc = FakeHC({"get": {"state": "live", "address": "t1"}})
+    monkeypatch.setattr(herdr, "hc", fake_hc)
+    assert finish(hcs, ["bd-1"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("hcs: cannot tell which herdr tab is focused, from ")
+    assert fake_hc.calls == [("get", "bd-1")]
 
 
 def test_finish_handles_each_bead(
@@ -621,6 +618,7 @@ def test_write_template_overwrites_a_stale_file(hcs: ModuleType, tmp_path: Path)
         harness.template_text(harness.Child())
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -631,12 +629,8 @@ def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
     old.write_text("old template\n")
     templates_dir(tmp_path).mkdir(parents=True)
     (templates_dir(tmp_path) / "subagent.md").symlink_to(old)
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     fake_hc = FakeHC([{"address": "a1", "first_message": {"sent": True}}])
     monkeypatch.setattr(herdr, "hc", fake_hc)
-    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
-    monkeypatch.setattr(bd, "claim", lambda cwd, bead, timeout: None)
     assert launch(hcs, ["bd-1"], "/tmp/proj", {}) == 0
     dest = templates_dir(tmp_path) / "subagent-claude.md"
     assert not dest.is_symlink() and dest.read_text() == harness.template_text(harness.Child())
@@ -645,18 +639,15 @@ def test_launch_leaves_the_old_links_alone_and_writes_its_own_file(
     assert fake_hc.calls == [RUN_CALL]
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_launch_on_a_machine_pushes_the_generated_template(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     """--on writes the generated text with hc file write, and leaves the
     host's templates folder alone."""
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = FakeRunHc()
     monkeypatch.setattr(herdr, "run_hc", run)
     monkeypatch.setattr(herdr, "hc", FakeHC([{"address": "vm/t3", "first_message": {"sent": True}}]))
-    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
-    monkeypatch.setattr(bd, "claim", lambda cwd, bead, timeout: None)
     child = harness.Child("claude", "sonnet")
     assert launch(hcs, ["bd-1"], "/tmp/proj", {"model": "sonnet"}, "vm") == 0
     [(args, stdin)] = [call for call in run.calls if call[0][:3] == ["hc", "file", "write"]]
@@ -666,11 +657,6 @@ def test_launch_on_a_machine_pushes_the_generated_template(
 
 
 # ------------------------- checking the choices first -------------------------
-
-
-def b64(text: str) -> str:
-    import base64
-    return base64.b64encode(text.encode()).decode()
 
 
 def test_claude_agents_lists_the_names_hc_exec_prints(
@@ -838,18 +824,17 @@ def test_eca_choices_asks_emacs(
 def test_eca_choices_passes_on_emacsclients_error(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    fake_emacsclient.answer("goatbetween-choices", "", exit=1, stderr="can't find socket")
+    fake_emacsclient.unreachable("goatbetween-choices")
     with pytest.raises(EmacsError, match="can't find socket"):
         harness.eca_choices("/w", emacs(fake_emacsclient.path))
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_a_refused_launch_starts_nothing_and_exits_1(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     started: list[Any] = []
     monkeypatch.setattr(harness, "claude_agents", lambda cwd, on: [])
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
     monkeypatch.setattr(herdr, "write_template", lambda *args: started.append(args))
     monkeypatch.setattr(herdr, "space", lambda *args: started.append(args))
     monkeypatch.setattr(hcs, "start", lambda *args: started.append(args))
@@ -1005,7 +990,7 @@ def test_launch_eca_on_a_machine_exits_1(hcs: ModuleType) -> None:
 
 
 def as_bead(shown: Mapping[str, str], bead: str = "b1") -> bd.Bead | None:
-    """The bead bd show gives with the fields `shown`; None for none (bd can't say)."""
+    """The bead bd show gives with the fields `shown`; None for none."""
     return bd.Bead.model_validate({"id": bead, **shown}) if shown else None
 
 
@@ -1166,6 +1151,7 @@ def test_each_child_is_checked_once_and_before_any_tab_starts(
     assert [call[3] for call in run.hc.calls] == ["b1", "b2"]
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_a_started_bead_is_claimed_after_its_tab_started(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1175,11 +1161,8 @@ def test_a_started_bead_is_claimed_after_its_tab_started(
         order.append(args[0])
         return SENT
 
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     monkeypatch.setattr(herdr, "hc", hc)
     monkeypatch.setattr(bd, "claim", lambda cwd, bead, timeout: order.append(f"claim {bead}"))
-    monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: None)
-    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
     monkeypatch.setattr(herdr, "write_template", lambda name, text: None)
     assert launch(hcs, ["bd-1"], "/tmp/proj", {}) == 0
     assert order == ["run", "claim bd-1"]
@@ -1231,21 +1214,22 @@ def test_claim_runs_bd_update_claim_in_the_childrens_cwd(
 
 
 @pytest.mark.parametrize("reply, why", [
-    (SimpleNamespace(returncode=1, stdout="", stderr="\nError: no issue b1\nHint: x\n"),
-     "Error: no issue b1"),
+    ((1, "", "\nError: no issue b1\nHint: x\n"), "Error: no issue b1"),
     # bd's first-run notice comes before the error.
-    (SimpleNamespace(returncode=1, stdout="", stderr="Thanks for using bd! Quick heads-up:\n"
-                     "   metrics\n\nError: no beads database found\nHint: run 'bd where'\n"),
+    ((1, "", "Thanks for using bd! Quick heads-up:\n   metrics\n\n"
+             "Error: no beads database found\nHint: run 'bd where'\n"),
      "Error: no beads database found"),
-    (SimpleNamespace(returncode=1, stdout="", stderr="panic: x\nsomething broke\n"),
-     "something broke"),
-    (SimpleNamespace(returncode=3, stdout="", stderr=""), "bd exited 3"),
+    ((1, "", "panic: x\nsomething broke\n"), "something broke"),
+    ((3, "", ""), "bd exited 3"),
+    # bd show --json: why on stderr, then a hint; the error again on stdout, as JSON.
+    ((1, '{\n  "error": "no issues found"\n}\n',
+      "Issue b1 not found\nHint: this ID may have never existed\n"),
+     "Issue b1 not found"),
 ])
 def test_claim_says_why_it_failed_in_one_line(
-    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: SimpleNamespace, why: str,
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: tuple[int, str, str], why: str,
 ) -> None:
-    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (reply.returncode, reply.stdout,
-                                                         reply.stderr))
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: reply)
     with pytest.raises(BdError) as err:
         bd.claim("/w", "b1", 60)
     assert str(err.value) == why
@@ -1258,24 +1242,48 @@ def test_claim_without_bd_says_so(hcs: ModuleType, tmp_path: Path) -> None:
     assert hcs.describe(err.value) == "bd not found on PATH"
 
 
-def test_read_bead_gives_bd_shows_bead_or_nothing(
+def test_a_cwd_this_host_does_not_have_refuses_the_bead_in_words(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """The real bd.read_bead, in a --cwd that is not there: no traceback."""
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    missing = str(tmp_path / "nowhere")
+    assert launch(hcs, ["zz-1"], missing, {}) == 1
+    assert capsys.readouterr().out == \
+        f"zz-1: refused: cannot read its bead: No such file or directory: {missing}\n"
+
+
+def test_read_bead_gives_bd_shows_bead_or_raises(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (
         0, '[{"id": "b1", "title": "T", "notes": "Model: --model opus"}]', ""))
     assert bd.read_bead("/w", "b1") == bd.Bead(id="b1", title="T", notes="Model: --model opus")
 
-    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (1, "", "Error: no issue b1"))
-    assert bd.read_bead("/w", "b1") is None
-
-    def fails(*_a: Any, **_k: Any) -> None:
-        raise OSError("no bd")
-
-    monkeypatch.setattr(bd, "run_bd", fails)
-    assert bd.read_bead("/w", "b1") is None
+    monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (1, "", "Error: no issue b1\nHint: x"))
+    with pytest.raises(BdError, match="^Error: no issue b1$"):
+        bd.read_bead("/w", "b1")
 
     monkeypatch.setattr(bd, "run_bd", lambda *_a, **_k: (0, '[{"title": "no id"}]', ""))
-    assert bd.read_bead("/w", "b1") is None  # an answer that is no bead
+    with pytest.raises(BdError, match="bd show printed no bead"):
+        bd.read_bead("/w", "b1")
+
+
+def test_a_bead_bd_cannot_show_is_refused_and_the_others_start(
+    hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without the bead, hcs can't know its Model: line: no guess."""
+    def show(cwd: str, bead: str) -> bd.Bead:
+        if bead == "b1":
+            raise BdError("show", "Error: no issue b1")
+        return bd.Bead(id=bead)
+
+    run = run_launch(hcs, monkeypatch, capsys, beads=("b1", "b2"), replies=[SENT], read=show)
+    assert run.out == ("b2: started t5 as claude\n"
+                       "b1: refused: cannot read its bead: Error: no issue b1\n")
+    assert run.claimed == [("/tmp/proj", "b2")]
+    assert run.returned == 1
 
 
 def test_task_text_is_the_name_then_the_id_and_title(hcs: ModuleType) -> None:
@@ -1299,18 +1307,12 @@ def test_launch_help_says_the_order_of_precedence(
 # ------------------------------- a team: --name -------------------------------
 
 
-def test_main_launch_passes_the_name(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    got: list[tuple[list[str], str | None]] = []
-
-    def launch(beads: list[str], cwd: str, given: Any, on: str | None,
-               name: str | None = None, *, settings: Any) -> None:
-        got.append((list(beads), name))
-
-    monkeypatch.setattr(hcs, "launch", launch)
+def test_main_launch_passes_the_name(hcs: ModuleType, launches: list[LaunchCall]) -> None:
     assert hcs.main(["hcs", "launch", "--name", "b1-reviewer", "b1"]) == 0
     assert hcs.main(["hcs", "launch", "--name", "integrator"]) == 0
     assert hcs.main(["hcs", "launch", "--name", "b1-reviewer", "b1", "b1"]) == 0
-    assert got == [(["b1"], "b1-reviewer"), ([], "integrator"), (["b1"], "b1-reviewer")]
+    assert [(call.beads, call.name) for call in launches] == [
+        (["b1"], "b1-reviewer"), ([], "integrator"), (["b1"], "b1-reviewer")]
 
 
 @pytest.mark.parametrize("argv", [["--name", "x", "b1", "b2"], []],
@@ -1323,19 +1325,18 @@ def test_main_launch_refuses_two_beads_with_a_name_or_none_without(
     assert out.startswith("Error: ") and "hcs launch [SWITCHES]" in out
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_a_reviewer_is_named_tabbed_and_tasked_as_itself_and_claims_nothing(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
     """--name gives the herdr tab its name and Herdr tab; the bead's Model:
     line and title still count; the author's bead is not claimed."""
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC([SENT]))
     monkeypatch.setattr(herdr, "hc", run.hc)
     monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: bd.Bead(
         id=bead, title="Fix it", description="Model: --model sonnet"))
     monkeypatch.setattr(bd, "claim", lambda cwd, bead, timeout: run.claimed.append((cwd, bead)))
     monkeypatch.setattr(herdr, "write_template", lambda name, text: run.written.append(name))
-    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
     assert launch(hcs, ["b1"], "/tmp/proj", {}, None, "b1-reviewer") == 0
     assert run.hc.calls == [("run", "--bg", "--name", "b1-reviewer", "--cwd", "/tmp/proj",
                              "--label", "herdr.space=s1", "--label", "herdr.tab=tab-b1-reviewer",
@@ -1344,16 +1345,15 @@ def test_a_reviewer_is_named_tabbed_and_tasked_as_itself_and_claims_nothing(
     assert capsys.readouterr().out == "b1-reviewer: started t5 as claude --model sonnet\n"
 
 
+@pytest.mark.usefixtures("launch_env")
 def test_the_integrator_has_no_bead_to_read_or_claim(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     run = Launched(FakeHC([SENT]))
     monkeypatch.setattr(herdr, "hc", run.hc)
     monkeypatch.setattr(bd, "read_bead", lambda cwd, bead: pytest.fail("no bead to read"))
     monkeypatch.setattr(bd, "claim", lambda cwd, bead, timeout: pytest.fail("no bead to claim"))
     monkeypatch.setattr(herdr, "push_template", lambda name, text, on: run.pushed.append((name, on)))
-    monkeypatch.setattr(herdr, "space", lambda cwd, on, timeout: "s1")
     assert launch(hcs, [], "/w", {"model": "opus"}, "vm", "integrator") == 0
     assert run.hc.calls == [("run", "--bg", "--on", "vm", "--name", "integrator", "--cwd", "/w",
                              "--label", "herdr.space=s1", "--label", "herdr.tab=tab-integrator",

@@ -7,16 +7,13 @@ in test_subagent_eca.py.
 """
 
 import json
-import sys
 import time
+from pathlib import Path
 from typing import Any
 
-from eca_herdr_goatbetween.osc import report
 from tests.contract.test_goatbetween_tab import start
-from tests.support import Background, FakeEmacsclient, HcCore, answer, wait_for, wait_until
-
-# A program that reports its status, so the core tags its sends.
-REPORTER = "import sys, time; sys.stdout.write(sys.argv[1]); sys.stdout.flush(); time.sleep(600)"
+from tests.support import (Background, FakeEmacsclient, HcCore, answer, lead_tab, wait_for,
+                           wait_until)
 
 
 def chat_answers(status: str, turns: int) -> list[dict[str, Any]]:
@@ -25,12 +22,10 @@ def chat_answers(status: str, turns: int) -> list[dict[str, Any]]:
     As in ECA, a prompt sent to an idle chat starts its turn before submit
     returns: from then on the chat is running.  A busy chat queues it.
     """
-    submit = answer("goatbetween-submit", {"queued": status != "idle"})
-    if status == "idle":
-        submit["then"] = chat_answers("running", turns)
     return [
         answer("goatbetween-attach", {"chat_id": "c1"}),
-        submit,
+        answer("goatbetween-submit", {"queued": status != "idle"},
+               then=chat_answers("running", turns) if status == "idle" else None),
         answer("goatbetween-status",
                {"live": True, "title": "Fix the tests", "status": status, "turns": turns}),
     ]
@@ -54,19 +49,6 @@ def open_tab(hc_core: HcCore, fake: FakeEmacsclient, status: str) -> str:
     return address
 
 
-def sender(hc_core: HcCore) -> HcCore:
-    """Start a terminal named lead that reports its status; return hc as lead.
-
-    hc tags a send with its sender only once the sender reported a status.
-    """
-    out = hc_core.hc("run", "--bg", "--json", "--name", "lead", sys.executable, "-c",
-                     REPORTER, report("working", app="claude"))
-    address = str(json.loads(out)["address"])
-    wait_until(lambda: bool(hc_core.get(address)["status"]), timeout=10)
-    return HcCore(hc_core.socket, {**hc_core.env, "HC_TERMINAL_ID": address,
-                                   "HC_TERMINAL_SOCKET": hc_core.socket})
-
-
 def turns_ended(hc_core: HcCore, address: str) -> int:
     """Return hc's turn of `address`: how many of its turns ended."""
     return int(hc_core.get(address)["turn"])
@@ -88,7 +70,7 @@ def test_the_screen_is_the_status_line_and_the_draft(
 
 
 def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
-    hc_core: HcCore, fake_emacsclient: FakeEmacsclient,
+    hc_core: HcCore, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
     # obligation: surface-guarantee.HerdrTabForAgents.WaitFollowsTheTurn
     # obligation: rule-success.ReportTurnEndBeforeQueuedTurn
@@ -112,7 +94,8 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
 
     # A plain wait started now by another caller follows the queued
     # prompt's turn.  (The same caller's wait would follow its send's turn.)
-    other = sender(hc_core)
+    # hc tags a send with its sender only once the sender reported a status.
+    _, other = lead_tab(hc_core, tmp_path / "other.log")
     later = Background(lambda: json.loads(other.hc("wait", "--json", address)))
     time.sleep(0.5)
     assert later.running()

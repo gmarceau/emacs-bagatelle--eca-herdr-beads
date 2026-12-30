@@ -15,6 +15,8 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import pydash as py_
+
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError, EmacsTimeout
 from eca_herdr_goatbetween.osc import Kind, State, report, title
@@ -196,7 +198,7 @@ class Goatbetween:
     def show_error(self, err: Exception) -> None:
         """Report that talking to Emacs, or hc, failed with `err`."""
         by = "hc" if isinstance(err, HcError) else "Emacs"
-        self.show(View.error(self.title, " ".join(str(err).split()), by))
+        self.show(View.error(self.title, py_.clean(err), by))
 
     def poll(self) -> ChatState | None:
         """Return the chat's state, attaching to it on the first call; None once it is gone.
@@ -311,7 +313,7 @@ class Goatbetween:
                 chat = self.poll()
             except (EmacsError, ChatError, HcError) as err:
                 if isinstance(err, ChatError) and self.chat_id is None:
-                    self.refusal = " ".join(str(err).split())
+                    self.refusal = py_.clean(err)
                     self.attached.set()
                     raise
                 self.show_error(err)
@@ -354,7 +356,7 @@ class Goatbetween:
         finally:
             with self.show_lock:
                 self.lost = None if failed is None else View.lost(
-                    self.title, " ".join(str(failed).split()))
+                    self.title, py_.clean(failed))
                 self.submitting -= 1
                 if not self.submitting:
                     self.submit_began_turn = False

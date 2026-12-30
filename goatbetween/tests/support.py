@@ -12,15 +12,19 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import pydash as py_
 from plumbum import ProcessExecutionError, local
 
-from eca_herdr_goatbetween import config
+from eca_herdr_goatbetween import config, herdr
+from eca_herdr_goatbetween.chat import Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.osc import report
+from eca_herdr_goatbetween.state import Goatbetween
 
 TESTS = Path(__file__).resolve().parent
 REPO = TESTS.parent.parent
@@ -53,18 +57,27 @@ def env_flag(name: str) -> bool:
     return os.environ.get(name) == "1"
 
 
+def b64(text: str) -> str:
+    """Return `text` as base64."""
+    return base64.b64encode(text.encode()).decode("ascii")
+
+
 def b64_json(obj: object) -> str:
     """Return `obj` as a goatbetween entry point prints it: a base64 JSON string."""
-    return '"' + base64.b64encode(json.dumps(obj).encode()).decode("ascii") + '"'
+    return '"' + b64(json.dumps(obj)) + '"'
+
+
+def script(path: Path, text: str) -> str:
+    """Write `text` to `path` as a program; return the path."""
+    path.write_text(text)
+    path.chmod(0o755)
+    return str(path)
 
 
 def answer(match: str, obj: object, then: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Return one answer of the fake Emacs, in the answers file's format:
     `obj` as an entry point prints it, then the answers `then` if given."""
-    given: dict[str, Any] = {"match": match, "stdout": b64_json(obj)}
-    if then is not None:
-        given["then"] = then
-    return given
+    return {"match": match, "stdout": b64_json(obj), **({} if then is None else {"then": then})}
 
 
 # The fake Emacs's answers once chat c1's buffer is gone.
@@ -73,7 +86,7 @@ GONE = [answer("goatbetween-attach", {"chat_id": "c1"}),
         answer("goatbetween-status", {"live": False})]
 
 
-@dataclass
+@dataclass(frozen=True)
 class FakeEmacsclient:
     """The fake emacsclient: its path, the calls it got, the answers it gives."""
 
@@ -81,25 +94,51 @@ class FakeEmacsclient:
     log: Path
     answers_file: Path
 
+    def env(self) -> dict[str, str]:
+        """The environment variables that point the fake emacsclient at its files."""
+        return {"FAKE_EMACSCLIENT_LOG": str(self.log),
+                "FAKE_EMACSCLIENT_ANSWERS": str(self.answers_file)}
+
+    def env_words(self) -> list[str]:
+        """`env()` as the NAME=VALUE words of an `env` command line."""
+        return [f"{name}={value}" for name, value in self.env().items()]
+
+    def chats(self, timeout: float = SETTINGS.emacs_timeout, socket: str | None = None) -> Chats:
+        """Chats on this fake emacsclient, whose Emacs has `timeout` s to answer."""
+        return Chats(emacs(client=self.path, socket=socket, timeout=timeout))
+
     def answer(self, match: str, stdout: str, exit: int = 0, stderr: str = "",
-               then: list[dict[str, Any]] | None = None, sleep: float = 0) -> None:
+               then: list[dict[str, Any]] | None = None, sleep: float = 0,
+               first: bool = False) -> None:
         """Answer STDOUT and STDERR, and exit EXIT, to an -e expression containing MATCH.
 
         With THEN, giving this answer replaces all answers with THEN.
         With SLEEP, answer that many seconds late.
+        With FIRST, this answer goes before the others: the first match is given.
         """
+        given: dict[str, Any] = {"match": match, "stdout": stdout, "stderr": stderr,
+                                 "exit": exit, "sleep": sleep,
+                                 **({} if then is None else {"then": then})}
         answers = json.loads(self.answers_file.read_text())
-        answer: dict[str, Any] = {"match": match, "stdout": stdout, "stderr": stderr,
-                                  "exit": exit, "sleep": sleep}
-        if then is not None:
-            answer["then"] = then
-        answers.append(answer)
-        self.answers_file.write_text(json.dumps(answers))
+        self.set_answers([given, *answers] if first else [*answers, given])
 
-    def answer_json(self, match: str, obj: object,
-                    then: list[dict[str, Any]] | None = None, sleep: float = 0) -> None:
+    def answer_json(self, match: str, obj: object, then: list[dict[str, Any]] | None = None,
+                    sleep: float = 0, first: bool = False) -> None:
         """Answer `obj` as a goatbetween entry point does: a base64 JSON string."""
-        self.answer(match, b64_json(obj), then=then, sleep=sleep)
+        self.answer(match, b64_json(obj), then=then, sleep=sleep, first=first)
+
+    def unreachable(self, match: str = "") -> None:
+        """Answer an -e expression containing MATCH (by default every one) as
+        emacsclient does when it cannot reach Emacs: exit 1, can't find socket."""
+        self.answer(match, "", exit=1, stderr="can't find socket")
+
+    def answer_new_chat(self, title: str = "Empty chat", status: str = "idle",
+                        sleep: float = 0) -> None:
+        """Answer a create with the chat c1, `sleep` s late, then its status
+        as the live chat `title` with ECA status `status`."""
+        self.answer_json("goatbetween-create", {"chat_id": "c1"}, sleep=sleep)
+        self.answer_json("goatbetween-status",
+                         {"live": True, "title": title, "status": status})
 
     def set_answers(self, answers: list[dict[str, Any]]) -> None:
         """Replace all answers with `answers`, in the answers file's format."""
@@ -147,6 +186,80 @@ class FakeEmacsclient:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
 
+def goatbetween(
+    chats: Chats, chat: str | None = "Fix", *, reports: list[str] | None = None,
+    label: Callable[[str | None], None] | None = None,
+    others: Callable[[str], list[str]] | None = None,
+    attach_timeout: float = ATTACH_TIMEOUT,
+) -> tuple[Goatbetween, list[str]]:
+    """Return a goatbetween on `chats` for `chat` (None: a new chat) in /w, and
+    its reports: the list `reports` if given, which then holds them."""
+    made: list[str] = [] if reports is None else reports
+    return Goatbetween(chats, chat, "/w", made.append, label, others,
+                       attach_timeout=attach_timeout), made
+
+
+class HeldChats(Chats):
+    """Chats on no Emacs, whose poll answers `answer` and can wait.
+
+    `hold` makes the next `state` set `polling`, then wait until `release`
+    is set, as a poll that Emacs answers late.
+    """
+
+    def __init__(self, answer: ChatState = ChatState("Fix", "idle")) -> None:
+        super().__init__(emacs(client="/nonexistent"))
+        self.answer = answer
+        self.polling = threading.Event()
+        self.release = threading.Event()
+        self.hold = False
+
+    def attach(self, chat: str, cwd: str) -> str:
+        return "c1"
+
+    def state(self, chat_id: str) -> ChatState | None:
+        if self.hold:
+            self.polling.set()
+            self.release.wait(5)
+        return self.answer
+
+    def submit(self, chat_id: str, text: str) -> bool:
+        return True
+
+
+@dataclass(frozen=True)
+class LaunchCall:
+    """A call of hcs.launch, as main makes it (see the `launches` fixture)."""
+
+    beads: list[str]
+    cwd: str
+    given: dict[str, str]
+    on: str | None
+    name: str | None
+
+
+@dataclass(frozen=True)
+class FinishCall:
+    """A call of hcs.finish, as main makes it (see the `finishes` fixture)."""
+
+    terminals: list[str]
+    force: bool
+    optional: set[str]
+
+
+class FakeRunHc:
+    """Stand-in for herdr.run_hc, which runs every hc command: records each
+    call as (hc's argv, its stdin) and replies with a fixed outcome."""
+
+    def __init__(self, code: int = 0, out: str = "{}", err: str = "") -> None:
+        self.calls: list[tuple[list[str], str | None]] = []
+        self._reply = herdr.Ran(code, out, err)
+
+    def __call__(self, args: list[str], *, stdin: str | None = None,
+                 **_kwargs: Any) -> herdr.Ran:
+        self.calls.append((["hc", *args], stdin))
+        return self._reply
+
+
 @dataclass(frozen=True)
 class Terminal:
     """A terminal as `hc ls --json` lists it: the fields the tests read."""
@@ -162,7 +275,7 @@ class Terminal:
         return cls(obj["address"], obj.get("name"), obj.get("agent"), obj.get("status"))
 
 
-@dataclass
+@dataclass(frozen=True)
 class HcCore:
     """A throwaway hc core: its socket and the environment that reaches it."""
 
@@ -196,8 +309,8 @@ class HcCore:
 
     def find(self, name: str, status: str, agent: str = "eca") -> Terminal | None:
         """Return the terminal `name` if hc ls lists it as `agent` with `status`."""
-        return next((t for t in self.ls()
-                     if t.name == name and t.agent == agent and t.status == status), None)
+        return py_.find(self.ls(),
+                        lambda t: t.name == name and t.agent == agent and t.status == status)
 
     def gone(self, name: str) -> Literal[True] | None:
         """Return True once hc ls no longer lists the terminal `name`, else None."""
@@ -277,24 +390,18 @@ class Background[T]:
     """A call running on its own thread, such as an `hc send --wait`."""
 
     def __init__(self, call: Callable[[], T]) -> None:
-        self.value: T | None = None
-        self.began = time.monotonic()
-        self.took = 0.0
-        self.thread = threading.Thread(target=self.run, args=(call,))
-        self.thread.start()
-
-    def run(self, call: Callable[[], T]) -> None:
-        """Make the call; keep its value and how long it took."""
-        self.value = call()
-        self.took = time.monotonic() - self.began
+        pool = ThreadPoolExecutor(max_workers=1)
+        self.future = pool.submit(call)
+        pool.shutdown(wait=False)
 
     def running(self) -> bool:
         """Return whether the call has not returned yet."""
-        return self.thread.is_alive()
+        return not self.future.done()
 
     def result(self, timeout: float = 15) -> T:
-        """Wait for the call, at most TIMEOUT seconds, and return its value."""
-        self.thread.join(timeout)
-        if self.value is None:
+        """Wait for the call, at most TIMEOUT seconds, and return its value;
+        raise what the call raised."""
+        wait([self.future], timeout)
+        if not self.future.done():
             raise TimeoutError(f"the call did not return within {timeout} s")
-        return self.value
+        return self.future.result()

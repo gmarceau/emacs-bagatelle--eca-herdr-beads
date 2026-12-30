@@ -20,18 +20,31 @@ from plumbum import local
 
 from tests.conftest import throwaway_core
 from tests.support import (GOATBETWEEN, HC, HCS, PRELUDE, FakeEmacsclient, HcCore,
-                           first_message, lead_tab, wait_until)
+                           first_message, lead_tab, script, wait_until)
 
 # Seconds the goatbetween takes to start. Long enough that a task sent
 # before the chat is there would show.
 SLOW_START = 1
 
 
+# A bd for hcs: `show ID` gives a bead with that id alone, `update --claim`
+# succeeds. hcs refuses a bead bd can't show.
+FAKE_BD = """#!/bin/sh
+case "$1" in
+  show) printf '[{"id": "%s"}]\\n' "$2" ;;
+  update) ;;
+  *) echo "Error: fake bd: $*" >&2; exit 1 ;;
+esac
+"""
+
+
 @pytest.fixture
 def goat_bin(tmp_path: Path) -> Path:
-    """An empty folder, first on the PATH of the core `goat_core` starts."""
+    """A folder first on the PATH of the core `goat_core` starts, and so of
+    hcs run against it: a fake bd (FAKE_BD), and nothing else yet."""
     folder = tmp_path / "bin"
     folder.mkdir()
+    script(folder / "bd", FAKE_BD)
     return folder
 
 
@@ -76,14 +89,11 @@ def prepare_home(hc_core: HcCore, goat_bin: Path, fake: FakeEmacsclient | None) 
     assert "error" not in reply, reply
     if fake is None:
         return
-    goatbetween = goat_bin / "eca-herdr-goatbetween"
-    goatbetween.write_text(
-        f"#!/bin/sh\nsleep {SLOW_START}\n"
-        f"export FAKE_EMACSCLIENT_LOG={shlex.quote(str(fake.log))}\n"
-        f"export FAKE_EMACSCLIENT_ANSWERS={shlex.quote(str(fake.answers_file))}\n"
-        f"exec {shlex.quote(GOATBETWEEN)} --emacsclient {shlex.quote(fake.path)}"
-        ' --interval 0.2 "$@"\n')
-    goatbetween.chmod(0o755)
+    exports = "".join(f"export {word}\n" for word in map(shlex.quote, fake.env_words()))
+    script(goat_bin / "eca-herdr-goatbetween",
+           f"#!/bin/sh\nsleep {SLOW_START}\n{exports}"
+           f"exec {shlex.quote(GOATBETWEEN)} --emacsclient {shlex.quote(fake.path)}"
+           ' --interval 0.2 "$@"\n')
 
 
 def hcs(hc_core: HcCore, cwd: Path, *args: str, exit: int = 0,
@@ -104,18 +114,13 @@ def test_a_launched_task_names_its_sender(
     # obligation: surface-guarantee.HerdrTabForAgents.TaskWaitsForTheChat
     # obligation: invariant.AgentMessagesNameTheirSender
     # obligation: rule-entity-creation.AcceptMessage.1
-    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_new_chat()
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
-    fake_emacsclient.answer_json("goatbetween-status",
-                                 {"live": True, "title": "Empty chat", "status": "idle"})
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
-    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1",
-              exit=1)
-    # No beads database in tmp_path: the claim fails, said after the started line.
-    assert out == (f"w1: started {goat_core.get('w1')['address']} as eca\n"
-                   "w1: bead NOT claimed: Error: no beads database found\n")
+    out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1")
+    assert out == f"w1: started {goat_core.get('w1')['address']} as eca\n"
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     body = PRELUDE.read_text()
     assert fake_emacsclient.submitted() == [first_message(lead, body, "Your name: w1\nBead: w1")]
@@ -128,15 +133,13 @@ def test_a_team_launches_by_name_and_done_closes_a_bead_with_its_reviewer(
     their own names and Herdr tabs, a task naming them, and no claim (so no
     claim error on the line). `hcs done w1` closes w1 and w1-reviewer;
     the integrator stays."""
-    fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c1"})
+    fake_emacsclient.answer_new_chat()
     fake_emacsclient.answer_json("goatbetween-submit", {"queued": False})
-    fake_emacsclient.answer_json("goatbetween-status",
-                                 {"live": True, "title": "Empty chat", "status": "idle"})
     prepare_home(goat_core, goat_bin, fake_emacsclient)
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
     eca = ("launch", "--harness", "eca", "--cwd", str(tmp_path))
 
-    hcs(as_lead, tmp_path, *eca, "w1", exit=1)  # its claim fails: no beads database
+    hcs(as_lead, tmp_path, *eca, "w1")
     out = hcs(as_lead, tmp_path, *eca, "--name", "w1-reviewer", "w1")
     assert out == f"w1-reviewer: started {goat_core.get('w1-reviewer')['address']} as eca\n"
     out = hcs(as_lead, tmp_path, *eca, "--name", "integrator")

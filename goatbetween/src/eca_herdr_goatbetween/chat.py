@@ -175,15 +175,6 @@ class Chats:
         choices = (model, agent) if model or agent else ()
         return self.call(Opened, "create", cwd, str(os.getpid()), *choices).chat_id
 
-    def choices(self, cwd: str) -> dict[str, Any]:
-        """Return the models and agents a new chat for `cwd` can have.
-
-        The object has "models" and "agents", lists of names, and "model"
-        and "agent", the session's defaults (None when it has none): a
-        `Choices` as a dict.
-        """
-        return self.call(Choices, "choices", cwd).model_dump()
-
     def state(self, chat_id: str) -> ChatState | None:
         """Return the state of the chat whose id is `chat_id`, or None once it is gone."""
         answer = self.call(Status, "status", chat_id)

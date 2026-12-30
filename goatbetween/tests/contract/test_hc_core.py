@@ -2,8 +2,10 @@
 
 import sys
 
+import pydash as py_
+
 from eca_herdr_goatbetween.osc import report
-from tests.support import HcCore, Terminal, wait_for
+from tests.support import HcCore, wait_for
 
 # A program that reports as ECA, then waits.  hc run does not pass the
 # caller's environment to the new terminal, so it takes its text as argv.
@@ -14,8 +16,6 @@ def test_a_terminal_that_reports_app_eca_is_agent_eca(hc_core: HcCore) -> None:
     hc_core.hc("run", "--bg", "--name", "chat", sys.executable, "-c", REPORTER,
                report("idle", msg="Fix the tests"))
 
-    def chat() -> Terminal | None:
-        return next((t for t in hc_core.ls() if t.name == "chat" and t.agent == "eca"), None)
-
-    terminal = wait_for(chat)
+    terminal = wait_for(
+        lambda: py_.find(hc_core.ls(), lambda t: t.name == "chat" and t.agent == "eca"))
     assert terminal.status == "idle"

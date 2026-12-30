@@ -36,12 +36,12 @@ class EcaServer:
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
         (root / "config.json").write_text(json.dumps({**CONFIG, "hooks": hooks or {}}))
-        full = {"PATH": os.environ.get("PATH", ""), **env}
-        for name in ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
-                     "XDG_STATE_HOME"):
-            folder = root / name.lower()
+        folders = {name: root / name.lower() for name in (
+            "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")}
+        for folder in folders.values():
             folder.mkdir(exist_ok=True)
-            full[name] = str(folder)
+        full = {"PATH": os.environ.get("PATH", ""), **env,
+                **{name: str(folder) for name, folder in folders.items()}}
         self.stderr = (root / "stderr.log").open("wb")
         self.process = subprocess.Popen(
             [ECA, "server", "--config-file", str(root / "config.json"),
@@ -89,6 +89,19 @@ class EcaServer:
             if "method" in message and "id" in message:
                 self.write({"jsonrpc": "2.0", "id": message["id"], "result": None})
             seen.append(message)
+
+    def __enter__(self) -> "EcaServer":
+        """Start the server (see `start`); stop it when the `with` block ends,
+        or when it fails to start."""
+        try:
+            self.start()
+        except BaseException:
+            self.stop()
+            raise
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
 
     def start(self) -> None:
         """Initialize the server on its workspace and wait until its modules loaded."""

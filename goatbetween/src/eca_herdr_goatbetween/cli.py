@@ -9,7 +9,7 @@ import os
 import sys
 
 from misty_config import ConfigError
-from plumbum import cli
+from plumbum import cli, colors
 
 from eca_herdr_goatbetween import config, tab
 from eca_herdr_goatbetween.chat import Chats
@@ -89,9 +89,10 @@ class GoatbetweenApp(cli.Application):
 
 def main() -> None:
     """Entry point of the console script: bad settings (config/default.yml
-    and local.yml beside it) are said on stderr, exit 2."""
+    and local.yml beside it) are said on stderr, in red, exit 2."""
     try:
         GoatbetweenApp.run()
     except ConfigError as err:
-        print(f"eca-herdr-goatbetween: bad settings: {err}", file=sys.stderr)
+        said = f"eca-herdr-goatbetween: bad settings: {err}"
+        print(colors.red | said if sys.stderr.isatty() else said, file=sys.stderr)
         sys.exit(2)

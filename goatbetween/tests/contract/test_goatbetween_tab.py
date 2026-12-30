@@ -13,9 +13,7 @@ def start(hc_core: HcCore, fake: FakeEmacsclient, name: str | None = "goat") -> 
     """
     named = [] if name is None else ["--name", name]
     out = hc_core.hc(
-        "run", "--bg", "--json", *named, "env",
-        f"FAKE_EMACSCLIENT_LOG={fake.log}",
-        f"FAKE_EMACSCLIENT_ANSWERS={fake.answers_file}",
+        "run", "--bg", "--json", *named, "env", *fake.env_words(),
         GOATBETWEEN, "--emacsclient", fake.path, "--interval", "0.2", "Fix the tests",
     )
     return str(json.loads(out)["address"])

@@ -6,6 +6,7 @@ modules under it (herdr, bd, harness) raise. `outcome`, under `main`, is
 the one place that says an error (in the words of `describe`); `attempt`
 alone catches one below it, so that one child's failure leaves the
 others going."""
+import functools
 import inspect
 import os
 import re
@@ -19,7 +20,7 @@ from typing import Any, cast
 
 import pydash as py_
 from misty_config import ConfigError
-from plumbum import CommandNotFound, cli, local
+from plumbum import CommandNotFound, cli, colors, local
 from plumbum.commands.processes import ProcessTimedOut
 
 from eca_herdr_goatbetween import bd, config, harness, herdr
@@ -40,11 +41,12 @@ NOT_ON_PATH = (f"{GOATBETWEEN} is not on the hc core's PATH, so no herdr tab can
                f"install it ({GOATBETWEEN_INSTALL}) where the core's PATH looks, "
                "or restart the core from a shell that finds it")
 
-# What hcs says in one line instead of a traceback: its own errors, and
-# those of the programs it runs (hc, bd, emacsclient) and of its settings.
-# Anything else is a bug in hcs, and ends in a traceback.
+# What hcs says in one line instead of a traceback: its own errors, those
+# of the programs it runs (hc, bd, emacsclient) and of its settings, and
+# the system's (such as a --cwd this host does not have). Anything else is
+# a bug in hcs, and ends in a traceback.
 FAILURES: tuple[type[Exception], ...] = (CLIError, CommandNotFound, ProcessTimedOut,
-                                         ChatError, EmacsError, ConfigError)
+                                         ChatError, EmacsError, ConfigError, OSError)
 
 
 def attempt[T](call: Callable[[], T]) -> T | Exception:
@@ -136,7 +138,7 @@ def bead_options(shown: bd.Bead | None) -> dict[str, str]:
     design and notes): {} without one. Raises ModelLineError when there are
     several that differ or the line is not hcs options."""
     texts = [shown.description, shown.design, shown.notes] if shown else []
-    lines: list[str] = py_.uniq([match for text in texts
+    lines = py_.uniq([match for text in texts
                                  for match in MODEL_LINE.findall(text or "")])
     if len(lines) > 1:
         raise ModelLineError(lines)
@@ -160,22 +162,25 @@ def plan(units: Iterable[tuple[str, str | None]], cwd: str, given: dict[str, str
     each, in order. `given` are the options on the command line (see
     ChildSwitches.given); each one wins over the bead's Model: line, which
     wins over Child's defaults. A child with no bead has no Model: line.
-    ECA's choices are asked of `emacs`."""
-    planned: list[Ready | ChildFailed] = []
-    checked: dict[harness.Child, Exception | None] = {}
-    for name, bead in units:
-        shown = bd.read_bead(cwd, bead) if bead else None
-        options = attempt(lambda: bead_options(shown))
+    ECA's choices are asked of `emacs`. Each bead is read, then its child
+    checked, before the next bead."""
+    @functools.cache  # one check per child, not per bead
+    def checked(child: harness.Child) -> Exception | None:
+        return attempt(lambda: harness.check(child, cwd, on, emacs))
+
+    def plan_one(name: str, bead: str | None) -> Ready | ChildFailed:
+        read = attempt(lambda: bd.read_bead(cwd, bead)) if bead else None
+        if isinstance(read, Exception):
+            return ChildFailed(name, "refused: cannot read its bead", read)
+        options = attempt(lambda: bead_options(read))
         if isinstance(options, Exception):
-            planned.append(ChildFailed(name, "refused", options))
-            continue
+            return ChildFailed(name, "refused", options)
         child = harness.Child(**{**options, **given})
-        if child not in checked:  # one check per child, not per bead
-            checked[child] = attempt(lambda: harness.check(child, cwd, on, emacs))
-        why = checked[child]
-        planned.append(ChildFailed(name, "refused", why) if why else
-                       Ready(name, bead, task_text(name, bead, shown), child))
-    return planned
+        why = checked(child)
+        return (ChildFailed(name, "refused", why) if why else
+                Ready(name, bead, task_text(name, bead, read), child))
+
+    return [plan_one(name, bead) for name, bead in units]
 
 
 def start(ready: Ready, cwd: str, space_id: str, on: str | None,
@@ -185,27 +190,23 @@ def start(ready: Ready, cwd: str, space_id: str, on: str | None,
     integrator claims nothing). Returns whether the child got its task,
     and what failed: the launch, which claims nothing, or the task unsent
     and the claim."""
-    machine_flags = ["--on", on] if on else []
     run = attempt(lambda: herdr.run_bg(
-        *machine_flags, "--name", ready.name, "--cwd", cwd,
+        *herdr.on_flag(on), "--name", ready.name, "--cwd", cwd,
         "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{ready.name}",
         ready.child.template(), ready.task))
     if isinstance(run, Exception):
         return False, [ChildFailed(ready.name, "launch failed", run)]
     print(f"{ready.name}: started {run.address} as {ready.child}")
-    failed: list[Exception] = []
     first = run.first_message
     sent = bool(first and first.sent)
-    if not sent:
-        failed.append(ChildFailed(
-            ready.name, f"task NOT sent ({first.reason if first else None}); check "
-                        f"`hc read {herdr.address(ready.name, on)}` before resending"))
-    if ready.bead == ready.name:
-        bead = ready.bead
-        claimed = attempt(lambda: bd.claim(cwd, bead, claim_timeout))
-        if isinstance(claimed, Exception):
-            failed.append(ChildFailed(ready.name, "bead NOT claimed", claimed))
-    return sent, failed
+    unsent = None if sent else ChildFailed(
+        ready.name, f"task NOT sent ({first.reason if first else None}); check "
+                    f"`hc read {herdr.address(ready.name, on)}` before resending")
+    claimed = (attempt(lambda: bd.claim(cwd, bead, claim_timeout))
+               if (bead := ready.bead) == ready.name else None)
+    unclaimed = (ChildFailed(ready.name, "bead NOT claimed", claimed)
+                 if isinstance(claimed, Exception) else None)
+    return sent, py_.compact([unsent, unclaimed])
 
 
 def launch(beads: list[str], cwd: str, given: dict[str, str], on: str | None = None,
@@ -225,11 +226,10 @@ def launch(beads: list[str], cwd: str, given: dict[str, str], on: str | None = N
                       "run `hcs register` first, so children can hc send you their REPORT")
     units = [(name, beads[0] if beads else None)] if name else [(bead, bead) for bead in beads]
     planned = plan(units, cwd, given, on, Emacs(timeout=settings.eca_timeout))
-    failed: list[Exception] = [refused for refused in planned
-                               if isinstance(refused, ChildFailed)]
+    refused = [child for child in planned if isinstance(child, ChildFailed)]
     to_start = [ready for ready in planned if isinstance(ready, Ready)]
     started = attempt(lambda: start_all(to_start, cwd, on, settings))
-    failed.extend([started] if isinstance(started, Exception) else started)
+    failed = [*refused, *([started] if isinstance(started, Exception) else started)]
     if failed:
         raise ExceptionGroup("hcs launch", failed)
 
@@ -241,7 +241,7 @@ def start_all(to_start: list[Ready], cwd: str, on: str | None,
     that can't be written, the Herdr space that can't be found."""
     if not to_start:
         return []
-    children: list[harness.Child] = py_.uniq([ready.child for ready in to_start])
+    children = py_.uniq([ready.child for ready in to_start])
     for child in children:
         if on:
             herdr.push_template(child.template(), harness.template_text(child), on)
@@ -282,28 +282,28 @@ def register(name: str, cwd: str, settings: HcsSettings) -> None:
     if not harness.goatbetween_on_path():
         raise Refusal(NOT_ON_PATH)
     inherited = os.environ.get("HC_TERMINAL_ID")
-    wanted, name = name, herdr.free_name(name)
+    free = herdr.free_name(name)
     space_id = herdr.space(cwd, None, settings.layout_timeout)
     run = attempt(lambda: herdr.run_bg(
-        "--no-parent", "--name", name, "--cwd", cwd, "--label", f"herdr.space={space_id}",
-        "--label", f"herdr.tab=tab-{name}", GOATBETWEEN, "--cwd", cwd, chat))
+        "--no-parent", "--name", free, "--cwd", cwd, "--label", f"herdr.space={space_id}",
+        "--label", f"herdr.tab=tab-{free}", GOATBETWEEN, "--cwd", cwd, chat))
     if isinstance(run, Exception):
-        raise ChildFailed(f"herdr tab {name}", "launch failed", run)
+        raise ChildFailed(f"herdr tab {free}", "launch failed", run)
     terminal = run.address
     deadline = time.monotonic() + settings.register_timeout
     while True:
-        got = attempt(lambda: herdr.find(terminal))  # hc can't say: taken for gone
-        if not isinstance(got, herdr.Terminal) or got.state != "live":
-            raise Refusal(f"herdr tab {terminal} ({name}) ended before it found this chat:\n"
+        got = herdr.find(terminal)
+        if got is None or got.state != "live":
+            raise Refusal(f"herdr tab {terminal} ({free}) ended before it found this chat:\n"
                           + herdr.last_lines(terminal))
         if got.labels.get("eca.chat") == chat:
             break
         if time.monotonic() > deadline:
-            raise Refusal(f"herdr tab {terminal} ({name}) has not found this chat within "
+            raise Refusal(f"herdr tab {terminal} ({free}) has not found this chat within "
                           f"{settings.register_timeout:g} s; see `hc read {terminal}`, and "
                           f"`hc kill {terminal}` to give up")
         time.sleep(0.2)
-    print(registered_text(chat, terminal, wanted, name, cwd, space_id))
+    print(registered_text(chat, terminal, name, free, cwd, space_id))
     if inherited:  # the module would have set it empty for a chat with no herdr tab
         print(f"but this command had HC_TERMINAL_ID={inherited}, not set by ECA's module "
               "gm/eca-herdr: install it (task install:eca-module in the bagatelle repo), "
@@ -333,20 +333,19 @@ def close(terminal: str, force: bool, optional: Collection[str]) -> list[Excepti
     reading it. A finished herdr tab gets hc rm alone (kill would only
     error), a gone one is 'already closed'; one in `optional` (a bead's
     reviewer) that hc does not have is skipped without a line. When hc
-    answers get with an error, kill and rm are tried all the same. hc that
-    can't run at all is raised: no terminal can be closed then."""
+    answers get with an error, the terminal is not closed: that is its
+    failure. hc that can't run at all, or a focus that can't be told, is
+    raised: no terminal can be closed then."""
     got = attempt(lambda: herdr.find(terminal))
     if isinstance(got, HcFailed):
-        if terminal in optional:
-            return []
-        got = None
-    elif isinstance(got, Exception):
+        return [ChildFailed(terminal, "not closed", got)]
+    if isinstance(got, Exception):
         raise got
-    elif got is None:
+    if got is None:
         if terminal not in optional:
             print(f"{terminal}: already closed")
         return []
-    elif got.state == "live" and not force:
+    if got.state == "live" and not force:
         here = got.address
         if "/" in terminal and "/" not in here:  # a machine's herdr tab: the view prefixes it
             here = f"{terminal.split('/')[0]}/{here}"
@@ -354,9 +353,9 @@ def close(terminal: str, force: bool, optional: Collection[str]) -> list[Excepti
             print(f"{terminal}: focused (the user is reading it); skipped")
             return []
     failed: list[Exception] = []
-    for command, call in (("kill", herdr.kill), ("rm", herdr.rm)):
-        if command == "kill" and got and got.state == "finished":
-            continue
+    steps = ((("rm", herdr.rm),) if got.state == "finished" else  # kill would only error
+             (("kill", herdr.kill), ("rm", herdr.rm)))
+    for command, call in steps:
         done = attempt(lambda: call(terminal))
         if isinstance(done, HerdrError):
             failed.append(ChildFailed(terminal, command, done))
@@ -383,6 +382,12 @@ def skill_text() -> str:
     if text.startswith("---\n"):
         text = text[text.index("\n---\n", 3) + len("\n---\n"):]
     return text.lstrip("\n")
+
+
+def red(text: str) -> str:
+    """`text` in red when stderr is a terminal, and plumbum's colors are on
+    (stdout a terminal too, no NO_COLOR): never escape codes in a log."""
+    return str(colors.red | text) if sys.stderr.isatty() else text
 
 
 def describe(err: BaseException) -> str:
@@ -414,6 +419,8 @@ def describe(err: BaseException) -> str:
             return f"cannot ask ECA which models and agents it has: {err}"
         case ConfigError():
             return f"bad settings: {err}"
+        case OSError(filename=str() as filename, strerror=str() as why):
+            return f"{why}: {filename}"
         case _:
             return str(err)
 
@@ -569,7 +576,7 @@ class Launch(ChildSwitches, _Subcommand):
 
     def main(self, *beads: str) -> int:
         """Launch the beads, or the one herdr tab --name names."""
-        unique: list[str] = py_.uniq(list(beads))
+        unique = py_.uniq(beads)
         if not self.name and not unique:
             return self.usage_error("give a BEAD, or --name NAME (the integrator has no bead)")
         if self.name and len(unique) > 1:
@@ -591,11 +598,10 @@ class Done(_Subcommand):
 
     def main(self, bead: str, *beads: str) -> int:
         """Close the beads' herdr tabs, each bead once."""
-        unique: list[str] = py_.uniq([bead, *beads])
-        reviewers = [herdr.address(f"{one}-reviewer", self.on) for one in unique]
-        terminals = [terminal for one, reviewer in zip(unique, reviewers)
-                     for terminal in (herdr.address(one, self.on), reviewer)]
-        finish(terminals, self.force, optional=set(reviewers))
+        pairs = [(herdr.address(one, self.on), herdr.address(f"{one}-reviewer", self.on))
+                 for one in py_.uniq([bead, *beads])]
+        finish([terminal for pair in pairs for terminal in pair], self.force,
+               optional=frozenset(reviewer for _, reviewer in pairs))
         return 0
 
 
@@ -626,7 +632,8 @@ def leaves(group: BaseExceptionGroup[Exception]) -> list[Exception]:
 def outcome(command: Callable[[], int]) -> int:
     """Run `command`, and return its exit code: the one place that says an
     error. A Refusal (a child that failed among others too) is said on
-    stdout, exit 1; any other of FAILURES in one line on stderr, exit 2.
+    stdout, exit 1; any other of FAILURES in one red line on stderr (see
+    red), exit 2.
     Anything else is a bug: its traceback goes on."""
     code = 0
     try:
@@ -637,7 +644,7 @@ def outcome(command: Callable[[], int]) -> int:
         code = 1
     except* FAILURES as failed:
         for err in leaves(failed):
-            print(f"hcs: {describe(err)}", file=sys.stderr)
+            print(red(f"hcs: {describe(err)}"), file=sys.stderr)
         code = 2
     return code
 

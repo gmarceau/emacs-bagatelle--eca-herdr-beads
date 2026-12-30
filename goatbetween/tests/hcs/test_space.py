@@ -20,7 +20,7 @@ import pytest
 
 from eca_herdr_goatbetween import herdr
 from eca_herdr_goatbetween.errors import HcFailed, HerdrError
-from tests.support import HCS_SETTINGS
+from tests.support import HCS_SETTINGS, FakeRunHc
 
 LAYOUT_TIMEOUT = HCS_SETTINGS.layout_timeout
 
@@ -29,10 +29,10 @@ Json = dict[str, Any]
 
 def tab(tab_id: str, *terminals: str, mod: bool = False) -> Json:
     """A herdr tab as the herdr-app document stores it: a row of blocks."""
-    blocks: list[Json] = [{"content": {"terminal": t}, "id": f"adopt:p:{t}", "type": "block"}
-              for t in terminals]
-    if mod:
-        blocks.insert(0, {"content": {"mod": "files", "props": {}}, "id": "pmod", "type": "block"})
+    mods: list[Json] = [{"content": {"mod": "files", "props": {}}, "id": "pmod", "type": "block"}]
+    blocks: list[Json] = [*(mods if mod else []),
+                          *({"content": {"terminal": t}, "id": f"adopt:p:{t}", "type": "block"}
+                            for t in terminals)]
     return {"id": tab_id, "name": "", "root": {"children": blocks, "id": tab_id, "type": "row"}}
 
 
@@ -155,10 +155,11 @@ def test_a_closed_first_terminal_skips_the_space(hcs: ModuleType, fake_herdr: He
     assert herdr.space("/Users/g/code/triefocals", None, LAYOUT_TIMEOUT).startswith("hcs-")
 
 
-def test_a_first_terminal_hc_cannot_say_skips_the_space(
+def test_a_first_terminal_hc_cannot_say_is_raised(
     hcs: ModuleType, fake_herdr: Herdr, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An hc get error other than not_found is no guide either: skipped."""
+    """An hc get error other than not_found is said, not taken for a
+    space that does not match."""
     answer = herdr.hc
 
     def get(command: str, address: str) -> Json:
@@ -167,7 +168,8 @@ def test_a_first_terminal_hc_cannot_say_skips_the_space(
         return answer(command, address)  # type: ignore[return-value]
 
     monkeypatch.setattr(herdr, "hc", get)
-    assert herdr.space("/Users/g/code/triefocals", None, LAYOUT_TIMEOUT).startswith("hcs-")
+    with pytest.raises(HcFailed, match="hc get failed: busy"):
+        herdr.space("/Users/g/code/triefocals", None, LAYOUT_TIMEOUT)
 
 
 def test_space_on_a_machine_reads_that_machines_layout_and_terminals(
@@ -199,31 +201,25 @@ def test_a_mod_only_first_tab_falls_through_to_the_next_tab(
 
 # --- herdr_layout and project: what they make of hc's replies ----------------
 
-def stub_run(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, returncode: int = 0,
-             stdout: str = "", stderr: str = "") -> list[tuple[list[str], dict[str, Any]]]:
-    """Stub herdr.run_hc, which runs every hc command: it answers returncode,
-    stdout and stderr; return the list of calls it records, each hc's argv
-    and {"input": its stdin}."""
-    calls: list[tuple[list[str], dict[str, Any]]] = []
-
-    def run(args: list[str], *, stdin: str | None = None, **_kwargs: Any) -> herdr.Ran:
-        calls.append((["hc", *args], {"input": stdin}))
-        return herdr.Ran(returncode, stdout, stderr)
-
+def stub_run(monkeypatch: pytest.MonkeyPatch, code: int = 0, out: str = "",
+             err: str = "") -> FakeRunHc:
+    """Stub herdr.run_hc, which runs every hc command: it answers `code`, `out`
+    and `err`; return the stub, which records each hc's argv and stdin."""
+    run = FakeRunHc(code, out, err)
     monkeypatch.setattr(herdr, "run_hc", run)
-    return calls
+    return run
 
 
 def test_herdr_layout_reads_the_document_with_doc_get(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reply = {"id": 1, "jsonrpc": "2.0", "result": {"value": LAYOUT, "version": 1442}}
-    calls = stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
+    run = stub_run(monkeypatch, out=json.dumps(reply) + "\n")
     assert herdr.herdr_layout("vm", LAYOUT_TIMEOUT) == herdr.Layout.model_validate(LAYOUT)
-    (argv, kwargs), = calls
-    assert argv == ["hc", "connect"]
-    assert json.loads(kwargs["input"])["method"] == "doc.get"
-    assert json.loads(kwargs["input"])["params"] == {"name": "herdr-app", "on": "vm"}
+    [(argv, stdin)] = run.calls
+    assert stdin is not None and argv == ["hc", "connect"]
+    assert json.loads(stdin)["method"] == "doc.get"
+    assert json.loads(stdin)["params"] == {"name": "herdr-app", "on": "vm"}
 
 
 @pytest.mark.parametrize("reply", [
@@ -234,7 +230,7 @@ def test_herdr_layout_fails_loud_when_there_is_no_layout(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any],
 ) -> None:
     """Never quietly fall back to the active space."""
-    stub_run(hcs, monkeypatch, stdout=json.dumps(reply) + "\n")
+    stub_run(monkeypatch, out=json.dumps(reply) + "\n")
     with pytest.raises(HerdrError, match="cannot read the Herdr layout"):
         herdr.herdr_layout(None, LAYOUT_TIMEOUT)
 
@@ -242,7 +238,7 @@ def test_herdr_layout_fails_loud_when_there_is_no_layout(
 def test_herdr_layout_fails_loud_when_hc_fails(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stub_run(hcs, monkeypatch, returncode=1, stderr="no server")
+    stub_run(monkeypatch, code=1, err="no server")
     with pytest.raises(HerdrError, match="no server"):
         herdr.herdr_layout(None, LAYOUT_TIMEOUT)
 
@@ -250,24 +246,24 @@ def test_herdr_layout_fails_loud_when_hc_fails(
 def test_project_is_the_git_root_found_on_the_machine(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = stub_run(hcs, monkeypatch, stdout="/repo\n")
+    run = stub_run(monkeypatch, out="/repo\n")
     assert herdr.project("/repo/sub", "vm") == "/repo"
-    assert calls[0][0] == ["hc", "exec", "--on", "vm", "git", "-C", "/repo/sub",
+    assert run.calls[0][0] == ["hc", "exec", "--on", "vm", "git", "-C", "/repo/sub",
                            "rev-parse", "--show-toplevel"]
 
 
 def test_project_outside_git_is_the_folder_itself(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stub_run(hcs, monkeypatch, returncode=128,
-             stderr="fatal: not a git repository (or any of the parent directories): .git")
+    stub_run(monkeypatch, code=128,
+             err="fatal: not a git repository (or any of the parent directories): .git")
     assert herdr.project("/tmp/x/", None) == "/tmp/x"
 
 
 def test_project_fails_loud_on_other_errors(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stub_run(hcs, monkeypatch, returncode=1, stderr="machine vm is down")
+    stub_run(monkeypatch, code=1, err="machine vm is down")
     with pytest.raises(HerdrError, match="machine vm is down"):
         herdr.project("/repo", "vm")
 

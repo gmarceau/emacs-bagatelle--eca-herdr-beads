@@ -1,6 +1,5 @@
 """Layer 1: the command line of eca-herdr-goatbetween."""
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +10,12 @@ from misty_config import load as load_config
 from eca_herdr_goatbetween import cli, config, hcs
 from eca_herdr_goatbetween.cli import GoatbetweenApp
 from tests.support import GOATBETWEEN, FakeEmacsclient
+
+
+def run_goatbetween(fake: FakeEmacsclient, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the eca-herdr-goatbetween program on `fake` with ARGS, and no terminal on stdin."""
+    return subprocess.run([GOATBETWEEN, "--emacsclient", fake.path, *args],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
 
 
 @pytest.mark.parametrize("argv", [[], ["--new", "Fix the tests"]], ids=["neither", "both"])
@@ -48,9 +53,7 @@ def test_a_refused_tab_with_no_terminal_on_stdin_prints_only_why(
 ) -> None:
     """The editor once left a stray 'Future exception was never retrieved' trace."""
     fake_emacsclient.answer_json("goatbetween-attach", {"error": "no such chat"})
-    with open(os.devnull) as devnull:
-        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "Fix"],
-                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    done = run_goatbetween(fake_emacsclient, "Fix")
     assert done.returncode == 1
     assert "Future" not in done.stderr and "Closed" not in done.stderr
     assert done.stdout.endswith("eca-herdr-goatbetween: no such chat\n")
@@ -68,10 +71,7 @@ def test_a_model_or_agent_is_only_for_a_new_chat(
     switch: str, fake_emacsclient: FakeEmacsclient,
 ) -> None:
     """A chat found by id or title keeps its own: refused as any other, with no chat looked for."""
-    with open(os.devnull) as devnull:
-        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path,
-                               switch, "x", "Fix the tests"],
-                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    done = run_goatbetween(fake_emacsclient, switch, "x", "Fix the tests")
     assert done.returncode == 1
     assert done.stdout.endswith("--model and --agent are only for a new chat (--new):"
                                 " Fix the tests would keep its own\n")
@@ -84,10 +84,8 @@ def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
     """--model and --agent reach Emacs's create; an unknown one ends the tab with Emacs's words."""
     fake_emacsclient.answer_json("goatbetween-create",
                                  {"error": "No ECA model m9; this session has: m1, m2"})
-    with open(os.devnull) as devnull:
-        done = subprocess.run([GOATBETWEEN, "--emacsclient", fake_emacsclient.path, "--new",
-                               "--model", "m9", "--agent", "plan", "--cwd", "/w"],
-                              stdin=devnull, capture_output=True, text=True, timeout=20)
+    done = run_goatbetween(fake_emacsclient, "--new", "--model", "m9", "--agent", "plan",
+                           "--cwd", "/w")
     assert done.returncode == 1
     assert done.stdout.endswith("No ECA model m9; this session has: m1, m2\n")
     [create] = [call for call in fake_emacsclient.calls() if "goatbetween-create" in call[-1]]

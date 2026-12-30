@@ -10,6 +10,8 @@ import base64
 import unicodedata
 from typing import Literal
 
+import pydash as py_
+
 State = Literal["idle", "working", "done", "blocked", "error"]
 Kind = Literal["permission", "question", "auth"]
 
@@ -21,11 +23,10 @@ def report(
 
     `kind` says what a blocked terminal waits for; `msg` is free text.
     """
-    fields = [f"state={state}", f"app={app}"]
-    if kind is not None:
-        fields.append(f"kind={kind}")
-    if msg is not None:
-        fields.append("msg=" + base64.b64encode(msg.encode()).decode("ascii"))
+    fields = [f"state={state}", f"app={app}",
+              *([f"kind={kind}"] if kind is not None else []),
+              *(["msg=" + base64.b64encode(msg.encode()).decode("ascii")] if msg is not None
+                else [])]
     return "\x1b]7501;" + ":".join(fields) + "\x07"
 
 
@@ -41,6 +42,5 @@ def title(text: str) -> str:
     would end the sequence early) become spaces, runs of spaces one; a
     title left blank is `UNTITLED`, as an empty title is a blank label.
     """
-    shown = " ".join("".join(" " if unicodedata.category(c) == "Cc" else c
-                             for c in text).split())
+    shown = py_.clean("".join(" " if unicodedata.category(c) == "Cc" else c for c in text))
     return f"\x1b]2;{shown or UNTITLED}\x07"

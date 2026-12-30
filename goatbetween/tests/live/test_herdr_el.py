@@ -12,7 +12,6 @@ import base64
 import json
 import os
 import shutil
-import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -23,7 +22,7 @@ from eca_herdr_goatbetween.emacs import Emacs
 from tests.conftest import throwaway_core
 from tests.live.conftest import throwaway_emacs
 from tests.live.test_goatbetween_send import open_chat, prompts
-from tests.support import GOATBETWEEN, HcCore, wait_for, wait_until
+from tests.support import GOATBETWEEN, HcCore, script, wait_for, wait_until
 
 HARNESS = "eca-herdr-goatbetween"
 
@@ -48,28 +47,22 @@ def herdr_emacs() -> Iterator[Emacs]:
 
 
 @pytest.fixture
-def goat_bin() -> Iterator[Path]:
-    """A directory holding `eca-herdr-goatbetween`: the goatbetween, aimed at the test's Emacs.
+def goat_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A directory for `eca-herdr-goatbetween`: the goatbetween, aimed at the test's Emacs.
 
     The Emacs socket is filled in by `aim`; herdr.el runs the program by
     its name alone, so it reaches the test's Emacs through this wrapper.
     """
-    root = Path(tempfile.mkdtemp(prefix="goatbin."))
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+    return tmp_path_factory.mktemp("goatbin")
 
 
 def aim(goat_bin: Path, emacs: Emacs) -> None:
     """Write the wrapper in GOAT_BIN that runs the goatbetween against EMACS."""
     assert emacs.socket is not None
-    wrapper = goat_bin / HARNESS
-    wrapper.write_text(
-        "#!/bin/sh\n"
-        f"exec '{GOATBETWEEN}' --emacsclient '{shutil.which('emacsclient')}'"
-        f" --socket '{emacs.socket}' --interval 0.2 \"$@\"\n")
-    wrapper.chmod(0o755)
+    script(goat_bin / HARNESS,
+           "#!/bin/sh\n"
+           f"exec '{GOATBETWEEN}' --emacsclient '{shutil.which('emacsclient')}'"
+           f" --socket '{emacs.socket}' --interval 0.2 \"$@\"\n")
 
 
 @pytest.fixture

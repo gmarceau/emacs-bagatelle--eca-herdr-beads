@@ -46,10 +46,14 @@ class Child:
         parts = [self.harness, self.model, self.effort] + (["agent", self.agent] if self.agent else [])
         return "subagent-" + "-".join(re.sub(r"[^A-Za-z0-9.]+", "-", part) for part in parts if part)
 
+    def chosen(self) -> list[tuple[str, str]]:
+        """The model, effort and agent given, by name: [('model', 'opus')]."""
+        return [(flag, value) for flag, value in
+                (("model", self.model), ("effort", self.effort), ("agent", self.agent)) if value]
+
     def flags(self) -> list[str]:
         """The model, effort and agent given, as shell words: ['--model opus']."""
-        return [f"--{flag} {shlex.quote(value)}" for flag, value in
-                (("model", self.model), ("effort", self.effort), ("agent", self.agent)) if value]
+        return [f"--{flag} {shlex.quote(value)}" for flag, value in self.chosen()]
 
     def command(self) -> str:
         """The shell command line the child's herdr tab runs."""
@@ -62,10 +66,8 @@ class Child:
         return " ".join([self.harness, *self.flags()])
 
     def description(self) -> str:
-        chosen = ", ".join(f"{flag} {value}" for flag, value in
-                           (("model", self.model), ("effort", self.effort), ("agent", self.agent))
-                           if value)
-        chosen = f" ({chosen})" if chosen else ""
+        listed = ", ".join(f"{flag} {value}" for flag, value in self.chosen())
+        chosen = f" ({listed})" if listed else ""
         if self.harness == "claude":
             return f"Claude Code subagent{chosen} {ONE_BEAD}"
         return (f"ECA chat as a herdr subagent, in a goatbetween (its herdr tab) on a new "

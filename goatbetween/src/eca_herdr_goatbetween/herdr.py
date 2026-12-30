@@ -8,7 +8,7 @@ raises `HerdrError`.
 import hashlib
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from plumbum import local
@@ -41,7 +41,7 @@ class Terminal(_Payload):
     state: str | None = None
     cwd: str | None = None
     foreground: Foreground | None = None
-    labels: dict[str, str] = {}
+    labels: Mapping[str, str] = {}
 
 
 class Terminals(_Payload):
@@ -85,7 +85,7 @@ class _Failure(_Payload):
 class Node(_Payload):
     """A node of a herdr tab's layout tree: a terminal, or a split of nodes."""
 
-    content: dict[str, JsonValue] = {}
+    content: Mapping[str, JsonValue] = {}
     children: list["Node"] = []
 
 
@@ -123,7 +123,7 @@ class _View(_Payload):
 
     active: int
     spaces: list[str]
-    tabs: dict[str, _ViewTab]
+    tabs: Mapping[str, _ViewTab]
 
 
 @dataclass(frozen=True)
@@ -141,9 +141,8 @@ def run_hc(args: Sequence[str], *, stdin: str | None = None, timeout: float | No
     own choice), with `stdin` as its input. Returns how it ended, whatever
     its exit code; plumbum's ProcessTimedOut past `timeout` seconds, and
     CommandNotFound, go to the caller."""
-    command: BaseCommand = local[program][tuple(args)]
-    if stdin is not None:
-        command = command << stdin
+    base: BaseCommand = local[program][tuple(args)]
+    command = base if stdin is None else base << stdin
     with local.env(**({"HC_SOCKET": socket} if socket else {})):
         code, out, err = command.run(retcode=None, timeout=timeout)
     return Ran(int(code), str(out), str(err))
@@ -184,6 +183,11 @@ class _Ack(_Payload):
     """Any JSON object: for the calls whose answer hcs does not read."""
 
 
+def on_flag(on: str | None) -> list[str]:
+    """hc's --on for machine `on`: none for the host."""
+    return ["--on", on] if on else []
+
+
 def get(terminal: str) -> Terminal:
     """`hc get`: the terminal at address `terminal`; HcFailed when hc has none."""
     return call(Terminal, "get", terminal)
@@ -207,7 +211,7 @@ def ls(*args: str) -> list[Terminal]:
 
 def exec_on(on: str | None, *argv: str) -> Exec:
     """`hc exec` of `argv` on machine `on` (None: here), in the core's environment."""
-    return call(Exec, "exec", *(["--on", on] if on else []), *argv)
+    return call(Exec, "exec", *on_flag(on), *argv)
 
 
 def kill(terminal: str) -> None:
@@ -245,7 +249,7 @@ def herdr_layout(on: str | None, timeout: float) -> Layout:
 
 def project(path: str, on: str | None) -> str:
     """The git root of path on the machine, else path itself."""
-    ran = run_hc(["exec", *(["--on", on] if on else []),
+    ran = run_hc(["exec", *on_flag(on),
                   "git", "-C", path, "rev-parse", "--show-toplevel"])
     if ran.code == 0:
         return ran.out.strip()
@@ -271,9 +275,8 @@ def space(cwd: str, on: str | None, layout_timeout: float) -> str:
         terminal = next(filter(None, (first_terminal(tab.root) for tab in spc.tabs)), None)
         if not terminal:
             continue
-        try:
-            got = get(address(terminal, on))
-        except HcFailed:  # gone, or hc can't say: this space is no guide
+        got = find(address(terminal, on))
+        if got is None:  # gone: this space is no guide
             continue
         where = (got.foreground and got.foreground.cwd) or got.cwd  # live, else start
         if where and project(where, on) == wanted:
@@ -338,12 +341,16 @@ def focused_terminal() -> str | None:
     view.json's spaces[active] window, its focused pane 'adopt:p:t11' ->
     't11'. Herdr prefixes another machine's ids with 'MACHINE/'
     ('vm/adopt:p:t3' -> 'vm/t3'; unverified with a VM up). A background
-    window's focused pane does not count; None when nothing is focused or
-    the view can't be read (herdr down, an odd shape)."""
-    try:
-        view = _View.model_validate_json((home() / ".config/herdr-app/view.json").read())
-        focused = view.tabs[view.spaces[view.active]].focused
-    except (OSError, ValidationError, IndexError, KeyError):
+    window's focused pane does not count; None when nothing is focused, or
+    Herdr has no view (never ran). Raises HerdrError when the view can't
+    be read."""
+    path = home() / ".config/herdr-app/view.json"
+    if not path.exists():
         return None
+    try:
+        view = _View.model_validate_json(path.read())
+        focused = view.tabs[view.spaces[view.active]].focused
+    except (OSError, ValidationError, IndexError, KeyError) as err:
+        raise HerdrError(f"cannot tell which herdr tab is focused, from {path}: {err}") from err
     prefix, adopted, pane = focused.partition("adopt:p:")
     return prefix + pane if adopted else prefix
