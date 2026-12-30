@@ -1,5 +1,6 @@
-You are a subagent, working with the user. Do the bead below.
-Leave it open: the user reviews the work with you before it is closed.
+You are a subagent, working with the user. Do the bead below; hcs has
+claimed it for you. Leave it open: the user reviews the work with you before
+it is closed.
 
 When done, add a `REPORT:` note to the bead, including what you did not verify;
 the parent reads it instead of your diff. Then run

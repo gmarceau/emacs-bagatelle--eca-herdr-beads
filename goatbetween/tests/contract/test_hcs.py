@@ -65,7 +65,7 @@ def prepare_home(hc_core: HcCore, goat_bin: Path, fake: FakeEmacsclient | None) 
     """Give the core's home what hcs reads, and `goat_bin` a slow goatbetween on `fake`.
 
     hcs reads the Herdr layout from the core's herdr-app document: an
-    empty one, so it opens each tab in a space of the project's own.
+    empty one, so it opens each herdr tab in a space of the project's own.
     Without `fake`, the core's PATH has no goatbetween at all.
     """
     home = Path(hc_core.env["HOME"])
@@ -113,7 +113,9 @@ def test_a_launched_task_names_its_sender(
     lead, as_lead = lead_tab(goat_core, tmp_path / "lead.log")
 
     out = hcs(as_lead, tmp_path, "launch", "--harness", "eca", "--cwd", str(tmp_path), "w1")
-    assert out == f"w1: started {goat_core.get('w1')['address']}\n"
+    # No beads database in tmp_path: the claim fails, said on the line.
+    assert out == (f"w1: started {goat_core.get('w1')['address']} as eca; "
+                   "bead NOT claimed: Error: no beads database found\n")
     wait_until(lambda: bool(fake_emacsclient.submitted()), timeout=15)
     body = PRELUDE.read_text()
     assert fake_emacsclient.submitted() == [first_message(lead, body, "w1")]
@@ -156,7 +158,7 @@ def test_tab_gives_the_chat_a_herdr_tab_its_next_command_finds(
 ) -> None:
     """`hcs tab` returns once the goatbetween has labelled its tab with the
     chat: the lookup ECA's module makes for the chat's next shell command
-    (hc ls --label eca.chat=c1) finds it at once. The tab has no parent.
+    (hc ls --label eca.chat=c1) finds it at once. The herdr tab has no parent.
     A second `hcs tab` is refused."""
     fake_emacsclient.answer_chat("Lead chat")
     prepare_home(goat_core, goat_bin, fake_emacsclient)
@@ -191,7 +193,7 @@ def test_tab_has_no_parent_even_under_an_inherited_hc_terminal_id(
     goat_core: HcCore, goat_bin: Path, fake_emacsclient: FakeEmacsclient, tmp_path: Path,
 ) -> None:
     """Without ECA's module, a chat's command inherits Emacs's environment,
-    here the HC_TERMINAL_ID of a live terminal: the tab still gets no
+    here the HC_TERMINAL_ID of a live terminal: the herdr tab still gets no
     parent (it would end with it), and hcs warns that the module is missing."""
     fake_emacsclient.answer_chat("Lead chat")
     prepare_home(goat_core, goat_bin, fake_emacsclient)

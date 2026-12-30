@@ -4,7 +4,7 @@ The script has no ``.py`` suffix, so it can't be imported the normal way;
 ``SourceFileLoader`` executes it as a fresh module per test instead. An
 autouse fixture then points ``$HOME`` at a temporary directory, so tests never
 touch the real ``~/.config`` (Herdr view, hc templates), and unsets
-``$HC_TERMINAL_ID`` so a run inside a Herdr tab sees no caller address.
+``$HC_TERMINAL_ID`` so a run inside a herdr tab sees no caller address.
 """
 
 import importlib.util

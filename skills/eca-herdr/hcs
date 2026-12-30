@@ -3,10 +3,11 @@
 
   hcs launch [--on MACHINE] [--cwd DIR] [--harness claude|eca]
              [--model MODEL] [--effort LEVEL] [--agent AGENT] BEAD...
-                     start one herdr tab each; each template asks its child to
-                     hc send its REPORT line to you ($HC_TERMINAL_ID), so hcs
-                     starts nothing without it; exits 1 when one did not
-                     start or did not get its task.
+                     start one herdr tab each and claim each bead for its
+                     child; each template asks its child to hc send its
+                     REPORT line to you ($HC_TERMINAL_ID), so hcs starts
+                     nothing without it; exits 1 when one was refused, did
+                     not start or did not get its task.
   hcs done [--on MACHINE] [--force] BEAD...   kill and remove their terminals
   hcs tab [--name NAME] [--cwd DIR]
                      run from an ECA chat: give the chat a herdr tab, a
@@ -26,8 +27,20 @@ plugin's, as PLUGIN:NAME.
 first message hc holds until the chat is there; never with --on. --model and
 --agent must be ones the ECA session working in --cwd offers; no --effort.
 
-hcs checks --agent, and ECA's --model, before it starts anything, and names
-what there is when one is not found.
+Each bead's child gets each of --harness, --model, --effort and --agent from,
+in this order: the command line (for every bead named); else the bead's
+Model: line, such as 'Model: --model opus --effort medium'; else the default
+above. So one launch can start different children, and --effort low on the
+command line keeps the line's --model. A Model: line that is not these options
+alone (an old 'Model: Opus.' among them), or two Model: lines that differ,
+refuse that bead; hcs never guesses.
+
+hcs checks every bead's choices before it starts any herdr tab: --agent, and ECA's
+--model, are checked against what the harness has, and a refusal names what
+there is. A refused bead is not started; the others are. The line printed
+for a started bead says what it runs (`started t5 as claude --model opus`).
+Once its herdr tab has started, hcs claims the bead (bd update --claim in
+--cwd); a claim that fails is said on that line, and the child runs on.
 
 Children ask the user in their herdr tab when stuck; they send REPORT: only
 when done. `hcs done` skips the herdr tab focused in the visible Herdr window
@@ -90,7 +103,7 @@ def project(path, on):
 
 
 def first_terminal(node):
-    """The first terminal id in a layout tree (a tab's root), depth first."""
+    """The first terminal id in a layout tree (a herdr tab's root), depth first."""
     if "terminal" in node.get("content", {}):
         return node["content"]["terminal"]
     return next(filter(None, map(first_terminal, node.get("children", []))), None)
@@ -128,13 +141,20 @@ class Child:
         parts = [self.harness, self.model, self.effort] + (["agent", self.agent] if self.agent else [])
         return "subagent-" + "-".join(re.sub(r"[^A-Za-z0-9.]+", "-", part) for part in parts if part)
 
+    def flags(self):
+        """The model, effort and agent given, as shell words: ['--model opus']."""
+        return [f"--{flag} {shlex.quote(value)}" for flag, value in
+                (("model", self.model), ("effort", self.effort), ("agent", self.agent)) if value]
+
     def command(self):
         """The shell command line the child's herdr tab runs."""
         program = ("claude --permission-mode auto" if self.harness == "claude"
                    else f"{GOATBETWEEN} --new")
-        flags = [f"--{flag} {shlex.quote(value)}" for flag, value in
-                 (("model", self.model), ("effort", self.effort), ("agent", self.agent)) if value]
-        return " ".join([program, *flags])
+        return " ".join([program, *self.flags()])
+
+    def __str__(self):
+        """What hcs says the child runs, as hcs options: 'claude --model opus'."""
+        return " ".join([self.harness, *self.flags()])
 
     def description(self):
         chosen = ", ".join(f"{flag} {value}" for flag, value in
@@ -222,7 +242,7 @@ def close_to(value, known):
 
 def refusal(child, cwd, on):
     """Why `child` can't be started, or None. Checks what can be checked
-    before any tab starts: Claude's agent, ECA's model and agent."""
+    before any herdr tab starts: Claude's agent, ECA's model and agent."""
     if child.harness == "eca":
         if on:  # a goatbetween needs the host's Emacs
             return "no ECA children on a machine: use --harness claude"
@@ -248,18 +268,114 @@ def refusal(child, cwd, on):
     return None
 
 
-def task_text(cwd, bead):
-    """The text hc appends after the template's 'Bead:' line: '<id>: <title>',
-    the title from one bd show in the children's cwd. Just the bead id when bd
-    can't produce a title (missing bead, no beads db there, bd trouble): the
-    title is cosmetic, the protocol only needs the id."""
+def read_bead(cwd, bead):
+    """The bead as one bd show --json in the children's cwd gives it, or {}
+    when bd can't (missing bead, no beads db there, bd trouble): then the
+    child gets the bare id, and no Model: line."""
     try:
         out = subprocess.run(["bd", "show", bead, "--json", "--brief-deps"], cwd=cwd,
                              capture_output=True, text=True, check=True)
-        title = json.loads(out.stdout)[0]["title"]
-        return f"{bead}: {title}" if title else bead
-    except Exception:  # a failed title lookup never blocks a launch
-        return bead
+        return json.loads(out.stdout)[0]
+    except Exception:  # a failed lookup never blocks a launch
+        return {}
+
+
+def task_text(bead, shown):
+    """The text hc appends after the template's 'Bead:' line: '<id>: <title>',
+    the title from `shown` (read_bead's). Just the id without a title: the
+    title is cosmetic, the protocol only needs the id."""
+    title = shown.get("title")
+    return f"{bead}: {title}" if title else bead
+
+
+# CHILD_OPTIONS: the options that choose what a child runs, on the command
+# line and on a bead's Model: line alike.
+CHILD_OPTIONS = ("harness", "model", "effort", "agent")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# A line of a bead's text that starts with 'Model:', maybe after a list
+# bullet or in bold ('- **Model:** ...'); group 1 is the rest of the line.
+MODEL_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\**Model:\**[ \t]*(.*?)[ \t]*$", re.M)
+MODEL_LINE_HELP = ("a Model: line holds only hcs launch's options: --harness claude|eca, "
+                   "--model M, --effort " + "|".join(EFFORTS) + ", --agent A; such as "
+                   "'Model: --model opus --effort medium'")
+
+
+def add_child_options(parser):
+    """Add --harness, --model, --effort and --agent to `parser`, each None
+    when not given, so a value given can be told from a default."""
+    parser.add_argument("--harness", choices=HARNESSES,
+                        help="what the children run: Claude Code (default: claude) or an ECA chat")
+    parser.add_argument("--model", metavar="MODEL",
+                        help="the children's model (default: the harness's)")
+    parser.add_argument("--effort", metavar="LEVEL", choices=EFFORTS,
+                        help="Claude Code's effort: " + ", ".join(EFFORTS))
+    parser.add_argument("--agent", metavar="AGENT",
+                        help="the children's agent, one the harness has (default: none)")
+
+
+def given_options(args):
+    """The child options given in parsed `args`: {'model': 'opus'}."""
+    return {name: value for name in CHILD_OPTIONS
+            if (value := getattr(args, name)) is not None}
+
+
+class RaisingParser(argparse.ArgumentParser):
+    """A parser whose errors raise ValueError, for text that is not argv."""
+
+    def error(self, message):
+        raise ValueError(message)
+
+
+def model_line_options(text):
+    """The child options a Model: line's text gives (see given_options).
+    Raises ValueError when the text is not those options alone."""
+    words = shlex.split(text)
+    if not words or not words[0].startswith("--"):
+        raise ValueError("it does not start with an option")
+    parser = RaisingParser(prog="Model:", add_help=False, exit_on_error=False)
+    add_child_options(parser)
+    try:
+        return given_options(parser.parse_args(words))
+    except argparse.ArgumentError as err:
+        raise ValueError(str(err)) from None
+
+
+def bead_options(shown):
+    """The child options the bead's Model: line gives (from its description,
+    design and notes): {} without one. Raises ValueError, quoting the line,
+    when there are several that differ or the line is not hcs options."""
+    lines = list(dict.fromkeys(
+        match for field in ("description", "design", "notes")
+        for match in MODEL_LINE.findall(shown.get(field) or "")))
+    quoted = [f"'{f'Model: {line}'.strip()}'" for line in lines]
+    if len(lines) > 1:
+        raise ValueError(f"its Model: lines differ: {'; '.join(quoted)}")
+    if not lines:
+        return {}
+    try:
+        return model_line_options(lines[0])
+    except ValueError as err:
+        raise ValueError(f"its line {quoted[0]} is not hcs options ({err}); "
+                         f"{MODEL_LINE_HELP}") from None
+
+
+def claim(cwd, bead):
+    """Claim the bead for its child (bd update --claim in the children's cwd,
+    as the user, like the child itself would): None when claimed, else why
+    not, in one line: bd's Error: line, which may follow a notice, else its
+    last line."""
+    try:
+        out = subprocess.run(["bd", "update", bead, "--claim"], cwd=cwd,
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return str(err)
+    if out.returncode == 0:
+        return None
+    said = [line.strip() for line in (out.stderr + out.stdout).splitlines() if line.strip()]
+    errors = [line for line in said if line.startswith("Error")]
+    if errors:
+        return errors[0]
+    return said[-1] if said else f"bd exited {out.returncode}"
 
 
 def write_template(child):
@@ -292,22 +408,26 @@ def address(bead, on):
     return f"{on}/{bead}" if on else bead
 
 
-def start_bead(bead, template, cwd, space_id, on):
-    """hc run one bead's tab; returns its one-line outcome: started, launch
-    failed, or started with the task unsent."""
+def start_bead(bead, task, child, cwd, space_id, on):
+    """hc run one bead's herdr tab, then claim the bead; returns its one-line
+    outcome: started (saying what runs), launch failed, or started with the
+    task unsent, each started one with a failed claim if it failed. A launch
+    that failed claims nothing."""
     machine_flags = ["--on", on] if on else []
     run = hc("run", "--bg", *machine_flags, "--name", bead, "--cwd", cwd,
              "--label", f"herdr.space={space_id}", "--label", f"herdr.tab=tab-{bead}",
-             template, task_text(cwd, bead))
+             child.template(), task)
     if "error" in run:
         return f"{bead}: launch failed: {err_text(run)}"
 
-    started = f"{bead}: started {run.get('address')}"
+    outcome = f"{bead}: started {run.get('address')} as {child}"
     first_message = run.get("first_message") or {}
-    if first_message.get("sent"):
-        return started
-    return (f"{started} but task NOT sent ({first_message.get('reason')}); "
-            f"check `hc read {address(bead, on)}` before resending")
+    if not first_message.get("sent"):
+        outcome += (f" but task NOT sent ({first_message.get('reason')}); "
+                    f"check `hc read {address(bead, on)}` before resending")
+    if why := claim(cwd, bead):
+        outcome += f"; bead NOT claimed: {why}"
+    return outcome
 
 
 def missing_goatbetween():
@@ -322,32 +442,58 @@ def missing_goatbetween():
             "or restart the core from a shell that finds it")
 
 
-def launch(beads, cwd, child, on=None):
-    """One tab per bead via hc run, one printed line each (started, launch
-    failed, or started with the task unsent). With `on`, the children run on
-    that hc machine: --cwd must be a path there (herdr-smolvm mounts a folder at
-    the same path), and the printed hints name the terminal MACHINE/bead.
-    Returns whether every bead started and got its task."""
-    template = child.template()
+def plan(beads, cwd, given, on):
+    """What each bead's child runs, checked before any herdr tab starts:
+    [(bead, task, Child or None, refusal or None)], in order. `given` are
+    the options on the command line (see given_options); each one wins over
+    the bead's Model: line, which wins over Child's defaults."""
+    planned, refusals = [], {}
+    for bead in beads:
+        shown = read_bead(cwd, bead)
+        try:
+            child = Child(**{**bead_options(shown), **given})
+        except ValueError as err:
+            planned.append((bead, None, None, str(err)))
+            continue
+        if child not in refusals:  # one check per child, not per bead
+            refusals[child] = refusal(child, cwd, on)
+        planned.append((bead, task_text(bead, shown), child, refusals[child]))
+    return planned
+
+
+def launch(beads, cwd, given, on=None):
+    """One herdr tab per bead via hc run, each bead's child from `given` and
+    its Model: line (see plan), one printed line each: refused, started,
+    launch failed, or started with the task unsent. With `on`, the children
+    run on that hc machine: --cwd must be a path there (herdr-smolvm mounts a
+    folder at the same path), and the printed hints name the terminal
+    MACHINE/bead. Returns whether every bead started and got its task."""
     if not os.environ.get("HC_TERMINAL_ID"):  # nothing could collect a report
         print("no HC_TERMINAL_ID: run hcs from a herdr tab, or, in an ECA chat, "
               "run `hcs tab` first, so children can hc send you their REPORT")
         return False
-    if why := refusal(child, cwd, on):
-        print(why)
-        return False
-    if on:
-        push_template(child, on)
-    else:
-        write_template(child)
+    planned = plan(beads, cwd, given, on)
+    for bead, _task, _child, why in planned:
+        if why:
+            print(f"{bead}: refused: {why}")
+    to_start = [(bead, task, child) for bead, task, child, why in planned if not why]
+    for child in dict.fromkeys(child for _bead, _task, child in to_start):
+        if on:
+            push_template(child, on)
+        else:
+            write_template(child)
+    all_sent = len(to_start) == len(planned)
+    if not to_start:
+        return all_sent
     space_id = space(cwd, on)
-    all_sent = True
-    for bead in beads:
-        outcome = start_bead(bead, template, cwd, space_id, on)
+    unsent_eca = False
+    for bead, task, child in to_start:
+        outcome = start_bead(bead, task, child, cwd, space_id, on)
         print(outcome)
         if "launch failed" in outcome or "task NOT sent" in outcome:
             all_sent = False
-    if not all_sent and child.harness == "eca" and (hint := missing_goatbetween()):
+            unsent_eca = unsent_eca or child.harness == "eca"
+    if unsent_eca and (hint := missing_goatbetween()):
         print(hint)
     return all_sent
 
@@ -387,10 +533,10 @@ def give_tab(name, cwd, timeout=TAB_TIMEOUT):
     """Give the ECA chat running this ($ECA_CHAT_ID) a herdr tab: a
     goatbetween named `name` (or the first free name after it, see
     free_name), with no parent, in the Herdr space of cwd's project (see
-    space). Waits until the goatbetween has labelled its tab with the
+    space). Waits until the goatbetween has labelled its herdr tab with the
     chat, as ECA's module gm/eca-herdr looks it up for the chat's next
     shell command. One printed line or more; returns whether the chat
-    has its tab."""
+    has its herdr tab."""
     chat = os.environ.get("ECA_CHAT_ID")
     if not chat:
         print("not an ECA chat (no ECA_CHAT_ID): run `hcs tab` from an ECA chat's shell "
@@ -427,10 +573,10 @@ def give_tab(name, cwd, timeout=TAB_TIMEOUT):
         time.sleep(0.2)
     print(f"this chat's herdr tab: {terminal} ({name}); from your next shell command on, "
           "hc sends as it")
-    if inherited:  # the module would have set it empty for a chat with no tab
+    if inherited:  # the module would have set it empty for a chat with no herdr tab
         print(f"but this command had HC_TERMINAL_ID={inherited}, not set by ECA's module "
               "gm/eca-herdr: install it (task install:eca-module in the bagatelle repo), "
-              "or the chat's hc commands will not send as this tab")
+              "or the chat's hc commands will not send as this herdr tab")
     return True
 
 
@@ -458,7 +604,7 @@ def focused_terminal():
 def finish(terminals, force=False):
     """Close each terminal, one printed line each. Unless forced, the live
     one focused in the visible Herdr window is skipped: the user is reading
-    it. A finished tab gets hc rm alone (kill would only error), a gone one
+    it. A finished herdr tab gets hc rm alone (kill would only error), a gone one
     prints 'already closed'."""
     for terminal in terminals:
         get_json = hc("get", terminal)
@@ -468,7 +614,7 @@ def finish(terminals, force=False):
         state = get_json.get("state")
         if state == "live" and not force:
             here = get_json.get("address") or ""
-            if "/" in terminal and "/" not in here:  # a machine tab: the view prefixes it
+            if "/" in terminal and "/" not in here:  # a machine's herdr tab: the view prefixes it
                 here = f"{terminal.split('/')[0]}/{here}"
             if here == focused_terminal():
                 print(f"{terminal}: focused (the user is reading it); skipped")
@@ -506,20 +652,16 @@ def parse_args(argv):
     subparsers = parser.add_subparsers(dest="cmd", required=True)
     on_help = "run the children on this hc machine (see `hc machine ls`)"
     launch_parser = subparsers.add_parser(
-        "launch", help="start one subagent per bead, named after it, in its own herdr tab")
+        "launch", help="start one subagent per bead, named after it, in its own herdr tab, "
+                  "and claim the bead for it",
+        description="Each of --harness, --model, --effort and --agent, when given, is for "
+                    "every bead named; else it comes from the bead's Model: line (such as "
+                    "'Model: --model opus --effort medium'); else from the default.")
     launch_parser.add_argument("--on", metavar="MACHINE", help=on_help)
     launch_parser.add_argument(
         "--cwd", metavar="DIR", default=".", type=os.path.abspath,
         help="working directory for the children (a path on the machine with --on)")
-    launch_parser.add_argument("--harness", choices=HARNESSES, default="claude",
-                               help="what the children run: Claude Code (default) or an ECA chat")
-    launch_parser.add_argument("--model", metavar="MODEL", default="",
-                               help="the children's model (default: the harness's)")
-    launch_parser.add_argument("--effort", metavar="LEVEL", default="",
-                               choices=("low", "medium", "high", "xhigh", "max"),
-                               help="Claude Code's effort: low, medium, high, xhigh or max")
-    launch_parser.add_argument("--agent", metavar="AGENT", default="",
-                               help="the children's agent, one the harness has (default: none)")
+    add_child_options(launch_parser)  # each wins over a bead's Model: line
     launch_parser.add_argument("beads", metavar="BEAD", nargs="+",
                                help="bead ids, duplicates dropped")
     done_parser = subparsers.add_parser("done", help="kill and remove each bead's terminal")
@@ -547,8 +689,7 @@ def main(argv):
         return 0 if give_tab(args.name, args.cwd) else 1
     beads = list(dict.fromkeys(args.beads))
     if args.cmd == "launch":
-        child = Child(args.harness, args.model, args.effort, args.agent)
-        return 0 if launch(beads, args.cwd, child, args.on) else 1
+        return 0 if launch(beads, args.cwd, given_options(args), args.on) else 1
     finish([address(bead, args.on) for bead in beads], args.force)
     return 0
 

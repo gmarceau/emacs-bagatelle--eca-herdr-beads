@@ -16,5 +16,5 @@ def test_home_is_isolated(tmp_path: Path) -> None:
 
 
 def test_no_state_dir(hcs: ModuleType) -> None:
-    """hcs keeps no state of its own: the tab (name, template, labels) is it."""
+    """hcs keeps no state of its own: the herdr tab (name, template, labels) is it."""
     assert not hasattr(hcs, "STATE_DIR")

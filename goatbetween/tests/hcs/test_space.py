@@ -1,4 +1,4 @@
-"""Tests for hcs.space(): which Herdr space a child's tab goes to (dotfiles-6jj).
+"""Tests for hcs.space(): which Herdr space a child's herdr tab goes to (dotfiles-6jj).
 
 The rule: the first space, in Herdr's order, whose first terminal is now in
 the same project as --cwd (project = git root, else the folder itself); none
@@ -23,7 +23,7 @@ Json = dict[str, Any]
 
 
 def tab(tab_id: str, *terminals: str, mod: bool = False) -> Json:
-    """A tab as the herdr-app document stores it: a row of blocks."""
+    """A herdr tab as the herdr-app document stores it: a row of blocks."""
     blocks: list[Json] = [{"content": {"terminal": t}, "id": f"adopt:p:{t}", "type": "block"}
               for t in terminals]
     if mod:
@@ -128,7 +128,7 @@ def test_several_matching_spaces_give_the_first_in_herdr_order(
 
 
 def test_only_the_first_terminal_counts(hcs: ModuleType, herdr: Herdr) -> None:
-    """spc50f5's second tab is in dotfiles, but its first terminal is not."""
+    """spc50f5's second herdr tab is in dotfiles, but its first terminal is not."""
     assert hcs.space("/Users/g/dotfiles", None) != "spc50f5"
 
 
@@ -256,7 +256,7 @@ def test_project_fails_loud_on_other_errors(
 def test_real_layout_has_the_shape_of_the_fake(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Read only: the real document's spaces have ids and tab roots whose
+    """Read only: the real document's spaces have ids and herdr tab roots whose
     first terminals hc knows and reports a cwd for, as the fake assumes."""
     monkeypatch.setenv("HOME", os.path.expanduser(f"~{os.environ.get('USER', '')}"))
     spaces = hcs.herdr_layout(None)["spaces"]

@@ -36,7 +36,9 @@ first.
 - `hcs launch <bead>...` starts one child per bead, each in a herdr tab (an
   hc terminal) named after its bead, where the user watches and steers it.
   The child gets only the bead's id and title, so the bead holds the whole
-  task. Its template asks it to leave a `REPORT:` note on the bead, leave
+  task. Once the child's herdr tab has started, `hcs` claims the bead for
+  it (`bd update --claim`); the line it prints says when a claim failed.
+  Its template asks it to leave a `REPORT:` note on the bead, leave
   the bead open, and `hc send` you `REPORT: done — <summary>`. Given more
   work later, it reports again only if you ask.
 - `hcs done <bead>...` closes them. It skips the herdr tab focused in the
@@ -56,10 +58,24 @@ first.
 | `--effort E` | Claude Code only: `low`, `medium`, `high`, `xhigh`, `max` |
 | `--agent A` | its agent: one of Claude Code's (`~/.claude/agents/`, the project's `.claude/agents/`, a plugin's as `PLUGIN:NAME`) or of the ECA session |
 
-Without them, the harness picks its defaults. `hcs` checks `--agent` (and
-ECA's `--model`) before it starts anything, and says what there is when one
-is not found. A bead's `Model:` line gives the options, such as
-`Model: --model opus --effort medium`. Every child gets the same prelude,
+A bead's `Model:` line gives these options for its child, such as
+`Model: --model opus --effort medium`, so one `hcs launch` can start
+different children. Each option comes from, in this order:
+
+1. the command line, for every bead named;
+2. else the bead's `Model:` line;
+3. else the harness's default (`--harness claude`).
+
+So `hcs launch --effort low` keeps the line's `--model`. A `Model:` line
+that is not these options alone, such as an old `Model: Opus.`, refuses its
+bead with a message that quotes it; so do two `Model:` lines that differ.
+`hcs` checks each bead's choices before it starts any tab: `--agent`, and
+ECA's `--model`, against what the harness has, saying what there is when one
+is not found. A refused bead is not started, the others are, and `hcs`
+exits 1. The line printed for a started bead says what it runs:
+`b1: started t5 as claude --model opus --effort medium`.
+
+Every child gets the same prelude,
 `prelude.md` beside `hcs`; `hcs launch` writes the template where hc reads
 it, named after the options (`subagent-claude-opus-medium`).
 
