@@ -22,6 +22,10 @@ class HerdrError(CLIError):
     """hc failed, or printed what hcs cannot read."""
 
 
+class NoHerdrLayout(HerdrError):
+    """The core has no Herdr layout (doc.get gives null): Herdr never ran on it."""
+
+
 class HcFailed(HerdrError):
     """hc answered a call with its error JSON: `kind` (such as not_found)
     and `message`."""

@@ -239,14 +239,16 @@ class Tab:
 
         Beside the poll and the editor, so the chat's first report never
         waits for Herdr's layout.  Only with a `layout_timeout`; a failure
-        is said in the herdr tab, which goes on without a place in Herdr.
+        is said under the status line, as a hint, until a line is entered;
+        the herdr tab goes on without a place in Herdr.
         """
         if self.own is None or self.layout_timeout is None:
             return
         try:
             await asyncio.to_thread(self.own.show_in_herdr, self.cwd, self.layout_timeout)
         except HcError as err:
-            self.emit(f"eca-herdr-goatbetween: no Herdr tab: {err}\n")
+            self.hint = f"no Herdr tab: {err}"
+            self.session.app.invalidate()
 
     async def unlabel(self) -> None:
         """Take the herdr tab's labels off; say so when hc cannot."""

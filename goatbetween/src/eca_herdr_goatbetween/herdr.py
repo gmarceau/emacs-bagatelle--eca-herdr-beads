@@ -16,7 +16,7 @@ from plumbum.commands.base import BaseCommand
 from plumbum.path import LocalPath
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
 
-from eca_herdr_goatbetween.errors import HcFailed, HerdrError
+from eca_herdr_goatbetween.errors import HcFailed, HerdrError, NoHerdrLayout
 
 _JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
@@ -113,6 +113,16 @@ class _LayoutReply(_Payload):
     """The JSON-RPC reply to doc.get, when it holds a layout."""
 
     result: _LayoutResult
+
+
+class _NoLayoutResult(_Payload):
+    value: None
+
+
+class _NoLayoutReply(_Payload):
+    """The JSON-RPC reply to doc.get on a core Herdr never ran on: a null value."""
+
+    result: _NoLayoutResult
 
 
 class _ViewTab(_Payload):
@@ -234,7 +244,7 @@ def run_bg(*args: str) -> Started:
 def herdr_layout(on: str | None, timeout: float) -> Layout:
     """The machine's Herdr layout: its core's 'herdr-app' document, read (never
     written) with doc.get over `hc connect`, which has `timeout` seconds.
-    Raises HerdrError when it can't be read."""
+    Raises HerdrError when it can't be read, NoHerdrLayout when the core has none."""
     where = f" on {on}" if on else ""
     params = {"name": "herdr-app", **({"on": on} if on else {})}
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "doc.get", "params": params})
@@ -246,7 +256,11 @@ def herdr_layout(on: str | None, timeout: float) -> Layout:
     try:
         return _LayoutReply.model_validate_json(first).result.value
     except ValidationError as err:
-        raise HerdrError(f"cannot read the Herdr layout{where}: {first}") from err
+        try:
+            _NoLayoutReply.model_validate_json(first)
+        except ValidationError:
+            raise HerdrError(f"cannot read the Herdr layout{where}: {first}") from err
+        raise NoHerdrLayout(f"no Herdr layout{where}: Herdr has not run there") from err
 
 
 def project(path: str, on: str | None) -> str:

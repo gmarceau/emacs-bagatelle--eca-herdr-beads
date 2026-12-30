@@ -6,7 +6,7 @@ import pytest
 from plumbum import LocalPath, local
 
 from eca_herdr_goatbetween import herdr
-from eca_herdr_goatbetween.errors import HerdrError
+from eca_herdr_goatbetween.errors import HerdrError, NoHerdrLayout
 from eca_herdr_goatbetween.own_tab import HcError, OwnTab
 from tests.support import HC_TIMEOUT, script
 
@@ -152,3 +152,11 @@ def test_show_in_herdr_raises_when_it_cannot(
     with pytest.raises(HcError, match=match):
         OwnTab("t7", "/s/hc.sock", showing_hc(tmp, **hc_kw),
                timeout=HC_TIMEOUT).show_in_herdr("/repo", 4)
+
+
+def test_a_core_herdr_never_ran_on_gets_no_place(
+        tmp: LocalPath, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_space(monkeypatch, NoHerdrLayout("no Herdr layout"))
+    own = OwnTab("t7", "/s/hc.sock", showing_hc(tmp), timeout=HC_TIMEOUT)
+    assert own.show_in_herdr("/repo", 4) is None
+    assert calls(tmp) == ["/s/hc.sock get --json t7"]

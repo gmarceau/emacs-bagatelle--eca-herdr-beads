@@ -62,7 +62,8 @@ class GoatbetweenApp(cli.Application):
     by hand), it labels it herdr.space=<the Herdr space of --cwd's
     project, as hcs picks it> and herdr.tab=tab-<its terminal id>, so
     Herdr shows it in a new tab it names.  It does so beside the chat,
-    never delaying it; a failure is said in the herdr tab.
+    never delaying it; a failure is said under the status line.  A core
+Herdr never ran on (no Herdr layout) gets no such labels.
 
     When this runs in a herdr tab, it labels that herdr tab
     eca.chat=<the chat's id> and eca.socket=<the core's socket>: ECA's

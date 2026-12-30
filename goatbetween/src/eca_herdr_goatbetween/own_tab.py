@@ -22,7 +22,7 @@ from plumbum.commands.processes import ProcessTimedOut
 from pydantic import ValidationError
 
 from eca_herdr_goatbetween import herdr
-from eca_herdr_goatbetween.errors import HerdrError
+from eca_herdr_goatbetween.errors import HerdrError, NoHerdrLayout
 from eca_herdr_goatbetween.herdr import Terminal, Terminals, run_hc
 
 CHAT_LABEL = "eca.chat"
@@ -105,8 +105,10 @@ class OwnTab:
         `cwd`'s project, the one hcs picks (`herdr.space`, which reads
         Herdr's layout within `layout_timeout` seconds), and with a herdr
         tab id of its own, which Herdr knows nothing of: Herdr makes it a
-        new tab and names it.  Return None when it had a herdr.space
-        already (hcs started it), and leave its labels alone.
+        new tab and names it.  Return None, and leave its labels alone,
+        when it had a herdr.space already (hcs started it), or when the
+        core has no Herdr layout (Herdr never ran on it: nothing to show
+        the tab in).
 
         Raise `HcError` when hc fails, hangs or cannot tell.
         """
@@ -120,6 +122,8 @@ class OwnTab:
         try:
             with local.env(HC_SOCKET=self.socket):
                 space_id = herdr.space(cwd, None, layout_timeout)
+        except NoHerdrLayout:
+            return None
         except (HerdrError, ProcessTimedOut, CommandNotFound, OSError) as err:
             raise HcError(f"cannot find the Herdr space of {cwd}: {err}") from err
         self.run("label", "--json", self.terminal, f"{SPACE_LABEL}={space_id}",

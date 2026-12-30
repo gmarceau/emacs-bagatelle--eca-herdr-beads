@@ -7,6 +7,7 @@ import signal
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from typing import Any
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -272,12 +273,32 @@ def test_without_a_layout_timeout_the_tab_asks_no_place(
     assert own.asked == []
 
 
-def test_a_tab_with_no_place_in_herdr_says_so_and_goes_on(
+def test_a_tab_with_no_place_in_herdr_says_so_under_its_line_and_goes_on(
         fake_emacsclient: FakeEmacsclient) -> None:
     fake_emacsclient.answer_chat("Fix", "idle")
     own = PlacedTab("t7", "/s/hc.sock", timeout=1, fails="hc get exited 1")
-    code, out = run_tab(fake_emacsclient, typist(fake_emacsclient, "hi\r"), own=own,
-                        layout_timeout=4)
+    seen: list[str] = []
+
+    def drive(pipe: PipeInput) -> None:
+        wait_until(fake_emacsclient.polled)
+        wait_until(lambda: "no Herdr tab" in current.message())
+        seen.append(current.message())
+        pipe.send_text("hi\r")
+        wait_until(lambda: bool(fake_emacsclient.submitted()))
+        fake_emacsclient.answer_chat(None)
+
+    current: tab.Tab
+    real_init = tab.Tab.__init__
+
+    def keep(self: tab.Tab, *args: Any, **kwargs: Any) -> None:
+        nonlocal current
+        real_init(self, *args, **kwargs)
+        current = self
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tab.Tab, "__init__", keep)
+        code, out = run_tab(fake_emacsclient, drive, own=own, layout_timeout=4)
     assert code == 0
     assert fake_emacsclient.submitted() == ["hi"]
-    assert "eca-herdr-goatbetween: no Herdr tab: hc get exited 1" in out
+    assert seen[0].splitlines()[1] == "no Herdr tab: hc get exited 1"
+    assert "no Herdr tab" not in out  # never written over the editor

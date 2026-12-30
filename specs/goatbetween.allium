@@ -968,8 +968,9 @@ surface HerdrTabForPeople {
         -- terminal, a new tab that Herdr names. It does so beside finding
         -- the chat, so TaskWaitsForTheChat holds; reading Herdr's layout
         -- waits at most config.layout_timeout. When it cannot, it says so
-        -- in the herdr tab and goes on, out of Herdr's sight. A herdr tab
-        -- with herdr.space keeps its labels.
+        -- under its status line and goes on, out of Herdr's sight. A herdr
+        -- tab with herdr.space keeps its labels, and one on a core Herdr
+        -- never ran on (no Herdr layout) gets none.
 
     @guarantee ALeftShellIsNoHerdrTab
         -- Run by hand in a shell that lives on, the herdr tab, once ended

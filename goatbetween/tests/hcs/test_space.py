@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from eca_herdr_goatbetween import herdr
-from eca_herdr_goatbetween.errors import HcFailed, HerdrError
+from eca_herdr_goatbetween.errors import HcFailed, HerdrError, NoHerdrLayout
 from tests.support import HCS_SETTINGS, FakeRunHc
 
 LAYOUT_TIMEOUT = HCS_SETTINGS.layout_timeout
@@ -222,16 +222,20 @@ def test_herdr_layout_reads_the_document_with_doc_get(
     assert json.loads(stdin)["params"] == {"name": "herdr-app", "on": "vm"}
 
 
-@pytest.mark.parametrize("reply", [
-    {"id": 1, "jsonrpc": "2.0", "error": {"code": -32000, "data": {"kind": "unavailable"}}},
-    {"id": 1, "jsonrpc": "2.0", "result": {"value": None, "version": 0}},  # never written
-])
+@pytest.mark.parametrize(("reply", "error", "match"), [
+    ({"id": 1, "jsonrpc": "2.0", "error": {"code": -32000, "data": {"kind": "unavailable"}}},
+     HerdrError, "cannot read the Herdr layout"),
+    # never written: Herdr never ran on that core (the goatbetween then asks no space)
+    ({"id": 1, "jsonrpc": "2.0", "result": {"value": None, "version": 0}},
+     NoHerdrLayout, "no Herdr layout: Herdr has not run there"),
+], ids=["unavailable", "never written"])
 def test_herdr_layout_fails_loud_when_there_is_no_layout(
     hcs: ModuleType, monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any],
+    error: type[HerdrError], match: str,
 ) -> None:
     """Never quietly fall back to the active space."""
     stub_run(monkeypatch, out=json.dumps(reply) + "\n")
-    with pytest.raises(HerdrError, match="cannot read the Herdr layout"):
+    with pytest.raises(error, match=match):
         herdr.herdr_layout(None, LAYOUT_TIMEOUT)
 
 

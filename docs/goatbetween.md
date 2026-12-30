@@ -143,9 +143,11 @@ not, so the goatbetween sets them itself when its herdr tab has no
 It does this beside finding the chat, so it never delays the herdr
 tab's first report. Herdr's layout is waited for at most
 `layout_timeout` seconds (30, in the settings). When hc fails or the
-layout cannot be read, the herdr tab says `eca-herdr-goatbetween: no
-Herdr tab: <why>` and goes on, out of Herdr's sight. A herdr tab that
-has a `herdr.space` label already keeps its labels.
+layout cannot be read, the herdr tab says `no Herdr tab: <why>` under
+its status line, until a line is entered, and goes on, out of Herdr's
+sight. A herdr tab that has a `herdr.space` label already keeps its
+labels, and one on a core Herdr never ran on (no Herdr layout) gets
+none.
 
 ## The status
 
