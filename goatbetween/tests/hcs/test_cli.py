@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from plumbum import CommandNotFound, local
+from plumbum import CommandNotFound, cli, local
 
 from eca_herdr_goatbetween import bd, harness, herdr
 from eca_herdr_goatbetween.chat import ChatError, Choices
@@ -146,7 +146,6 @@ def test_help_exits_zero(hcs: ModuleType, capsys: pytest.CaptureFixture[str]) ->
     assert hcs.main(["hcs", "-h"]) == 0
     out = capsys.readouterr().out
     assert str(inspect.getdoc(hcs.Hcs)) in out and "Usage:" in out
-    assert "\nAgent? Run: hcs --skill\n" in out
 
 
 def test_skill_prints_skill_md_without_frontmatter(
@@ -188,15 +187,71 @@ BAD_ARGV = [
 ]
 
 
+def prog_of(argv: list[str]) -> str:
+    """The command a usage error in `argv` is said for: hcs, or its subcommand."""
+    return f"hcs {argv[0]}" if argv and argv[0] in ("launch", "done", "register") else "hcs"
+
+
 @pytest.mark.parametrize("argv", BAD_ARGV, ids=lambda argv: " ".join(argv) or "<empty>")
 def test_bad_argv_exits_two(
     hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Usage errors exit 2, plumbum's Error: line and the help on stdout
-    (dotfiles-2f8 is to move them to stderr)."""
+    """A usage error exits 2, said in two lines on stderr: the error, then
+    where the help is; nothing on stdout."""
     assert hcs.main(["hcs", *argv]) == 2
-    out = capsys.readouterr().out
-    assert out.startswith("Error: ") and "Usage:" in out
+    out, err = capsys.readouterr()
+    prog = prog_of(argv)
+    assert out == ""
+    error, see = err.splitlines()
+    assert error.startswith(f"{prog}: error: ") and error != f"{prog}: error: "
+    assert see == f"see {prog} --help"
+
+
+@pytest.mark.parametrize(("argv", "said"), [
+    ([], "hcs: error: no subcommand given"),
+    (["frobnicate", "b1"], "hcs: error: unknown subcommand 'frobnicate'"),
+    (["--bogus"], "hcs: error: Unknown switch --bogus"),
+    (["launch", "--bogus", "b1"], "hcs launch: error: Unknown switch --bogus"),
+    (["launch", "--model"], "hcs launch: error: Switch --model requires an argument"),
+    (["launch", "--harness", "bogus", "b1"],
+     "hcs launch: error: Argument of harness expected to be {claude, eca}, not 'bogus'"),
+    (["done"], "hcs done: error: Expected at least 1 positional argument, got []"),
+], ids=lambda case: " ".join(case) if isinstance(case, list) else None)
+def test_a_usage_error_says_what_is_wrong(
+    hcs: ModuleType, argv: list[str], said: str, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """plumbum's errors and hcs's own are said alike, in one line."""
+    assert hcs.main(["hcs", *argv]) == 2
+    assert capsys.readouterr().err.splitlines()[0] == said
+
+
+@pytest.mark.parametrize("argv", [["-h"], ["--help-all"], ["-v"], ["launch", "-h"]])
+def test_meta_switches_still_print_on_stdout(
+    hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--help and the like are SwitchErrors to plumbum too: they are no usage error."""
+    assert hcs.main(["hcs", *argv]) == 0
+    out, err = capsys.readouterr()
+    assert out and err == ""
+
+
+@pytest.mark.parametrize(("method", "args"), [
+    ("_parse_args", (["--bogus"],)),
+    ("_validate_args", ({}, [])),
+])
+def test_plumbum_still_raises_switch_errors(method: str, args: tuple[Any, ...]) -> None:
+    """hcs's _Command overrides these two private steps of plumbum's, to turn
+    their SwitchError into a UsageError: a plumbum that renames them, or
+    stops raising there, fails here instead of printing on stdout again."""
+
+    class Plain(cli.Application):
+        """A plain plumbum application: one word."""
+
+        def main(self, word: str) -> None:
+            """Takes one word."""
+
+    with pytest.raises(cli.SwitchError):
+        getattr(Plain("plain"), method)(*args)
 
 
 def test_main_launch_routes_deduped_beads(hcs: ModuleType, launches: list[LaunchCall]) -> None:
@@ -1334,8 +1389,8 @@ def test_main_launch_refuses_two_beads_with_a_name_or_none_without(
     hcs: ModuleType, argv: list[str], capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert hcs.main(["hcs", "launch", *argv]) == 2
-    out = capsys.readouterr().out
-    assert out.startswith("Error: ") and "hcs launch [SWITCHES]" in out
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("hcs launch: error: ")
 
 
 @pytest.mark.usefixtures("launch_env")

@@ -85,7 +85,9 @@ failed for a bead comes after those lines, one line each (`b2: refused:
 ...`, `b1: task NOT sent (...)`, `b1: bead NOT claimed: ...`), and `hcs`
 exits 1; `hcs done` too, when a kill or rm failed. A failure `hcs` cannot
 go on from, such as hc down or the Herdr layout unreadable, is one line on
-stderr and exit 2: tell the user.
+stderr and exit 2: tell the user. A usage error is said on stderr too, exit
+2, with the command whose help says how to call it: `hcs launch: error:
+...`, then `see hcs launch --help`.
 
 Every child gets the same prelude,
 `prelude.md` beside this file; `hcs launch` writes the template where hc reads

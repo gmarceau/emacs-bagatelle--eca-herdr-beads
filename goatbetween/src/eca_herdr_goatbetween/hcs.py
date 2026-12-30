@@ -6,6 +6,7 @@ modules under it (herdr, bd, harness) raise. `outcome`, under `main`, is
 the one place that says an error (in the words of `describe`); `attempt`
 alone catches one below it, so that one child's failure leaves the
 others going."""
+import contextlib
 import functools
 import inspect
 import os
@@ -13,7 +14,7 @@ import re
 import shlex
 import sys
 import time
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from importlib.metadata import version
 from typing import Any, cast
@@ -21,6 +22,7 @@ from typing import Any, cast
 import pydash as py_
 from misty_config import ConfigError
 from plumbum import CommandNotFound, cli, colors, local
+from plumbum.cli.application import ShowCompletion, ShowHelp, ShowHelpAll, ShowVersion
 from plumbum.commands.processes import ProcessTimedOut
 
 from eca_herdr_goatbetween import bd, config, harness, herdr
@@ -28,7 +30,7 @@ from eca_herdr_goatbetween.chat import ChatError
 from eca_herdr_goatbetween.config import HcsSettings
 from eca_herdr_goatbetween.emacs import Emacs, EmacsError
 from eca_herdr_goatbetween.errors import (ChildFailed, CLIError, HcFailed, HerdrError,
-                                          ModelLineError, Refusal)
+                                          ModelLineError, Refusal, UsageError)
 from eca_herdr_goatbetween.harness import EFFORTS, GOATBETWEEN, HARNESSES
 
 # SKILL.md ships beside this module: in the package, a link to the skill's
@@ -123,7 +125,7 @@ def model_line_options(text: str) -> dict[str, str]:
         if not words or not words[0].startswith("--"):
             raise ModelLineError([text])
         # plumbum's own two parsing steps: Application.run would print the
-        # error and the help instead of raising it (see dotfiles-2f8).
+        # error and the help instead of raising it (see _Command).
         switches, rest = line._parse_args(words)
         ordered, _rest = line._validate_args(switches, rest)
     except (cli.SwitchError, ValueError) as err:  # ShowHelp and the like are SwitchErrors
@@ -432,16 +434,42 @@ def describe_switch_error(err: BaseException) -> str:
     return said or META_SWITCH
 
 
-class _Command(cli.Application):
-    """An hcs command: says a usage error of its own as plumbum says its own."""
+# The SwitchErrors plumbum raises to stop at a meta-switch (--help and the
+# like), not at a mistake: it handles them itself.
+META_SWITCHES = (ShowHelp, ShowHelpAll, ShowVersion, ShowCompletion)
 
-    def usage_error(self, message: str) -> int:
-        """Print `message` and the help, as plumbum prints a usage error
-        (see dotfiles-2f8); return the exit code, 2."""
-        print(f"Error: {message}")
-        print("------")
-        self.help()
-        return 2
+
+class _Command(cli.Application):
+    """An hcs command: a usage error, plumbum's or its own, raises UsageError,
+    which `outcome` says on stderr. plumbum has no hook for its own: it
+    prints them on stdout with the whole help, so this overrides its two
+    private parsing steps (test_plumbum_still_raises_switch_errors pins
+    them)."""
+
+    @contextlib.contextmanager
+    def _usage(self) -> Iterator[None]:
+        """Turn a SwitchError, not a meta-switch's, into a UsageError."""
+        try:
+            yield
+        except META_SWITCHES:
+            raise
+        except cli.SwitchError as err:
+            raise UsageError(str(self.PROGNAME), describe_switch_error(err)) from err
+
+    def _parse_args(self, argv: list[str]) -> tuple[dict[Callable[..., None], Any], list[str]]:
+        """plumbum's, raising UsageError for a switch it does not take."""
+        with self._usage():
+            return super()._parse_args(argv)
+
+    def _validate_args(self, swfuncs: dict[Callable[..., Any], Any], tailargs: Sequence[str],
+                       ) -> tuple[list[tuple[Callable[..., Any], tuple[Any, ...]]], list[str]]:
+        """plumbum's, raising UsageError for a bad value or the wrong number of words."""
+        with self._usage():
+            return super()._validate_args(swfuncs, tailargs)
+
+    def usage_error(self, message: str) -> UsageError:
+        """A UsageError of this command, for its main to raise."""
+        return UsageError(str(self.PROGNAME), message)
 
 
 class _Subcommand(_Command):
@@ -527,11 +555,9 @@ class Hcs(_Command):
     hcs prints a line for each child it starts, or closes, as it goes. What
     failed for a child, while the others went on, comes after them, a line
     each on stdout, and hcs exits 1; so does a refusal of the whole command.
-    A usage error exits 2, with the help. So does a failure hcs cannot go
-    on from (hc down, the Herdr layout unreadable, bad settings), said in
-    one line on stderr.
-
-    Agent? Run: hcs --skill
+    A usage error exits 2, said on stderr with where to find the help. So
+    does a failure hcs cannot go on from (hc down, the Herdr layout
+    unreadable, bad settings), said in one line.
     """
 
     PROGNAME = "hcs"
@@ -548,9 +574,9 @@ class Hcs(_Command):
     def main(self, *args: str) -> int:
         """Refuse no subcommand, or an unknown one."""
         if args:
-            return self.usage_error(f"Unknown sub-command '{args[0]}'")
+            raise self.usage_error(f"unknown subcommand '{args[0]}'")
         if not self.nested_command:
-            return self.usage_error("No sub-command given")
+            raise self.usage_error("no subcommand given")
         return 0
 
 
@@ -580,9 +606,9 @@ class Launch(ChildSwitches, _Subcommand):
         """Launch the beads, or the one herdr tab --name names."""
         unique = py_.uniq(beads)
         if not self.name and not unique:
-            return self.usage_error("give a BEAD, or --name NAME (the integrator has no bead)")
+            raise self.usage_error("give a BEAD, or --name NAME (the integrator has no bead)")
         if self.name and len(unique) > 1:
-            return self.usage_error("--name takes at most one BEAD")
+            raise self.usage_error("--name takes at most one BEAD")
         launch(unique, str(local.path(self.cwd)), self.given(), self.on, self.name,
                settings=config.load().hcs)
         return 0
@@ -625,7 +651,7 @@ class Register(_Subcommand):
         return 0
 
 
-def leaves(group: BaseExceptionGroup[Exception]) -> list[Exception]:
+def leaves[E: Exception](group: BaseExceptionGroup[E]) -> list[E]:
     """The exceptions in `group`, nested groups flattened, in order."""
     return [leaf for err in group.exceptions
             for leaf in (leaves(err) if isinstance(err, BaseExceptionGroup) else [err])]
@@ -634,16 +660,21 @@ def leaves(group: BaseExceptionGroup[Exception]) -> list[Exception]:
 def outcome(command: Callable[[], int]) -> int:
     """Run `command`, and return its exit code: the one place that says an
     error. A Refusal (a child that failed among others too) is said on
-    stdout, exit 1; any other of FAILURES in one red line on stderr (see
-    red), exit 2.
+    stdout, exit 1; a UsageError on stderr, in red (see red), then where its
+    help is, exit 2; any other of FAILURES in one red line on stderr, exit 2.
     Anything else is a bug: its traceback goes on."""
     code = 0
     try:
         code = command()
     except* Refusal as refused:
-        for err in leaves(refused):
-            print(describe(err))
+        for refusal in leaves(refused):
+            print(describe(refusal))
         code = 1
+    except* UsageError as misused:
+        for usage in leaves(misused):
+            print(red(f"{usage.prog}: error: {usage.message}"), file=sys.stderr)
+            print(f"see {usage.prog} --help", file=sys.stderr)
+        code = 2
     except* FAILURES as failed:
         for err in leaves(failed):
             print(red(f"hcs: {describe(err)}"), file=sys.stderr)

@@ -1,10 +1,21 @@
 """hcs's domain errors. The modules below the command line only raise them;
-hcs's entry point alone says them: a Refusal on stdout and exit 1, any
-other CLIError in one line on stderr and exit 2."""
+hcs's entry point alone says them: a Refusal on stdout and exit 1, a
+UsageError on stderr with a pointer to the help, any other CLIError in one
+line on stderr; both exit 2."""
 
 
 class CLIError(Exception):
     """A failure that ends an hcs command: hcs cannot go on without what failed."""
+
+
+class UsageError(CLIError):
+    """The command line `prog` (such as 'hcs launch') was given is not one it
+    takes: `message` says why."""
+
+    def __init__(self, prog: str, message: str) -> None:
+        super().__init__(message)
+        self.prog = prog
+        self.message = message
 
 
 class HerdrError(CLIError):
