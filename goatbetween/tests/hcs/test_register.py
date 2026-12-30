@@ -108,7 +108,8 @@ def test_the_output_explains_what_this_run_did(
         "- ECA module gm/eca-herdr sets HC_TERMINAL_ID=t5 for this chat's next shell commands: "
         "hcs launch works; REPORTs arrive as prompts once your turn ends\n"
         "more: hcs --skill (ECA chats); "
-        "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads#the-goatbetween\n")
+        "https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads"
+        "/blob/main/docs/goatbetween.md\n")
 
 
 def test_a_taken_name_gets_the_next_free_suffix(

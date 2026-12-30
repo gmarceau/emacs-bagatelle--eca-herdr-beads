@@ -105,7 +105,8 @@ def test_a_send_to_a_busy_tab_belongs_to_the_running_turn(
     wait_for(lambda: hc_core.find("goat", "working"), timeout=10)
     # hc tied the send to the turn that was running, so its wait returned
     # when that turn ended, not the queued prompt's.  (Pinned: if hc starts
-    # tying a send to the next turn, this fails and the README should change.)
+    # tying a send to the next turn, this fails and docs/goatbetween-sending.md
+    # should change.)
     wait = send.result()["wait"]
     assert (wait["status"], wait["turn"]) == ("idle", ended + 1)
 

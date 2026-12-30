@@ -110,9 +110,9 @@ launch fails or the child is stuck: tell the user and stop.
 
 ## ECA chats
 
-The [bagatelle
-README](https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads) has
-the details of the goatbetween.
+The bagatelle repo's
+[docs/goatbetween.md](https://github.com/gmarceau/emacs-bagatelle--eca-herdr-beads/blob/main/docs/goatbetween.md)
+has the details of the goatbetween.
 
 - **Leading from an ECA chat.** In a herdr tab you already have an address
   (`$HC_TERMINAL_ID`). In an ECA chat you get one with a goatbetween: run

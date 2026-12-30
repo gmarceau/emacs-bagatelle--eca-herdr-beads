@@ -611,7 +611,7 @@ def registered_text(chat, terminal, wanted, name, cwd, space_id):
         f"hc send {terminal} becomes a prompt in this chat",
         f"- ECA module gm/eca-herdr sets HC_TERMINAL_ID={terminal} for this chat's next "
         "shell commands: hcs launch works; REPORTs arrive as prompts once your turn ends",
-        f"more: hcs --skill (ECA chats); {README}#the-goatbetween",
+        f"more: hcs --skill (ECA chats); {README}/blob/main/docs/goatbetween.md",
     ])
 
 

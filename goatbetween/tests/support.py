@@ -166,8 +166,8 @@ class HcCore:
     def send(self, *args: str, timeout: float = 10) -> dict[str, Any]:
         """Run `hc send --json ARGS`, retrying while the target is still starting.
 
-        hc refuses to type into a terminal whose output has not settled
-        since it started (about two seconds).
+        hc can refuse to type into a terminal whose output has not
+        settled since it started.
         """
         deadline = time.monotonic() + timeout
         while True:
