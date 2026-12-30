@@ -43,9 +43,9 @@
 ;; ECA chats like any agent; starting the harness runs
 ;; `eca-herdr-goatbetween --new' (a new chat), and resuming it runs
 ;; `eca-herdr-goatbetween CHAT', offering the ECA chats of the
-;; directory, those open in Emacs (`gm/bagatelle-eca-herdr-chats-in')
+;; directory, those open in Emacs (`gm/bagatelle-goatbetween-chats-in')
 ;; and those closed but kept by ECA's servers
-;; (`gm/bagatelle-eca-herdr-saved-chats-in'), that have no live
+;; (`gm/bagatelle-goatbetween-saved-chats-in'), that have no live
 ;; goatbetween yet, matched by the herdr tab's eca.chat label
 ;; (`gm/bagatelle-herdr-resumable-chats').  When each of them has
 ;; one, resuming signals `user-error' rather than ask for a chat id.  The program must be
@@ -76,7 +76,7 @@
 (require 'subr-x)
 (require 'herdr)
 (require 'herdr-agent)
-(require 'bagatelle--eca-herdr-beads-eca-herdr)
+(require 'bagatelle--eca-herdr-beads-goatbetween)
 
 ;;;; The goatbetween harness (ECA chats)
 
@@ -109,13 +109,13 @@ that ECA's servers are asked once per directory, not once per look.")
 
 (defun gm/bagatelle-herdr--chats-of (directory)
   "Return the ECA chats of DIRECTORY, open or kept by ECA's servers.
-The open ones are those of `gm/bagatelle-eca-herdr-chats-in', the kept
-ones those of `gm/bagatelle-eca-herdr-saved-chats-in', which lists the
+The open ones are those of `gm/bagatelle-goatbetween-chats-in', the kept
+ones those of `gm/bagatelle-goatbetween-saved-chats-in', which lists the
 open ones too: each chat comes once, newest first."
   (cdr (or (assoc directory gm/bagatelle-herdr--chats-asked)
-           (let* ((open (gm/bagatelle-eca-herdr-chats-in directory))
+           (let* ((open (gm/bagatelle-goatbetween-chats-in directory))
                   (closed (seq-remove (lambda (chat) (assoc (car chat) open))
-                                      (gm/bagatelle-eca-herdr-saved-chats-in directory)))
+                                      (gm/bagatelle-goatbetween-saved-chats-in directory)))
                   (asked (cons directory
                                (sort (append open closed)
                                      (lambda (a b) (time-less-p (nth 2 b) (nth 2 a)))))))
@@ -254,7 +254,7 @@ of that id is open."
   (when (equal (alist-get 'agent entry) gm/bagatelle-herdr-goatbetween-harness)
     (let* ((chat-id (alist-get 'eca.chat (alist-get 'tokens entry)))
            (buffer (and chat-id (featurep 'eca-chat)
-                         (gm/bagatelle-eca-herdr--chat-by-id chat-id))))
+                         (gm/bagatelle-goatbetween--chat-by-id chat-id))))
       (cond
        ((not chat-id)
         (user-error "No eca.chat label yet on herdr tab %s"

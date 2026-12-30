@@ -131,10 +131,10 @@ Its program is not a harness: the reported app makes it an agent, and
 
 (defmacro gm/bagatelle-herdr-contract-resuming (chats &rest body)
   "Run BODY where the directories' open ECA chats are CHATS, on the fixture core.
-CHATS maps a directory to the chats `gm/bagatelle-eca-herdr-chats-in'
+CHATS maps a directory to the chats `gm/bagatelle-goatbetween-chats-in'
 answers for it.  The chats ECA's servers keep are those
 `gm/bagatelle-herdr-contract--saved' maps a directory to, as
-`gm/bagatelle-eca-herdr-saved-chats-in' answers them.  The core is the
+`gm/bagatelle-goatbetween-saved-chats-in' answers them.  The core is the
 fixture `terminal-list', whose herdr tab t6 is labelled eca.chat=c1.
 Within BODY, `asked' lists the directories asked for, `asked-servers' those
 the servers were asked for, `offered' the choices the picker offered,
@@ -143,11 +143,11 @@ last choice."
   (declare (indent 1) (debug t))
   `(let (asked asked-servers offered prompted)
      (gm/bagatelle-herdr-contract-with-core "terminal-list"
-       (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+       (cl-letf (((symbol-function 'gm/bagatelle-goatbetween-chats-in)
                   (lambda (directory)
                     (push directory asked)
                     (cdr (assoc directory ,chats))))
-                 ((symbol-function 'gm/bagatelle-eca-herdr-saved-chats-in)
+                 ((symbol-function 'gm/bagatelle-goatbetween-saved-chats-in)
                   (lambda (directory)
                     (push directory asked-servers)
                     (cdr (assoc directory gm/bagatelle-herdr-contract--saved))))
@@ -161,7 +161,7 @@ last choice."
 
 (ert-deftest gm/bagatelle-herdr-contract/resume-offers-the-directorys-chats ()
   "The resume picker of herdr.el offers the goatbetween's ECA chats.
-It asks `gm/bagatelle-eca-herdr-chats-in' for the directory's chats and
+It asks `gm/bagatelle-goatbetween-chats-in' for the directory's chats and
 answers the chosen one's id, which resume passes to the goatbetween."
   (gm/bagatelle-herdr-contract-resuming
       '(("/w" ("c3" "Newer chat" (0 200)) ("c2" "Fix the tests" (0 100))))
@@ -217,7 +217,7 @@ with a live herdr tab is left out; newest first; each server asked once."
   "A server that fails or does not answer in time makes resuming fail.
 It is not a shorter list, and nothing is offered."
   (gm/bagatelle-herdr-contract-resuming '(("/w" ("c2" "Fix the tests" (0 100))))
-    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-saved-chats-in)
+    (cl-letf (((symbol-function 'gm/bagatelle-goatbetween-saved-chats-in)
                (lambda (_) (user-error "The ECA server of /w failed chat/list"))))
       (should-error (herdr-agent-read-session "eca-herdr-goatbetween" "/w")
                     :type 'user-error))
@@ -264,7 +264,7 @@ The dashboard's resume reads among a directory and its worktrees."
   "The dashboard's resume (C-u r) says there is no chat to resume, and starts nothing."
   (require 'herdr-status)
   (gm/bagatelle-herdr-contract-starting
-    (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+    (cl-letf (((symbol-function 'gm/bagatelle-goatbetween-chats-in)
                (lambda (_directory) '(("c1" "Has a tab" (0 100)))))
               ((symbol-function 'herdr-status--worktrees) #'ignore)
               ((symbol-function 'completing-read)
@@ -581,7 +581,7 @@ backend (ghostel, vterm or eat): with no call to it, none is loaded."
 (ert-deftest gm/bagatelle-herdr-contract/dashboard-chat-starts-without-a-terminal ()
   "The dashboard starts and resumes an ECA chat without a terminal too."
   (require 'herdr-status)
-  (cl-letf (((symbol-function 'gm/bagatelle-eca-herdr-chats-in)
+  (cl-letf (((symbol-function 'gm/bagatelle-goatbetween-chats-in)
              (lambda (_directory) '(("c2" "Fix the tests" (0 100)))))
             ((symbol-function 'completing-read)
              (lambda (_prompt collection &rest _)
@@ -622,7 +622,7 @@ attach."
                        ((symbol-function 'herdr-agent-status) #'ignore)
                        ((symbol-function 'herdr-api-terminal-read)
                         (lambda (&rest _) '((text . ""))))
-                       ((symbol-function 'gm/bagatelle-eca-herdr--chat-buffers)
+                       ((symbol-function 'gm/bagatelle-goatbetween--chat-buffers)
                         (lambda () (list chat)))
                        ((symbol-function 'herdr-attach-terminal)
                         (lambda (terminal &rest _)

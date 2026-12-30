@@ -7,7 +7,7 @@
 
 ;; Stands in for ECA in the throwaway Emacs daemon of the live tests:
 ;; no ECA server, no model.  It defines only what
-;; bagatelle--eca-herdr-beads-eca-herdr.el uses of ECA to find, create,
+;; bagatelle--eca-herdr-beads-goatbetween.el uses of ECA to find, create,
 ;; poll, prompt, stop, close and reopen a chat, and provides `eca-chat' so that file's
 ;; `(require 'eca-chat)' loads it.  The tests drive it through
 ;; emacsclient with the `fake-eca-' functions.

@@ -3,7 +3,7 @@
 The daemon is $EMACS (default emacs) with -Q, its own HOME and
 user-emacs-directory, and a server socket under /private/tmp, so the
 Emacs you use every day is never touched.  It loads
-bagatelle--eca-herdr-beads-eca-herdr.el from this repo and, as ECA,
+bagatelle--eca-herdr-beads-goatbetween.el from this repo and, as ECA,
 the fake chat in fake-eca/ (no ECA server, no model).  It is stopped
 (killed if it does not stop) and its files deleted at the end, also
 when it fails to start.
@@ -55,7 +55,7 @@ def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
              "--eval",
              f'(setq user-emacs-directory "{root}/emacs.d/" package-user-dir "{root}/elpa")',
              "-L", str(REPO), "-L", str(REPO / "test"), "-L", str(FAKE_ECA),
-             "-l", "eca-chat", "-l", "bagatelle--eca-herdr-beads-eca-herdr",
+             "-l", "eca-chat", "-l", "bagatelle--eca-herdr-beads-goatbetween",
              *[arg for load in loads for arg in ("-l", load)]],
             env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
                  **extra_env},

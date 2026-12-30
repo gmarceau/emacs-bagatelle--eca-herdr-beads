@@ -87,5 +87,5 @@ def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
     assert done.returncode == 1
     assert done.stdout.endswith("No ECA model m9; this session has: m1, m2\n")
     [create] = [call for call in fake_emacsclient.calls() if "goatbetween-create" in call[-1]]
-    assert create[-1].startswith('(gm/bagatelle-eca-herdr-goatbetween-create "/w" "')
+    assert create[-1].startswith('(gm/bagatelle-goatbetween-create "/w" "')
     assert create[-1].endswith('" "m9" "plan")')

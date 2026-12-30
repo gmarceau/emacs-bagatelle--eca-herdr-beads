@@ -284,7 +284,7 @@ Two shell scripts stand in for goatbetweens."
            shown said)
       (unwind-protect
           (cl-letf (((default-value 'features) (cons 'eca-chat features))
-                    ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                    ((symbol-function 'gm/bagatelle-goatbetween--chat-by-id)
                      (lambda (id) (and (equal id "c1") chat)))
                     ((symbol-function 'pop-to-buffer)
                      (lambda (buffer &rest _) (push buffer shown) buffer))

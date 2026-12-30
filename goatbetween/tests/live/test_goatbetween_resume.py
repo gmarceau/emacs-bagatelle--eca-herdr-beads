@@ -48,7 +48,7 @@ def test_a_killed_tab_resumes_by_id_with_its_history(
     wait_for(lambda: hc_core.find("again", "idle"), timeout=10)
     assert titles(emacs_daemon) == "Fix the tests"
     assert prompts(emacs_daemon, chat_id) == ["go"]
-    # Reopened in the background, as gm/bagatelle-eca-herdr-display-chats is nil.
+    # Reopened in the background, as gm/bagatelle-goatbetween-display-chats is nil.
     assert emacs_daemon.eval("fake-eca-shown") == "0"
 
 

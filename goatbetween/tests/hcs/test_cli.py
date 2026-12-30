@@ -777,7 +777,7 @@ def test_eca_choices_asks_emacs(hcs: ModuleType, monkeypatch: pytest.MonkeyPatch
     assert hcs.eca_choices('/w/"x"') == {"models": ["m1"], "agents": ["plan"], "model": "m1",
                                           "agent": None}
     assert calls == [["emacsclient", "-e",
-                      '(gm/bagatelle-eca-herdr-goatbetween-choices "/w/\\"x\\"")']]
+                      '(gm/bagatelle-goatbetween-choices "/w/\\"x\\"")']]
 
 
 def test_eca_choices_passes_on_emacsclients_error(

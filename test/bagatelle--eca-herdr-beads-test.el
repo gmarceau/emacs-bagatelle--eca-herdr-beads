@@ -158,7 +158,7 @@ and attach it as a terminal."
         asked)
     (unwind-protect
         (cl-letf (((default-value 'features) (cons 'eca-chat features))
-                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                  ((symbol-function 'gm/bagatelle-goatbetween--chat-by-id)
                    (lambda (id) (push id asked) (and (equal id "c1") chat))))
           (save-window-excursion
             (should (eq (gm/bagatelle-herdr--show-chat
@@ -175,7 +175,7 @@ buffer itself."
   (let ((chat (generate-new-buffer " *chat c1*")))
     (unwind-protect
         (cl-letf (((default-value 'features) (cons 'eca-chat features))
-                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                  ((symbol-function 'gm/bagatelle-goatbetween--chat-by-id)
                    (lambda (_id) chat)))
           (save-window-excursion
             (let ((herdr-display-buffer-action
@@ -191,7 +191,7 @@ buffer itself."
 Nor with ECA not loaded.  No terminal is attached instead: the error
 says why."
   (cl-letf (((default-value 'features) (cons 'eca-chat features))
-                  ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id) #'ignore))
+                  ((symbol-function 'gm/bagatelle-goatbetween--chat-by-id) #'ignore))
     (should (string-match-p
              "no eca\\.chat label"
              (cadr (should-error (gm/bagatelle-herdr--show-chat
@@ -230,7 +230,7 @@ messages, newest first."
          (chat (generate-new-buffer " *chat c1*")))
      (unwind-protect
          (cl-letf (((default-value 'features) (cons 'eca-chat features))
-                   ((symbol-function 'gm/bagatelle-eca-herdr--chat-by-id)
+                   ((symbol-function 'gm/bagatelle-goatbetween--chat-by-id)
                     (lambda (id) (and (equal id "c1") chat)))
                    ((symbol-function 'pop-to-buffer)
                     (lambda (buffer &rest _) (push buffer shown) buffer))

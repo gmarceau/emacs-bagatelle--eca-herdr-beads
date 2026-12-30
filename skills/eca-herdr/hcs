@@ -216,11 +216,11 @@ def claude_agents(cwd, on):
 
 def eca_choices(cwd):
     """The models and agents ECA's session for cwd offers a new chat, asked of
-    Emacs (gm/bagatelle-eca-herdr-goatbetween-choices): {"models", "agents",
+    Emacs (gm/bagatelle-goatbetween-choices): {"models", "agents",
     ...}, or {"error": ...} when Emacs or ECA can't say."""
     path = '"' + cwd.replace("\\", "\\\\").replace('"', '\\"') + '"'
     try:
-        out = subprocess.run(["emacsclient", "-e", f"(gm/bagatelle-eca-herdr-goatbetween-choices {path})"],
+        out = subprocess.run(["emacsclient", "-e", f"(gm/bagatelle-goatbetween-choices {path})"],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as err:
         return {"error": str(err)}

@@ -35,9 +35,9 @@ def test_attach_sends_chat_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> Non
     fake_emacsclient.answer_json("goatbetween-attach", {"chat_id": "c1"})
     assert chats(fake_emacsclient).attach('Fix "it"', "/w") == "c1"
     assert fake_emacsclient.calls() == [
-        ["-s", "/tmp/s", "-e", "(gm/bagatelle-eca-herdr-goatbetween-open-limit )"],
+        ["-s", "/tmp/s", "-e", "(gm/bagatelle-goatbetween-open-limit )"],
         ["-s", "/tmp/s", "-e",
-         f'(gm/bagatelle-eca-herdr-goatbetween-attach "Fix \\"it\\"" "/w" "{os.getpid()}")'],
+         f'(gm/bagatelle-goatbetween-attach "Fix \\"it\\"" "/w" "{os.getpid()}")'],
     ]
 
 
@@ -63,7 +63,7 @@ def test_create_sends_the_cwd_and_pid(fake_emacsclient: FakeEmacsclient) -> None
     fake_emacsclient.answer_json("goatbetween-create", {"chat_id": "c7"})
     assert chats(fake_emacsclient).create("/w") == "c7"
     assert fake_emacsclient.calls() == [[
-        "-s", "/tmp/s", "-e", f'(gm/bagatelle-eca-herdr-goatbetween-create "/w" "{os.getpid()}")',
+        "-s", "/tmp/s", "-e", f'(gm/bagatelle-goatbetween-create "/w" "{os.getpid()}")',
     ]]
 
 
@@ -73,7 +73,7 @@ def test_create_with_a_model_or_an_agent_sends_both(fake_emacsclient: FakeEmacsc
     assert chats(fake_emacsclient).create("/w", agent="plan") == "c7"
     assert fake_emacsclient.calls() == [[
         "-s", "/tmp/s", "-e",
-        f'(gm/bagatelle-eca-herdr-goatbetween-create "/w" "{os.getpid()}" "" "plan")',
+        f'(gm/bagatelle-goatbetween-create "/w" "{os.getpid()}" "" "plan")',
     ]]
 
 
@@ -82,7 +82,7 @@ def test_choices_asks_for_the_sessions_lists(fake_emacsclient: FakeEmacsclient) 
     fake_emacsclient.answer_json("goatbetween-choices", lists)
     assert chats(fake_emacsclient).choices("/w") == lists
     assert fake_emacsclient.calls() == [[
-        "-s", "/tmp/s", "-e", '(gm/bagatelle-eca-herdr-goatbetween-choices "/w")']]
+        "-s", "/tmp/s", "-e", '(gm/bagatelle-goatbetween-choices "/w")']]
 
 
 def test_state_of_a_live_chat(fake_emacsclient: FakeEmacsclient) -> None:
@@ -109,7 +109,7 @@ def test_submit_sends_the_text_as_base64(fake_emacsclient: FakeEmacsclient) -> N
     assert chats(fake_emacsclient).submit("c1", text) is True
     encoded = base64.b64encode(text.encode()).decode()
     assert fake_emacsclient.calls()[-1][-1] == (
-        f'(gm/bagatelle-eca-herdr-goatbetween-submit "c1" "{encoded}")')
+        f'(gm/bagatelle-goatbetween-submit "c1" "{encoded}")')
 
 
 def test_stop_and_close_name_the_chat(fake_emacsclient: FakeEmacsclient) -> None:
@@ -118,8 +118,8 @@ def test_stop_and_close_name_the_chat(fake_emacsclient: FakeEmacsclient) -> None
     assert chats(fake_emacsclient).stop("c1")
     assert not chats(fake_emacsclient).close("c1", 5)
     assert [call[-1] for call in fake_emacsclient.calls()] == [
-        '(gm/bagatelle-eca-herdr-goatbetween-stop "c1")',
-        '(gm/bagatelle-eca-herdr-goatbetween-close "c1")',
+        '(gm/bagatelle-goatbetween-stop "c1")',
+        '(gm/bagatelle-goatbetween-close "c1")',
     ]
 
 

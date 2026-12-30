@@ -167,7 +167,7 @@ def test_submit_reports_working_at_once(fake_emacsclient: FakeEmacsclient) -> No
     assert goat.submit('<hc from="t3 lead">go</hc>')
     assert reports == [osc("Fix", "idle"), osc("Fix", "running")]
     submits = [c[-1] for c in fake_emacsclient.calls() if "goatbetween-submit" in c[-1]]
-    assert submits == ['(gm/bagatelle-eca-herdr-goatbetween-submit "c1" "'
+    assert submits == ['(gm/bagatelle-goatbetween-submit "c1" "'
                        + base64.b64encode(b'<hc from="t3 lead">go</hc>').decode() + '")']
     # The chat finished before the next poll: the turn ends.
     goat.step()

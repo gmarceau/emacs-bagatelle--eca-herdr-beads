@@ -1,6 +1,6 @@
 """The ECA chat a goatbetween stands in for, reached through Emacs.
 
-Calls the goatbetween entry points of bagatelle--eca-herdr-beads-eca-herdr.el,
+Calls the goatbetween entry points of bagatelle--eca-herdr-beads-goatbetween.el,
 which answer with JSON, base64-encoded so that emacsclient's printing of
 the string leaves it intact.
 """
@@ -13,7 +13,7 @@ from typing import Any
 
 from eca_herdr_goatbetween.emacs import Emacs
 
-PREFIX = "gm/bagatelle-eca-herdr-goatbetween-"
+PREFIX = "gm/bagatelle-goatbetween-"
 
 
 class ChatError(Exception):
