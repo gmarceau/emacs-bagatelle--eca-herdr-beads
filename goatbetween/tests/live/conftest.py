@@ -37,7 +37,7 @@ def skip_unless_live() -> None:
 
 @contextmanager
 def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
-    """Start a throwaway Emacs daemon with the eca-herdr file and the fake ECA loaded.
+    """Start a throwaway Emacs daemon with the goatbetween file and the fake ECA loaded.
 
     LOADS are more `-l` arguments, loaded after them; EXTRA_ENV goes in
     the daemon's environment.
@@ -80,6 +80,6 @@ def throwaway_emacs(*loads: str, **extra_env: str) -> Iterator[Emacs]:
 
 @pytest.fixture
 def emacs_daemon() -> Iterator[Emacs]:
-    """Start a throwaway Emacs daemon with the eca-herdr file loaded."""
+    """Start a throwaway Emacs daemon with the goatbetween file loaded."""
     with throwaway_emacs() as emacs:
         yield emacs

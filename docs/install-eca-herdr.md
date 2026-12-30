@@ -31,7 +31,7 @@ Prerequisites:
    shell that finds it if needed.
 
 2. **The ECA module** `gm/eca-herdr`, so a chat's shell commands run as
-   its herdr tab: copy or link `eca-module/gm_eca_herdr.clj` into
+   its herdr tab: copy or link `goatbetween/eca-module/gm_eca_herdr.clj` into
    `~/.config/eca/modules/` (see [eca-module.md](eca-module.md)).
 
 3. **The skill** `eca-herdr`, with the GitHub CLI:

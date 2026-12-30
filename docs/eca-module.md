@@ -28,7 +28,7 @@ Outside a herdr tab it labels nothing.
 
 ## The ECA module
 
-The ECA module `gm/eca-herdr`, in `eca-module/gm_eca_herdr.clj`, handles
+The ECA module `gm/eca-herdr`, in `goatbetween/eca-module/gm_eca_herdr.clj`, handles
 ECA's `:shell/before-exec` event, which runs before a shell command ECA
 runs.
 

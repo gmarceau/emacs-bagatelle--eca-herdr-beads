@@ -60,7 +60,7 @@ def decode(printed: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Chats:
-    """The goatbetween entry points of the eca-herdr file in `emacs`."""
+    """The goatbetween entry points of the goatbetween file in `emacs`."""
 
     emacs: Emacs
 

@@ -4,12 +4,17 @@
 
 | Path | What it is |
 | --- | --- |
-| `bagatelle--eca-herdr-beads.el` | The main file: pseudocode, bead ids, expand-region and the keys. It loads the three below |
+| `bagatelle--eca-herdr-beads.el` | The entry point: it loads the files below |
+| `bagatelle--eca-herdr-beads-eca-pseudocode.el` | [Pseudocode from an ECA chat](pseudocode.md) |
+| `bagatelle--eca-herdr-beads-beads.el` | [Bead ids](../README.md#bead-ids) |
+| `bagatelle--eca-herdr-beads-expand-region.el` | [expand-region](../README.md#expand-region) in buffers that hide markup |
+| `bagatelle--eca-herdr-beads-keys.el` | The keys |
 | `bagatelle--eca-herdr-beads-notify.el` | The [notifications](notifications.md) |
-| `bagatelle--eca-herdr-beads-herdr.el` | [Sending to an agent in herdr](herdr-send.md), and [ECA chats in herdr.el](herdr-el.md) |
-| `bagatelle--eca-herdr-beads-eca-herdr.el` | The Emacs side of the [goatbetween](goatbetween.md) |
+| `bagatelle--eca-herdr-beads-herdr-send.el` | [Sending to an agent in herdr](herdr-send.md) |
+| `bagatelle--eca-herdr-beads-herdr-harness.el` | [ECA chats in herdr.el](herdr-el.md) |
+| `bagatelle--eca-herdr-beads-goatbetween.el` | The Emacs side of the [goatbetween](goatbetween.md) |
 | `goatbetween/` | The goatbetween, a Python program, and its tests |
-| `eca-module/` | The [ECA module](eca-module.md) `gm/eca-herdr` |
+| `goatbetween/eca-module/` | The [ECA module](eca-module.md) `gm/eca-herdr` |
 | `skills/eca-herdr/` | The skill, with `hcs` and the [subagent protocol](subagent-eca.md) |
 | `test/` | The ERT tests and their fixtures |
 
@@ -71,14 +76,15 @@ All are in `test/`.
 
 ### Unit tests
 
-`bagatelle--eca-herdr-beads-test.el` holds the unit tests. They use a
+`bagatelle--eca-herdr-beads-<file>-test.el` holds the unit tests of
+`bagatelle--eca-herdr-beads-<file>.el`. They use a
 fake ECA (no ECA process), stubs of herdr.el's public functions
 (`herdr-agent-sessions`, `herdr-read-agent`, `herdr-agent-prompt`) and a
 fake notifier. They never run `bd`, reach a herdr core or show a
 notification.
 
-`bagatelle--eca-herdr-beads-eca-herdr-test.el` holds the unit tests of
-the goatbetween's Emacs side. They never load ECA, except two tests that
+`bagatelle--eca-herdr-beads-goatbetween-test.el`, those of the
+goatbetween's Emacs side, never load ECA, except two tests that
 run only with `task integration-test`.
 
 ### Contract tests
@@ -156,7 +162,7 @@ They come in three layers, in `goatbetween/tests/`:
 | --- | --- | --- | --- |
 | Unit | `unit/` | `task test` | Nothing: emacsclient is `tests/fake-emacsclient` |
 | Contract | `contract/` | `task integration-test` | A throwaway hc core; emacsclient is still the fake |
-| Live | `live/` | `task integration-test` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's eca-herdr file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
+| Live | `live/` | `task integration-test` (sets `ECA_HERDR_LIVE=1`) | A throwaway hc core and a throwaway `emacs --daemon` with this repo's goatbetween file and a fake ECA chat loaded; for the module, a real ECA server (`$ECA`, default `~/.emacs.d/eca/eca`; skipped when missing) |
 
 `hcs`'s own unit tests are in `goatbetween/tests/hcs/`, run by `task
 test`.
@@ -188,7 +194,7 @@ HOME, `user-emacs-directory` and a server socket in a private directory
 under `/private/tmp`, and kills it at the end.
 
 It loads `tests/live/fake-eca/eca-chat.el` as ECA: no ECA server and no
-model, only the few ECA functions the eca-herdr file calls. The tests
+model, only the few ECA functions the goatbetween file calls. The tests
 call its `fake-eca-` functions to add a chat, set its status, list the
 prompts it got, end its turn (sending a queued prompt, as ECA does) or
 kill it, and read its count of the stops of its turn.

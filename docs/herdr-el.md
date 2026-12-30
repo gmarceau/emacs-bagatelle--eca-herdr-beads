@@ -33,7 +33,7 @@ its dashboard row, and `herdr-toggle-agent`, `herdr-switch-agent` and
 `herdr-attach-agent`. Other harnesses still attach their terminal.
 
 The chat is the one whose id the herdr tab's `eca.chat` label names
-(`gm/bagatelle-herdr--show-chat`, on herdr.el's
+(`gm/bagatelle-herdr-harness--show-chat`, on herdr.el's
 `herdr-attach-functions`). A herdr tab with no `eca.chat` label yet, or
 whose chat has no open buffer, is a `user-error`; there is no fallback
 to a terminal.
@@ -48,19 +48,19 @@ With no such session it fails.
 ## Resuming a chat
 
 Resuming runs `eca-herdr-goatbetween CHAT`. Its picker
-(`gm/bagatelle-herdr-resumable-chats`) offers the ECA chats of the
+(`gm/bagatelle-herdr-harness-resumable-chats`) offers the ECA chats of the
 directory's sessions, newest first, each once:
 
-- those open in Emacs (`gm/bagatelle-eca-herdr-chats-in`);
+- those open in Emacs (`gm/bagatelle-goatbetween-chats-in`);
 - those closed but kept by the sessions' ECA servers (`chat/list`,
-  `gm/bagatelle-eca-herdr-saved-chats-in`);
+  `gm/bagatelle-goatbetween-saved-chats-in`);
 - less those that already have a live goatbetween, matched by its herdr
   tab's `eca.chat` label.
 
 Picking a closed chat reopens it.
 
 - Only the servers of the sessions that hold the directory are asked,
-  each waited for at most `gm/bagatelle-eca-herdr-open-timeout` seconds.
+  each waited for at most `gm/bagatelle-goatbetween-open-timeout` seconds.
   One that fails or does not answer in time is a `user-error` that names
   it.
 - When every chat has a herdr tab, resuming is a `user-error` that says
@@ -89,12 +89,12 @@ answer, until it has its `eca.chat` label.
 - Should the goatbetween end first (the chat has a herdr tab already, or
   no ECA session holds the folder), Emacs shows the last line it
   printed, which says why.
-- After `gm/bagatelle-herdr-chat-start-seconds` (30) without either,
+- After `gm/bagatelle-herdr-harness-chat-start-seconds` (30) without either,
   Emacs says the herdr tab has no chat.
 
 Chats started by `hcs`, `hc run` or another agent do not go through
 herdr.el: they stay in the background
-(`gm/bagatelle-eca-herdr-display-chats`).
+(`gm/bagatelle-goatbetween-display-chats`).
 
 ## The goatbetween on the core's PATH
 

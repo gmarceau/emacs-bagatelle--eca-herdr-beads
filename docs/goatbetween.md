@@ -69,8 +69,8 @@ The chat is then reopened (`chat/open`, as `eca-chat-resume` does). This
 is how a herdr tab ended by `hc kill` is resumed.
 
 - The chat reopens in the background, unless
-  `gm/bagatelle-eca-herdr-display-chats` is on.
-- Emacs waits at most `gm/bagatelle-eca-herdr-open-timeout` seconds
+  `gm/bagatelle-goatbetween-display-chats` is on.
+- Emacs waits at most `gm/bagatelle-goatbetween-open-timeout` seconds
   (default 10) for each request to a server: to list its chats, then to
   reopen one.
 - A server that fails does not stop the search.
@@ -178,7 +178,7 @@ name.
 - Finding the chat may take longer than 10 seconds: Emacs asks each ECA
   server for its saved chats, and may reopen one. The goatbetween
   first asks Emacs how long those requests may take
-  (`gm/bagatelle-eca-herdr-open-timeout` each) and waits that much more.
+  (`gm/bagatelle-goatbetween-open-timeout` each) and waits that much more.
 - A refused attach (such as two chats with the title asked for, an id
   no chat has, or a chat that already has a herdr tab) makes it exit,
   with status 1.
@@ -189,21 +189,21 @@ name.
 
 ## The Emacs side
 
-The goatbetween calls seven functions of the package's eca-herdr file
+The goatbetween calls seven functions of the package's goatbetween file
 through emacsclient. They answer in JSON, base64-encoded so that
 emacsclient's printing leaves it intact.
 
 | Function | What it does |
 | --- | --- |
-| `gm/bagatelle-eca-herdr-goatbetween-open-limit` | Says how long an attach may wait on ECA's servers |
-| `gm/bagatelle-eca-herdr-goatbetween-attach` | Finds the chat by id or title, reopens a saved one, or makes one for a new title |
-| `gm/bagatelle-eca-herdr-goatbetween-create` | Makes a new chat, for `--new`, with its model and agent |
-| `gm/bagatelle-eca-herdr-goatbetween-status` | Gives the chat's state, and counts finished turns |
-| `gm/bagatelle-eca-herdr-goatbetween-submit` | Sends the text, or queues it while the chat is busy. The text goes base64 on the command line |
-| `gm/bagatelle-eca-herdr-goatbetween-stop` | Stops the turn |
-| `gm/bagatelle-eca-herdr-goatbetween-close` | Stops the turn, then kills the buffer |
+| `gm/bagatelle-goatbetween-open-limit` | Says how long an attach may wait on ECA's servers |
+| `gm/bagatelle-goatbetween-attach` | Finds the chat by id or title, reopens a saved one, or makes one for a new title |
+| `gm/bagatelle-goatbetween-create` | Makes a new chat, for `--new`, with its model and agent |
+| `gm/bagatelle-goatbetween-status` | Gives the chat's state, and counts finished turns |
+| `gm/bagatelle-goatbetween-submit` | Sends the text, or queues it while the chat is busy. The text goes base64 on the command line |
+| `gm/bagatelle-goatbetween-stop` | Stops the turn |
+| `gm/bagatelle-goatbetween-close` | Stops the turn, then kills the buffer |
 
 `hcs launch --harness eca` calls an eighth,
-`gm/bagatelle-eca-herdr-goatbetween-choices`, for the models and agents
+`gm/bagatelle-goatbetween-choices`, for the models and agents
 the session offers, to check `--model` and `--agent` before it starts
 anything.

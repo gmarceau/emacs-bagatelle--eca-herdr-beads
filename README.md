@@ -205,7 +205,7 @@ the package's keys, bind your own after the package loads.
 ## Settings
 
 All are in `M-x customize-group` for `gm/bagatelle-eca-pseudocode`,
-`gm/bagatelle-beads`, `gm/bagatelle-notify` and `gm/bagatelle-eca-herdr`.
+`gm/bagatelle-beads`, `gm/bagatelle-notify` and `gm/bagatelle-goatbetween`.
 Sending to herdr has no settings of its own: herdr.el's (`M-x
 customize-group` for `herdr`) apply.
 
@@ -219,8 +219,8 @@ customize-group` for `herdr`) apply.
 | `gm/bagatelle-notify-body-max` | `160` | Longest body before it is cut |
 | `gm/bagatelle-notify-on-finish` | `background` | When a turn end notifies: `off`, `background`, `hidden` or `always` |
 | `gm/bagatelle-notify-function` | osascript on macOS, `ignore` elsewhere | Function of title, subtitle and body that shows a notification |
-| `gm/bagatelle-eca-herdr-display-chats` | `nil` | Whether a chat the goatbetween creates or reopens is shown in a window |
-| `gm/bagatelle-eca-herdr-open-timeout` | `10` | Seconds the goatbetween's attach waits for ECA's server to list or reopen a saved chat |
+| `gm/bagatelle-goatbetween-display-chats` | `nil` | Whether a chat the goatbetween creates or reopens is shown in a window |
+| `gm/bagatelle-goatbetween-open-timeout` | `10` | Seconds the goatbetween's attach waits for ECA's server to list or reopen a saved chat |
 
 ## The goatbetween
 

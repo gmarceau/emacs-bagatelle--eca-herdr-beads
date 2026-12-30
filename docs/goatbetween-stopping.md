@@ -29,7 +29,7 @@ how to leave a goatbetween run by hand in a shell.
   [Killing](#killing-the-herdr-tab)).
 - Emacs also closes a chat that was not open before this goatbetween
   came, when the goatbetween exits within
-  `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds of getting it.
+  `gm/bagatelle-goatbetween-orphan-delay` (2) seconds of getting it.
 - Run by hand in a shell that lives on, the goatbetween, once it exits
   after Ctrl-D or because its chat was closed, takes the `eca.chat` and
   `eca.socket` labels off that shell first. hc stops listing the shell
@@ -53,7 +53,7 @@ goatbetween stops the chat's turn, closes the chat and exits 0.
   answers, so Emacs closes the chat itself: the goatbetween gives Emacs
   its pid, and Emacs closes a chat it opened for a goatbetween that no
   longer runs. It looks as the attach ends, and again
-  `gm/bagatelle-eca-herdr-orphan-delay` (2) seconds later, and says so
+  `gm/bagatelle-goatbetween-orphan-delay` (2) seconds later, and says so
   in `*Messages*`. A chat that was open before the herdr tab came stays
   open, and so does a chat another tab took over meanwhile.
 
