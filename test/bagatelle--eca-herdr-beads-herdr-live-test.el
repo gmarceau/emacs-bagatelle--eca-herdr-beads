@@ -29,7 +29,8 @@
 (require 'subr-x)
 (require 'herdr)
 (require 'herdr-agent)
-(require 'bagatelle--eca-herdr-beads-herdr)
+(require 'bagatelle--eca-herdr-beads-herdr-send)
+(require 'bagatelle--eca-herdr-beads-herdr-harness)
 
 (defconst gm/bagatelle-live-test-dir
   (file-name-directory (or load-file-name buffer-file-name))
@@ -290,8 +291,8 @@ Two shell scripts stand in for goatbetweens."
                      (lambda (buffer &rest _) (push buffer shown) buffer))
                     ((symbol-function 'message)
                      (lambda (format &rest args) (push (apply #'format format args) said))))
-            (gm/bagatelle-herdr--show-when-started (herdr-server-key) refused deadline)
-            (gm/bagatelle-herdr--show-when-started (herdr-server-key) holding deadline)
+            (gm/bagatelle-herdr-harness--show-when-started (herdr-server-key) refused deadline)
+            (gm/bagatelle-herdr-harness--show-when-started (herdr-server-key) holding deadline)
             (sleep-for 0.5)
             (gm/bagatelle-live--hc "label" holding "eca.chat=c1")
             (while (and (not (and shown said)) (< (float-time) deadline))

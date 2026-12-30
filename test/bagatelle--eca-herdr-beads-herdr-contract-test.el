@@ -31,7 +31,8 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'herdr)
-(require 'bagatelle--eca-herdr-beads-herdr)
+(require 'bagatelle--eca-herdr-beads-herdr-send)
+(require 'bagatelle--eca-herdr-beads-herdr-harness)
 
 (defconst gm/bagatelle-herdr-contract-fixtures
   (expand-file-name
@@ -544,7 +545,7 @@ package shows once it has one."
                     (error "No terminal should be attached")))
                  ((symbol-function 'herdr-agent--refresh-when-ready)
                   (lambda (session _deadline) (push session awaited)))
-                 ((symbol-function 'gm/bagatelle-herdr--show-when-started)
+                 ((symbol-function 'gm/bagatelle-herdr-harness--show-when-started)
                   (lambda (server-key terminal _deadline)
                     (push (list server-key terminal) watched))))
          ,@body))))

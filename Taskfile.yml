@@ -11,11 +11,13 @@ vars:
     bagatelle--eca-herdr-beads-eca-pseudocode.el
     bagatelle--eca-herdr-beads-beads.el
     bagatelle--eca-herdr-beads-expand-region.el
-    bagatelle--eca-herdr-beads-herdr.el
+    bagatelle--eca-herdr-beads-herdr-send.el
+    bagatelle--eca-herdr-beads-herdr-harness.el
     bagatelle--eca-herdr-beads-notify.el
     bagatelle--eca-herdr-beads-goatbetween.el
   TESTS: >-
-    test/bagatelle--eca-herdr-beads-test.el
+    test/bagatelle--eca-herdr-beads-herdr-send-test.el
+    test/bagatelle--eca-herdr-beads-herdr-harness-test.el
     test/bagatelle--eca-herdr-beads-keys-test.el
     test/bagatelle--eca-herdr-beads-eca-pseudocode-test.el
     test/bagatelle--eca-herdr-beads-beads-test.el
@@ -161,6 +163,8 @@ tasks:
         test/bagatelle--eca-herdr-beads-beads-test.el
         test/bagatelle--eca-herdr-beads-expand-region-test.el
         test/bagatelle--eca-herdr-beads-notify-test.el
+        test/bagatelle--eca-herdr-beads-herdr-send-test.el
+        test/bagatelle--eca-herdr-beads-herdr-harness-test.el
 
   clean:
     desc: Remove byte-compiled and autoloads files

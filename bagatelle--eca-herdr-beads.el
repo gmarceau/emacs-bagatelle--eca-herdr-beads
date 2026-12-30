@@ -41,8 +41,11 @@
 ;;   buffers that hide markup, such as ECA chats.
 ;; - P-notify.el (gm/bagatelle-notify-): a desktop notification when an
 ;;   ECA chat waits on you.
-;; - P-herdr.el (gm/bagatelle-herdr-): list, pick and send text to the
-;;   agents running in herdr (ECA chats included), through herdr.el.
+;; - P-herdr-send.el (gm/bagatelle-herdr-): list, pick and send text to
+;;   the agents running in herdr (ECA chats included), through herdr.el.
+;; - P-herdr-harness.el (gm/bagatelle-herdr-harness-): the goatbetween
+;;   as a herdr.el harness, so herdr.el's agent list starts, resumes and
+;;   shows ECA chats.
 ;; - P-goatbetween.el (gm/bagatelle-goatbetween-): ECA chats as herdr-core
 ;;   terminals.  Needs ECA.
 ;; - P-keys.el (gm/bagatelle-keys-): the global key bindings.  Loaded
@@ -54,8 +57,9 @@
 ;;; Code:
 
 (require 'bagatelle--eca-herdr-beads-notify)
-(require 'bagatelle--eca-herdr-beads-herdr)
+(require 'bagatelle--eca-herdr-beads-herdr-send)
 (require 'bagatelle--eca-herdr-beads-goatbetween)
+(require 'bagatelle--eca-herdr-beads-herdr-harness)
 (require 'bagatelle--eca-herdr-beads-eca-pseudocode)
 (require 'bagatelle--eca-herdr-beads-beads)
 (require 'bagatelle--eca-herdr-beads-expand-region)

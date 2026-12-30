@@ -1,10 +1,11 @@
 """Layer 3: herdr.el sees ECA chats through their goatbetweens.
 
-A real Emacs daemon runs herdr.el, bagatelle--eca-herdr-beads-herdr.el
-and the fake ECA; a real hc core runs the goatbetween.  herdr.el lists
-a goatbetween as an agent of the goatbetween harness and sends to
-it, and its own start and resume run the goatbetween program from the
-core's PATH.
+A real Emacs daemon runs herdr.el,
+bagatelle--eca-herdr-beads-herdr-send.el,
+bagatelle--eca-herdr-beads-herdr-harness.el and the fake ECA; a real hc
+core runs the goatbetween.  herdr.el lists a goatbetween as an agent of
+the goatbetween harness and sends to it, and its own start and resume
+run the goatbetween program from the core's PATH.
 """
 
 import base64
@@ -29,7 +30,7 @@ HARNESS = "eca-herdr-goatbetween"
 
 @pytest.fixture
 def herdr_emacs() -> Iterator[Emacs]:
-    """A throwaway Emacs daemon that also runs herdr.el and this repo's herdr file.
+    """A throwaway Emacs daemon that also runs herdr.el and this repo's herdr files.
 
     herdr.el and its dependencies come from where `task test' takes them
     (test/test-deps.el), named here from the real HOME, since the daemon
@@ -41,7 +42,8 @@ def herdr_emacs() -> Iterator[Emacs]:
         "HERDR_ELPA_DIR": os.path.expanduser(
             os.environ.get("HERDR_ELPA_DIR", "~/.emacs.d/elpa")),
     }
-    with throwaway_emacs("test-deps", "bagatelle--eca-herdr-beads-herdr", **env) as emacs:
+    with throwaway_emacs("test-deps", "bagatelle--eca-herdr-beads-herdr-send",
+                         "bagatelle--eca-herdr-beads-herdr-harness", **env) as emacs:
         yield emacs
 
 

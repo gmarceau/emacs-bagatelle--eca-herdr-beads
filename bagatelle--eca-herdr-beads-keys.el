@@ -30,7 +30,7 @@
 ;;; Code:
 
 (require 'bagatelle--eca-herdr-beads-beads)
-(require 'bagatelle--eca-herdr-beads-herdr)
+(require 'bagatelle--eca-herdr-beads-herdr-send)
 
 ;; The author's keys, bound when the file loads.  expand-region is a
 ;; separate package: the autoloads make its two keys load it on first
