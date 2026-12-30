@@ -9,6 +9,9 @@ goatbetween:
   hc_timeout: 10
   # A send that arrives before the chat is found waits this long for it.
   attach_timeout: 30
+  # hc connect has this long to give the Herdr layout, to pick the Herdr
+  # space of a herdr tab started without one (from herdr.el's dashboard).
+  layout_timeout: 30
 
 hcs:
   # Emacs has this long to say which models and agents ECA offers.

@@ -7,19 +7,28 @@ tags the chat's sends with it, makes it the parent of what the chat
 runs, and types its notes into it.  The module finds the herdr tab by
 convention, with no file between them: the goatbetween labels it
 `eca.chat=<chat id>` and `eca.socket=<the core's socket>`.
+
+A herdr tab Herdr shows has the labels `herdr.space` and `herdr.tab`:
+hcs sets them when it starts one, but herdr.el's dashboard and `hc run`
+by hand do not.  The goatbetween then sets them itself (`show_in_herdr`),
+so that Herdr shows every ECA chat's herdr tab.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from plumbum import CommandNotFound
+from plumbum import CommandNotFound, local
 from plumbum.commands.processes import ProcessTimedOut
 from pydantic import ValidationError
 
-from eca_herdr_goatbetween.herdr import Terminals, run_hc
+from eca_herdr_goatbetween import herdr
+from eca_herdr_goatbetween.errors import HerdrError
+from eca_herdr_goatbetween.herdr import Terminal, Terminals, run_hc
 
 CHAT_LABEL = "eca.chat"
 SOCKET_LABEL = "eca.socket"
+SPACE_LABEL = "herdr.space"
+HERDR_TAB_LABEL = "herdr.tab"
 
 
 class HcError(Exception):
@@ -87,3 +96,32 @@ class OwnTab:
         except ValidationError as err:
             raise HcError(f"hc ls printed no list of terminals: {out.strip()!r}") from err
         return [t.address for t in terminals if t.address != self.terminal]
+
+    def show_in_herdr(self, cwd: str, layout_timeout: float) -> str | None:
+        """Give this herdr tab a place in Herdr, unless it has one; return its space id.
+
+        A terminal Herdr shows has the labels herdr.space and herdr.tab.
+        When this one has no herdr.space, label it with the Herdr space of
+        `cwd`'s project, the one hcs picks (`herdr.space`, which reads
+        Herdr's layout within `layout_timeout` seconds), and with a herdr
+        tab id of its own, which Herdr knows nothing of: Herdr makes it a
+        new tab and names it.  Return None when it had a herdr.space
+        already (hcs started it), and leave its labels alone.
+
+        Raise `HcError` when hc fails, hangs or cannot tell.
+        """
+        out = self.run("get", "--json", self.terminal)
+        try:
+            labels = Terminal.model_validate_json(out).labels
+        except ValidationError as err:
+            raise HcError(f"hc get printed no terminal: {out.strip()!r}") from err
+        if labels.get(SPACE_LABEL):
+            return None
+        try:
+            with local.env(HC_SOCKET=self.socket):
+                space_id = herdr.space(cwd, None, layout_timeout)
+        except (HerdrError, ProcessTimedOut, CommandNotFound, OSError) as err:
+            raise HcError(f"cannot find the Herdr space of {cwd}: {err}") from err
+        self.run("label", "--json", self.terminal, f"{SPACE_LABEL}={space_id}",
+                 f"{HERDR_TAB_LABEL}=tab-{self.terminal}")
+        return space_id

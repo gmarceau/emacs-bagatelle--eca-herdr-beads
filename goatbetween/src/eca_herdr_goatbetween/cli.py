@@ -57,6 +57,13 @@ class GoatbetweenApp(cli.Application):
     A chat that has a live herdr tab already gets no second one: this
     exits 1, naming that herdr tab, and leaves the chat open.
 
+    When this runs in a herdr tab that Herdr does not show (no
+    herdr.space label: started from herdr.el's dashboard, or by `hc run`
+    by hand), it labels it herdr.space=<the Herdr space of --cwd's
+    project, as hcs picks it> and herdr.tab=tab-<its terminal id>, so
+    Herdr shows it in a new tab it names.  It does so beside the chat,
+    never delaying it; a failure is said in the herdr tab.
+
     When this runs in a herdr tab, it labels that herdr tab
     eca.chat=<the chat's id> and eca.socket=<the core's socket>: ECA's
     module gm/eca-herdr then runs the chat's shell commands as this
@@ -91,7 +98,8 @@ class GoatbetweenApp(cli.Application):
                                    sys.stdout, interval=self.interval,
                                    own=OwnTab.of(os.environ, settings.hc_timeout, self.hc),
                                    model=self.model, agent=self.agent,
-                                   attach_timeout=settings.attach_timeout))
+                                   attach_timeout=settings.attach_timeout,
+                                   layout_timeout=settings.layout_timeout))
 
 
 def main() -> None:

@@ -55,9 +55,13 @@ class Tab:
 
     def __init__(self, chats: Chats, chat: str | None, cwd: str, out: TextIO,
                  interval: float = 1.0, own: OwnTab | None = None, model: str = "",
-                 agent: str = "", *, attach_timeout: float) -> None:
+                 agent: str = "", *, attach_timeout: float,
+                 layout_timeout: float | None = None) -> None:
         self.loop = asyncio.get_running_loop()
         self.out = out
+        self.own = own
+        self.cwd = cwd
+        self.layout_timeout = layout_timeout
         self.interval = interval
         self.goat = Goatbetween(chats, chat, cwd, self.emit,
                                 label=None if own is None else own.label,
@@ -211,6 +215,7 @@ class Tab:
         for signum in HANGUP_SIGNALS:
             self.loop.add_signal_handler(signum, self.hang_up)
         self.write(self.goat.first_title())
+        shown = asyncio.create_task(self.show_in_herdr())
         try:
             poller = asyncio.create_task(self.poll())
             await self.edit()
@@ -220,6 +225,7 @@ class Tab:
             elif self.failure is None:
                 await self.unlabel()
         finally:
+            shown.cancel()  # its thread runs out alone: the herdr tab is ending
             for signum in HANGUP_SIGNALS:
                 self.loop.remove_signal_handler(signum)
         if self.failure is not None:
@@ -227,6 +233,20 @@ class Tab:
         if self.goat.lost is not None:
             self.write(f"eca-herdr-goatbetween: {self.goat.lost.words}\n")
         return self.done.result()
+
+    async def show_in_herdr(self) -> None:
+        """Give the herdr tab a place in Herdr when it has none (see `OwnTab.show_in_herdr`).
+
+        Beside the poll and the editor, so the chat's first report never
+        waits for Herdr's layout.  Only with a `layout_timeout`; a failure
+        is said in the herdr tab, which goes on without a place in Herdr.
+        """
+        if self.own is None or self.layout_timeout is None:
+            return
+        try:
+            await asyncio.to_thread(self.own.show_in_herdr, self.cwd, self.layout_timeout)
+        except HcError as err:
+            self.emit(f"eca-herdr-goatbetween: no Herdr tab: {err}\n")
 
     async def unlabel(self) -> None:
         """Take the herdr tab's labels off; say so when hc cannot."""
@@ -238,16 +258,17 @@ class Tab:
 
 async def run(chats: Chats, chat: str | None, cwd: str, out: TextIO, interval: float = 1.0,
               own: OwnTab | None = None, model: str = "", agent: str = "", *,
-              attach_timeout: float) -> int:
+              attach_timeout: float, layout_timeout: float | None = None) -> int:
     """Run the herdr tab of `chat` until the chat is gone; return the exit code.
 
     A `chat` of None is a new chat, created when the herdr tab starts,
     with `model` and `agent` (empty: the ECA session's defaults).
 
     `own` is the herdr tab this runs in, if any: it gets labelled
-    with the chat's id.  0 when the chat buffer was killed or the herdr
+    with the chat's id, and, given a `layout_timeout`, with a place in
+    Herdr when it has none (see `OwnTab.show_in_herdr`).  0 when the chat buffer was killed or the herdr
     tab hung up or left it (Ctrl-D), 1 when Emacs refused to attach or
     the chat has a herdr tab already.
     """
     return await Tab(chats, chat, cwd, out, interval, own, model, agent,
-                     attach_timeout=attach_timeout).run()
+                     attach_timeout=attach_timeout, layout_timeout=layout_timeout).run()

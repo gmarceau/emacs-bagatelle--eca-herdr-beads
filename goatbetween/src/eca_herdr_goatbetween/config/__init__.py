@@ -20,6 +20,7 @@ class GoatbetweenSettings(_Section):
     emacs_timeout: PositiveFloat
     hc_timeout: PositiveFloat
     attach_timeout: PositiveFloat
+    layout_timeout: PositiveFloat
 
     @model_validator(mode="after")
     def _reports_before_hc_gives_up(self) -> "GoatbetweenSettings":

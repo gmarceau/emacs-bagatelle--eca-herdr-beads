@@ -1,9 +1,12 @@
 """Layer 1: the goatbetween's own herdr tab, labelled through a fake hc."""
 
+from typing import Any
 
 import pytest
-from plumbum import LocalPath
+from plumbum import LocalPath, local
 
+from eca_herdr_goatbetween import herdr
+from eca_herdr_goatbetween.errors import HerdrError
 from eca_herdr_goatbetween.own_tab import HcError, OwnTab
 from tests.support import HC_TIMEOUT, script
 
@@ -77,3 +80,75 @@ def test_a_label_that_hangs_raises_in_time(tmp: LocalPath) -> None:
 def test_others_that_hangs_raises_in_time(tmp: LocalPath) -> None:
     with pytest.raises(HcError, match="no answer within 0.3 s"):
         OwnTab("t7", "/s/hc.sock", hanging_hc(tmp), timeout=0.3).others("chat-1")
+
+
+# A fake hc for show_in_herdr: `hc get` prints the terminal, with GOT's
+# labels; every call is appended to `calls`, one line, socket first.
+SHOWING_HC = """#!/bin/sh
+echo "$HC_SOCKET $*" >> "$(dirname "$0")/calls"
+case "$1" in
+  get) printf '%s' '{{"address": "t7", "labels": {got}}}'; exit {get_code} ;;
+  *) printf '{{}}'; exit {label_code} ;;
+esac
+"""
+
+
+def showing_hc(tmp: LocalPath, got: str = "{}", get_code: int = 0, label_code: int = 0) -> str:
+    """Write a fake hc whose `hc get` gives labels `got`; see SHOWING_HC."""
+    return script(tmp / "hc", SHOWING_HC.format(got=got, get_code=get_code,
+                                                label_code=label_code))
+
+
+def calls(tmp: LocalPath) -> list[str]:
+    """The fake hc's calls, in order."""
+    return (tmp / "calls").read_text().splitlines()
+
+
+def fake_space(monkeypatch: pytest.MonkeyPatch, answer: str | Exception = "spc9") -> list[str]:
+    """Stand in for herdr.space; return where each call was asked, and on which socket."""
+    asked: list[str] = []
+
+    def space(cwd: str, on: str | None, layout_timeout: float) -> str:
+        asked.append(f"{local.env.get('HC_SOCKET')} {cwd} {on} {layout_timeout:g}")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(herdr, "space", space)
+    return asked
+
+
+def test_a_tab_herdr_does_not_show_gets_the_projects_space(
+        tmp: LocalPath, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = fake_space(monkeypatch)
+    own = OwnTab("t7", "/s/hc.sock", showing_hc(tmp, got='{"ws": "dotfiles"}'),
+                 timeout=HC_TIMEOUT)
+    assert own.show_in_herdr("/repo/sub", 4) == "spc9"
+    assert asked == ["/s/hc.sock /repo/sub None 4"]
+    assert calls(tmp) == ["/s/hc.sock get --json t7",
+                          "/s/hc.sock label --json t7 herdr.space=spc9 herdr.tab=tab-t7"]
+
+
+def test_a_tab_herdr_shows_keeps_its_place(
+        tmp: LocalPath, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = fake_space(monkeypatch)
+    got = '{"herdr.space": "spc1", "herdr.tab": "tab-w1"}'
+    own = OwnTab("t7", "/s/hc.sock", showing_hc(tmp, got=got), timeout=HC_TIMEOUT)
+    assert own.show_in_herdr("/repo", 4) is None
+    assert asked == []
+    assert calls(tmp) == ["/s/hc.sock get --json t7"]
+
+
+@pytest.mark.parametrize(("hc_kw", "space", "match"), [
+    ({"get_code": 1}, "spc9", "hc get exited 1"),
+    ({"got": '"nonsense"'}, "spc9", "hc get printed no terminal"),
+    ({}, HerdrError("cannot read the Herdr layout"), "cannot find the Herdr space of /repo"),
+    ({"label_code": 2}, "spc9", "hc label exited 2"),
+], ids=["get fails", "get unreadable", "no layout", "label fails"])
+def test_show_in_herdr_raises_when_it_cannot(
+        tmp: LocalPath, monkeypatch: pytest.MonkeyPatch, hc_kw: dict[str, Any],
+        space: str | Exception, match: str) -> None:
+    fake_space(monkeypatch, space)
+    with pytest.raises(HcError, match=match):
+        OwnTab("t7", "/s/hc.sock", showing_hc(tmp, **hc_kw),
+               timeout=HC_TIMEOUT).show_in_herdr("/repo", 4)

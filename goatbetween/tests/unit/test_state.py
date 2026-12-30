@@ -235,7 +235,8 @@ def test_a_new_chat_reports_well_within_hcs_limit() -> None:
     shipped = config.load().goatbetween
     assert 2 * shipped.emacs_timeout + shipped.hc_timeout < config.HC_FIRST_MESSAGE_LIMIT
     with pytest.raises(ValidationError, match="must stay under"):
-        config.GoatbetweenSettings(emacs_timeout=25, hc_timeout=10, attach_timeout=30)
+        config.GoatbetweenSettings(emacs_timeout=25, hc_timeout=10, attach_timeout=30,
+                                   layout_timeout=30)
 
 
 def test_a_send_before_the_chat_is_found_waits_for_it() -> None:
@@ -578,3 +579,8 @@ def test_a_new_chat_emacs_then_fails_to_poll_is_polled_again_not_made_again(
 def test_a_send_waits_30_s_for_the_chat_by_default() -> None:
     # obligation: config-default.attach_timeout
     assert config.load().goatbetween.attach_timeout == 30
+
+
+def test_herdrs_layout_is_waited_for_30_s_by_default() -> None:
+    # obligation: config-default.layout_timeout
+    assert config.load().goatbetween.layout_timeout == 30

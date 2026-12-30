@@ -96,7 +96,7 @@ def test_a_new_chat_gets_the_model_and_agent_from_the_command_line(
 
 
 BAD_SETTINGS = """\
-goatbetween: {emacs_timeout: 25, hc_timeout: 10, attach_timeout: 30}
+goatbetween: {emacs_timeout: 25, hc_timeout: 10, attach_timeout: 30, layout_timeout: 30}
 hcs: {eca_timeout: 30, layout_timeout: 30, claim_timeout: 60, register_timeout: 30}
 """
 

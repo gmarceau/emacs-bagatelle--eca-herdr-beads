@@ -125,6 +125,28 @@ check.
 - A chat open in Emacs with no herdr tab (such as a lead chat
   registering itself with `hcs register`) gets this one.
 
+## Its place in Herdr
+
+Herdr shows a terminal that has the labels `herdr.space` and
+`herdr.tab`. `hcs launch`, `hcs resume` and `hcs register` set them as
+they start a goatbetween. herdr.el's dashboard and `hc run` by hand do
+not, so the goatbetween sets them itself when its herdr tab has no
+`herdr.space` label:
+
+- `herdr.space` is the Herdr space `hcs` would pick for `--cwd` (the
+  folder it runs in, by default): the first space whose first terminal
+  works in the same project (its git root, else the folder), else an
+  id made from the project, which Herdr turns into a new space.
+- `herdr.tab` is `tab-<its terminal id>`, an id Herdr does not know: a
+  new tab, which Herdr names.
+
+It does this beside finding the chat, so it never delays the herdr
+tab's first report. Herdr's layout is waited for at most
+`layout_timeout` seconds (30, in the settings). When hc fails or the
+layout cannot be read, the herdr tab says `eca-herdr-goatbetween: no
+Herdr tab: <why>` and goes on, out of Herdr's sight. A herdr tab that
+has a `herdr.space` label already keeps its labels.
+
 ## The status
 
 About once a second (`--interval`) the goatbetween asks Emacs for the

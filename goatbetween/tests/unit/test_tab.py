@@ -5,6 +5,7 @@ import io
 import os
 import signal
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from functools import partial
 
 import pytest
@@ -16,7 +17,7 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import state as gb
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.osc import title
-from eca_herdr_goatbetween.own_tab import OwnTab
+from eca_herdr_goatbetween.own_tab import HcError, OwnTab
 from eca_herdr_goatbetween.state import View
 from tests.support import ATTACH_TIMEOUT, Background, FakeEmacsclient, wait_until
 
@@ -24,10 +25,12 @@ PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
 
 
 def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
-            chat: str | None = "Fix", own: OwnTab | None = None) -> tuple[int, str]:
+            chat: str | None = "Fix", own: OwnTab | None = None,
+            layout_timeout: float | None = None) -> tuple[int, str]:
     """Run the herdr tab of `chat` (None: a new chat) on piped keys; `drive` types on another thread.
 
-    `own` is the herdr tab it runs in, if any.
+    `own` is the herdr tab it runs in, if any; given `layout_timeout`, the
+    herdr tab gives itself a place in Herdr.
 
     Return the exit code and what went to `out`.
     """
@@ -36,7 +39,8 @@ def run_tab(fake: FakeEmacsclient, drive: Callable[[PipeInput], None],
     async def main(pipe: PipeInput) -> int:
         with create_app_session(input=pipe, output=DummyOutput()):
             return await tab.run(fake.chats(), chat, "/w", out,
-                                 interval=0.05, own=own, attach_timeout=ATTACH_TIMEOUT)
+                                 interval=0.05, own=own, attach_timeout=ATTACH_TIMEOUT,
+                                 layout_timeout=layout_timeout)
 
     with create_pipe_input() as pipe:
         driver = Background(partial(drive, pipe))
@@ -222,3 +226,58 @@ def test_a_hangup_before_the_chat_is_found_ends_the_tab_and_closes_nothing(
     assert code == 0
     assert fake_emacsclient.called("close") == 0
     assert "eca-herdr-goatbetween:" not in out
+
+
+@dataclass(frozen=True)
+class PlacedTab(OwnTab):
+    """An OwnTab whose labels change nothing, and whose show_in_herdr is recorded.
+
+    `fails` makes show_in_herdr raise HcError with that text.
+    """
+
+    asked: list[tuple[str, float]] = field(default_factory=list, kw_only=True)
+    fails: str | None = field(default=None, kw_only=True)
+
+    def label(self, chat_id: str | None) -> None:
+        pass
+
+    def others(self, chat_id: str) -> list[str]:
+        return []
+
+    def show_in_herdr(self, cwd: str, layout_timeout: float) -> str | None:
+        self.asked.append((cwd, layout_timeout))
+        if self.fails:
+            raise HcError(self.fails)
+        return "spc9"
+
+
+def test_the_tab_gives_itself_a_place_in_herdr(fake_emacsclient: FakeEmacsclient) -> None:
+    # obligation: surface-guarantee.HerdrTabForPeople.ShownInHerdr
+    fake_emacsclient.answer_chat("Fix", "idle")
+    own = PlacedTab("t7", "/s/hc.sock", timeout=1)
+    code, out = run_tab(fake_emacsclient, typist(fake_emacsclient, "hi\r"), own=own,
+                        layout_timeout=4)
+    assert code == 0
+    assert own.asked == [("/w", 4)]
+    assert fake_emacsclient.submitted() == ["hi"]
+    assert "no Herdr tab" not in out
+
+
+def test_without_a_layout_timeout_the_tab_asks_no_place(
+        fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_chat("Fix", "idle")
+    own = PlacedTab("t7", "/s/hc.sock", timeout=1)
+    code, _ = run_tab(fake_emacsclient, typist(fake_emacsclient, "hi\r"), own=own)
+    assert code == 0
+    assert own.asked == []
+
+
+def test_a_tab_with_no_place_in_herdr_says_so_and_goes_on(
+        fake_emacsclient: FakeEmacsclient) -> None:
+    fake_emacsclient.answer_chat("Fix", "idle")
+    own = PlacedTab("t7", "/s/hc.sock", timeout=1, fails="hc get exited 1")
+    code, out = run_tab(fake_emacsclient, typist(fake_emacsclient, "hi\r"), own=own,
+                        layout_timeout=4)
+    assert code == 0
+    assert fake_emacsclient.submitted() == ["hi"]
+    assert "eca-herdr-goatbetween: no Herdr tab: hc get exited 1" in out

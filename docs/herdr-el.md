@@ -92,6 +92,12 @@ answer, until it has its `eca.chat` label.
 - After `gm/bagatelle-herdr-harness-chat-start-seconds` (30) without either,
   Emacs says the herdr tab has no chat.
 
+herdr.el labels the terminals it starts with `ws` only, so Herdr would
+not show the herdr tab. The goatbetween gives itself a place in Herdr
+(see [its place in Herdr](goatbetween.md#its-place-in-herdr)): a new
+tab in its project's Herdr space. herdr.el's other harnesses (Claude,
+Codex) started from the dashboard still get no tab in Herdr.
+
 Chats started by `hcs`, `hc run` or another agent do not go through
 herdr.el: they stay in the background
 (`gm/bagatelle-goatbetween-display-chats`).

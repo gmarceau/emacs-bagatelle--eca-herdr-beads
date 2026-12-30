@@ -184,6 +184,10 @@ config {
     -- Longest wait for an answer from hc (listing or labelling herdr tabs).
     hc_timeout: Duration = 10.seconds
 
+    -- Longest wait for Herdr's layout, read to pick the Herdr space of a
+    -- herdr tab that has none. See ShownInHerdr.
+    layout_timeout: Duration = 30.seconds
+
     -- Longest a message waits for a herdr tab that has not found its chat.
     -- Finding it can take longer: config.emacs_timeout, plus
     -- config.reopen_timeout for each request to ECA's servers (one per
@@ -952,6 +956,20 @@ surface HerdrTabForPeople {
     @guarantee SaysHowToLeave
         -- Ctrl-C stops the chat's turn, as Esc does. With no turn to stop,
         -- the herdr tab says that Ctrl-D on an empty line leaves it.
+
+    @guarantee ShownInHerdr
+        -- Herdr shows a terminal that has the labels herdr.space and
+        -- herdr.tab. hcs sets them as it starts a herdr tab; herdr.el's
+        -- dashboard and `hc run` by hand do not. A herdr tab with no
+        -- herdr.space label then sets both itself: herdr.space is the
+        -- Herdr space hcs would pick for its folder's project (the first
+        -- whose first terminal works in that project, else an id made from
+        -- the project, a new space), herdr.tab an id made from its own
+        -- terminal, a new tab that Herdr names. It does so beside finding
+        -- the chat, so TaskWaitsForTheChat holds; reading Herdr's layout
+        -- waits at most config.layout_timeout. When it cannot, it says so
+        -- in the herdr tab and goes on, out of Herdr's sight. A herdr tab
+        -- with herdr.space keeps its labels.
 
     @guarantee ALeftShellIsNoHerdrTab
         -- Run by hand in a shell that lives on, the herdr tab, once ended
