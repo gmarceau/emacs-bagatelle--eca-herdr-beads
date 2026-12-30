@@ -49,8 +49,8 @@ For the command's chat, it runs `hc ls --label eca.chat=<chat id>` and
   function `hc`, so the chat's other commands run as usual even when the
   core is down.
 - An `hc` called by its full path is not caught, and sends as nobody.
-- `/hc-tab` in a chat shows what its commands get, or why its `hc`
-  fails.
+- `/hc-registration` in a chat shows what its commands get, or why its
+  `hc` fails.
 - The lookup costs two `hc` calls per shell command of a chat with a
   herdr tab, and one for a chat with none.
 

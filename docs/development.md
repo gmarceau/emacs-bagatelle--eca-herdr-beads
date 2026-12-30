@@ -226,7 +226,7 @@ XDG directories, which keep it off your config and logins.
 
 - Its one model is a fake provider, so a prompt
   that reached a model would fail at once rather than call a real one.
-  `/hc-tab` answers without a model.
+  `/hc-registration` answers without a model.
 - A `chatStart` hook in that config runs a shell command of the chat's
   own, and a fake `hc` on its `PATH` makes the herdr tab lookup fail.
 

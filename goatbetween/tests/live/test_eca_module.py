@@ -2,8 +2,8 @@
 
 The goatbetween (on the fake emacsclient, as chat c1) labels its herdr tab;
 the module, in a real `eca server` (no model: see eca_server.py), finds
-that herdr tab for chat c1's shell commands.  The module's /hc-tab command
-runs a shell command through ECA, so it shows what the chat's `hc`
+that herdr tab for chat c1's shell commands.  The module's /hc-registration
+command runs a shell command through ECA, so it shows what the chat's `hc`
 commands would get.  A chatStart hook runs the chat's own commands.
 Skipped when the ECA server ($ECA, default ~/.emacs.d/eca/eca) is
 missing.
@@ -52,7 +52,7 @@ def test_a_chat_with_a_tab_runs_its_commands_as_the_tab(
     address = open_tab(hc_core, fake_emacsclient, "idle")
     # The herdr tab labels itself with the chat it found.
     wait_until(lambda: "eca.chat" in hc_core.get(address).get("labels", {}), timeout=10)
-    assert eca_server.command("c1", "/hc-tab") == (
+    assert eca_server.command("c1", "/hc-registration") == (
         f"HC_TERMINAL_ID={address} HC_TERMINAL_SOCKET={hc_core.socket}")
 
 
@@ -62,7 +62,7 @@ def test_a_chat_without_a_tab_runs_its_commands_as_no_tab(
     # obligation: rule-success.ChatWithNoHerdrTabSendsAsNobody
     # obligation: rule-failure.ChatSendsAsItsHerdrTab.1
     # obligation: rule-failure.WhatTheChatStartsIsTheHerdrTabsChild.1
-    assert eca_server.command("c2", "/hc-tab") == "HC_TERMINAL_ID= HC_TERMINAL_SOCKET="
+    assert eca_server.command("c2", "/hc-registration") == "HC_TERMINAL_ID= HC_TERMINAL_SOCKET="
 
 
 def chat_start_hook(command: str, out: LocalPath) -> dict[str, Any]:
@@ -92,7 +92,7 @@ def test_a_chat_whose_tab_cannot_be_looked_up_has_its_hc_commands_fail(
         tmp / "eca", MODULE, {"PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"},
         hooks=chat_start_hook('hc send t1 hi; echo "hc: $?"; echo "other: ran"', out),
     ) as server:
-        shown = server.command("c3", "/hc-tab")
+        shown = server.command("c3", "/hc-registration")
         wait_until(lambda: out.exists() and "other:" in out.read_text(), timeout=10)
     said = out.read_text()
     assert "gm/eca-herdr" in said and "chat c3" in said and why in said

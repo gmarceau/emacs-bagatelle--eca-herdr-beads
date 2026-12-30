@@ -23,7 +23,7 @@
   returns 1.  Its other commands run as they would.
 
   Install: link this file into ~/.config/eca/modules/ (task
-  install:eca-module).  /hc-tab shows which herdr tab the chat sends as."
+  install:eca-module).  /hc-registration shows which herdr tab the chat sends as."
   (:require
    [cheshire.core :as json]
    [clojure.string :as string]
@@ -97,8 +97,8 @@
    :description "ECA chats send as their goatbetweens, their herdr tabs."
    :event-handlers {:shell/before-exec before-exec}
    :commands
-   {"hc-tab" {:description "Show which herdr tab this chat's hc commands go out as, or why they fail."
-              :handler (fn [ctx _args]
-                         (let [{:keys [out err]} (eca/shell! ctx (str "if [ \"$(type -t hc)\" = function ]; then hc; else "
-                                                                  "printf 'HC_TERMINAL_ID=%s HC_TERMINAL_SOCKET=%s' \"$HC_TERMINAL_ID\" \"$HC_TERMINAL_SOCKET\"; fi"))]
-                           (string/trim (str out err))))}}})
+   {"hc-registration" {:description "Show which herdr tab this chat's hc commands go out as, or why they fail."
+                       :handler (fn [ctx _args]
+                                  (let [{:keys [out err]} (eca/shell! ctx (str "if [ \"$(type -t hc)\" = function ]; then hc; else "
+                                                                           "printf 'HC_TERMINAL_ID=%s HC_TERMINAL_SOCKET=%s' \"$HC_TERMINAL_ID\" \"$HC_TERMINAL_SOCKET\"; fi"))]
+                                    (string/trim (str out err))))}}})
