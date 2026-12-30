@@ -7,7 +7,7 @@ from plumbum import local
 from plumbum.commands.processes import ProcessTimedOut
 
 # Seconds Emacs has to answer, unless a call allows more: past this it
-# is taken for hung (goatbetween.allium, config emacs_timeout).
+# is taken for hung (specs/goatbetween.allium, config emacs_timeout).
 EMACS_TIMEOUT = 10.0
 
 

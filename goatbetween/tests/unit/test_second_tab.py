@@ -11,8 +11,8 @@ import pytest
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import Goatbetween
-from eca_herdr_goatbetween.hc import HcError
+from eca_herdr_goatbetween.own_tab import HcError
+from eca_herdr_goatbetween.state import Goatbetween
 from tests.support import FakeEmacsclient
 
 

@@ -1,10 +1,10 @@
 """The goatbetween's own herdr tab, as `hc` sees it.
 
 An ECA chat sends as its goatbetween's herdr tab: when the chat runs
-`hc`, ECA's module eca-module/gm_eca_herdr.clj gives the command that
-tab's HC_TERMINAL_ID and HC_TERMINAL_SOCKET, so the core tags the
-chat's sends with it, makes it the parent of what the chat runs, and
-types its notes into it.  The module finds the herdr tab by
+`hc`, ECA's module goatbetween/eca-module/gm_eca_herdr.clj gives the
+command that tab's HC_TERMINAL_ID and HC_TERMINAL_SOCKET, so the core
+tags the chat's sends with it, makes it the parent of what the chat
+runs, and types its notes into it.  The module finds the herdr tab by
 convention, with no file between them: the goatbetween labels it
 `eca.chat=<chat id>` and `eca.socket=<the core's socket>`.
 """

@@ -21,7 +21,7 @@ from tests.contract.test_goatbetween_send import open_tab
 from tests.live.eca_server import ECA, EcaServer
 from tests.support import REPO, FakeEmacsclient, HcCore, wait_until
 
-MODULE = REPO / "eca-module" / "gm_eca_herdr.clj"
+MODULE = REPO / "goatbetween" / "eca-module" / "gm_eca_herdr.clj"
 
 
 def require_eca() -> None:

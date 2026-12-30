@@ -9,9 +9,9 @@ import pytest
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
 from eca_herdr_goatbetween.emacs import EMACS_TIMEOUT
-from eca_herdr_goatbetween.goatbetween import HC_FIRST_MESSAGE_LIMIT, Goatbetween, View
-from eca_herdr_goatbetween.hc import HC_TIMEOUT, HcError
 from eca_herdr_goatbetween.osc import title
+from eca_herdr_goatbetween.own_tab import HC_TIMEOUT, HcError
+from eca_herdr_goatbetween.state import HC_FIRST_MESSAGE_LIMIT, Goatbetween, View
 from tests.support import FakeEmacsclient, wait_until
 
 
@@ -31,7 +31,7 @@ def osc(title: str, status: str) -> str:
     ("stopping", "working", None),
     ("waiting-approval", "blocked", "permission"),
     ("waiting-answer", "blocked", "question"),
-    # goatbetween.allium, report_of: not idle, which reads as finished.
+    # specs/goatbetween.allium, report_of: not idle, which reads as finished.
     ("something-new", "error", None),
 ])
 def test_eca_status_maps_to_a_core_state(status: str, state: str, kind: str | None) -> None:
@@ -303,7 +303,7 @@ def test_submit_before_attach_or_with_emacs_down_fails(fake_emacsclient: FakeEma
 def test_a_lost_message_is_reported_until_one_gets_through(
     fake_emacsclient: FakeEmacsclient,
 ) -> None:
-    # goatbetween.allium, LoseMessageLoudly and DeliverMessage.
+    # specs/goatbetween.allium, LoseMessageLoudly and DeliverMessage.
     # obligation: rule-success.LoseMessageLoudly
     # obligation: transition-edge.Message.waiting.undelivered
     # obligation: rule-failure.LoseMessageLoudly.1

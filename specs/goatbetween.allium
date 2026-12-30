@@ -1,9 +1,9 @@
 -- allium: 3
--- goatbetween.allium
+-- specs/goatbetween.allium
 
 -- Scope: a goatbetween, the herdr tab that stands in for one ECA chat.
 -- Distilled 2026-12-28 from goatbetween/, the "Goatbetween entry points" of
--- bagatelle--eca-herdr-beads-goatbetween.el, eca-module/ and the README (its
+-- bagatelle--eca-herdr-beads-goatbetween.el, goatbetween/eca-module/ and the README (its
 -- goatbetween text is now in docs/goatbetween*.md, eca-module.md, subagent-eca.md).
 --
 -- Includes: finding, creating and reopening the chat; what the herdr tab

@@ -7,9 +7,9 @@ from prompt_toolkit.input.base import PipeInput
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.goatbetween import Goatbetween, View
+from eca_herdr_goatbetween.state import Goatbetween, View
 from tests.support import FakeEmacsclient, wait_until
-from tests.unit.test_goatbetween import osc
+from tests.unit.test_state import osc
 from tests.unit.test_tab import run_tab
 
 

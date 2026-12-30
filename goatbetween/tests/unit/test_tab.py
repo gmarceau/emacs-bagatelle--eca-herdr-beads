@@ -16,10 +16,10 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween import goatbetween as gb
-from eca_herdr_goatbetween.goatbetween import View
-from eca_herdr_goatbetween.hc import OwnTab
+from eca_herdr_goatbetween import state as gb
 from eca_herdr_goatbetween.osc import title
+from eca_herdr_goatbetween.own_tab import OwnTab
+from eca_herdr_goatbetween.state import View
 from tests.support import FakeEmacsclient, wait_until
 
 PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"

@@ -8,7 +8,7 @@ and every change of it goes out with an OSC 7501 report, so herdr-core
 knows whether the chat is idle, working or blocked.  Text typed or
 pasted into the herdr tab goes to the chat as its next prompt.  Once it
 found its chat, the goatbetween labels its herdr tab with the chat's
-id, so the chat's own `hc` commands go out as that tab (see hc.py).
+id, so the chat's own `hc` commands go out as that tab (see own_tab.py).
 """
 
 import threading
@@ -17,8 +17,8 @@ from dataclasses import dataclass
 
 from eca_herdr_goatbetween.chat import ChatError, Chats, ChatState
 from eca_herdr_goatbetween.emacs import EmacsError, EmacsTimeout
-from eca_herdr_goatbetween.hc import HcError
 from eca_herdr_goatbetween.osc import Kind, State, report, title
+from eca_herdr_goatbetween.own_tab import HcError
 
 HINT = "no transcript here: instead of hc read, ask it to hc send you its result"
 

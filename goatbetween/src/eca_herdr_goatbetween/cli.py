@@ -13,7 +13,7 @@ from plumbum import cli
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.hc import OwnTab
+from eca_herdr_goatbetween.own_tab import OwnTab
 
 
 class GoatbetweenApp(cli.Application):

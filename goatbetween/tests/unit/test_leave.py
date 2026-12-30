@@ -13,7 +13,7 @@ from prompt_toolkit.output import DummyOutput
 from eca_herdr_goatbetween import tab
 from eca_herdr_goatbetween.chat import Chats
 from eca_herdr_goatbetween.emacs import Emacs
-from eca_herdr_goatbetween.hc import OwnTab
+from eca_herdr_goatbetween.own_tab import OwnTab
 from tests.support import FakeEmacsclient, wait_until
 from tests.unit.test_tab import run_tab
 

@@ -23,7 +23,7 @@
 ;; The Emacs side of the goatbetween (goatbetween/ in this repo), the
 ;; herdr tab that stands for an ECA chat, so that agents in ECA and
 ;; in herdr tabs can run, talk to and wait on each other with `hc'.
-;; goatbetween.allium says what a goatbetween must do.
+;; specs/goatbetween.allium says what a goatbetween must do.
 ;;
 ;; The goatbetween calls these functions through emacsclient.  It
 ;; calls `gm/bagatelle-goatbetween-open-limit' and
@@ -34,7 +34,7 @@
 ;; `gm/bagatelle-goatbetween-stop', and a hangup (`hc kill') calls
 ;; `gm/bagatelle-goatbetween-close'.
 ;; The chat's own `hc' commands go out as its herdr tab through
-;; the ECA module in eca-module/, not through this file.
+;; the ECA module in goatbetween/eca-module/, not through this file.
 ;;
 ;; ECA is not required at load time: the entry points load it.
 

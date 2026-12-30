@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from eca_herdr_goatbetween.hc import HcError, OwnTab
+from eca_herdr_goatbetween.own_tab import HcError, OwnTab
 
 FAKE_HC = """#!/bin/sh
 printf '%s\\n' "$HC_SOCKET" "$@" > "$(dirname "$0")/calls"

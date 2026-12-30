@@ -26,8 +26,8 @@ from prompt_toolkit.application import get_app_session
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 
 from eca_herdr_goatbetween.chat import ChatError, Chats
-from eca_herdr_goatbetween.goatbetween import Goatbetween
-from eca_herdr_goatbetween.hc import HcError, OwnTab
+from eca_herdr_goatbetween.own_tab import HcError, OwnTab
+from eca_herdr_goatbetween.state import Goatbetween
 
 PROMPT = "> "
 
