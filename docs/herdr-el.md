@@ -44,13 +44,13 @@ Starting the harness from herdr.el runs `eca-herdr-goatbetween --new`
 in the project: a new chat, in the ECA session whose workspace holds it.
 With no such session it fails.
 
-On herdr.el's dashboard, the package makes the keys that start an
-agent ask for the harness every time, whatever the row at point:
+On herdr.el's dashboard, the package makes `n` and `r` ask for the
+harness every time, whatever the row at point:
 
 - `n` asks "Harness", offering `eca-herdr-goatbetween`, and starts
   the agent: `RET` alone starts an ECA chat.
-- `r` asks for the harness to resume, offering the row's harness, or
-  `eca-herdr-goatbetween` away from a row.
+- `r` asks the same for the harness to resume, offering
+  `eca-herdr-goatbetween`.
 - In the Terminals section, `n` still opens a terminal without asking.
 
 `N`, herdr.el's new-agent menu, is left as herdr.el has it: it opens

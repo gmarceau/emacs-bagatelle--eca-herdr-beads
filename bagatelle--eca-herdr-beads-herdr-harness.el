@@ -52,10 +52,10 @@
 ;;
 ;; herdr.el's dashboard would start the harness of the row at point, or
 ;; claude away from a row, without asking.  Advice here makes its n
-;; and r keys ask for the harness every time: n offers the goatbetween,
-;; r the row's harness, else the goatbetween.  In the Terminals section,
-;; n still opens a terminal without asking.  N, herdr.el's new-agent
-;; menu, is left as herdr.el has it.
+;; and r keys ask for the harness every time, offering the goatbetween
+;; whatever the row.  In the Terminals section, n still opens a terminal
+;; without asking.  N, herdr.el's new-agent menu, is left as herdr.el
+;; has it.
 
 ;;; Code:
 
@@ -255,7 +255,6 @@ of that id is open."
 
 ;;;; Which harness the dashboard starts
 
-(declare-function herdr-status-entry-at-point "herdr-status")
 (declare-function herdr-status--in-terminals-p "herdr-status")
 
 (defvar gm/bagatelle-herdr-harness--chosen nil
@@ -291,12 +290,10 @@ Terminals section, COMMAND opens a terminal and nothing is read."
 (defun gm/bagatelle-herdr-harness--ask-resume-harness (resume kind)
   "Call RESUME, `herdr-status-resume', with KIND, read every time.
 Around advice whose interactive form replaces the command's own, which
-reads the harness only under a prefix argument.  The harness offered is
-the one of the row at point, else the goatbetween."
+reads the harness only under a prefix argument.  As for n, the harness
+offered is the goatbetween, whatever the row at point."
   (interactive
-   (list (gm/bagatelle-herdr-harness--read-harness
-          (or (alist-get 'agent (herdr-status-entry-at-point))
-              gm/bagatelle-herdr-harness-name))))
+   (list (gm/bagatelle-herdr-harness--read-harness gm/bagatelle-herdr-harness-name)))
   (funcall resume kind))
 
 (advice-add 'herdr-status--new-harness :around

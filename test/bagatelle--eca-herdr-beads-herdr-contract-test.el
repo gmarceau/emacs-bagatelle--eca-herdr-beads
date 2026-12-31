@@ -752,17 +752,20 @@ menu starts from; and `terminals' counts the terminals opened."
     (should (equal menus '("claude")))
     (should-not started)))
 
-(ert-deftest gm/bagatelle-herdr-contract/dashboard-r-asks-offering-the-row-s-harness ()
-  "The r key asks for the harness, offering the row's, else ECA."
-  (dolist (row '(("author" . "claude") ("coder" . "codex")
-                 ("chat" . "eca-herdr-goatbetween") (nil . "eca-herdr-goatbetween")))
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-r-asks-offering-eca ()
+  "The r key asks for the harness from any row and from none, offering ECA."
+  (dolist (row '("author" "coder" "chat" nil))
     (gm/bagatelle-herdr-contract-choosing #'identity
-      (if (car row)
-          (gm/bagatelle-herdr-contract-goto-row (car row))
+      (if row
+          (gm/bagatelle-herdr-contract-goto-row row)
         (goto-char (point-min)))
       (call-interactively #'herdr-status-resume)
-      (should (equal asked (list (cdr row))))
-      (should (equal started (list (cons (cdr row) t)))))))
+      (should (equal asked '("eca-herdr-goatbetween")))
+      (should (equal started '(("eca-herdr-goatbetween" . t))))))
+  (gm/bagatelle-herdr-contract-choosing (lambda (_default) "codex")
+    (gm/bagatelle-herdr-contract-goto-row "author")
+    (call-interactively #'herdr-status-resume)
+    (should (equal started '(("codex" . t))))))
 
 (ert-deftest gm/bagatelle-herdr-contract/dashboard-terminals-are-not-asked ()
   "In the Terminals section, n and N open a terminal and ask nothing."
