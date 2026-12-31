@@ -689,5 +689,97 @@ terminal is attached."
     (should-error (herdr-status-visit))
     (should (equal attached '("t1")))))
 
+;;;; Which harness the dashboard's n, N and r start, on the real herdr.el
+
+(defmacro gm/bagatelle-herdr-contract-choosing (answer &rest body)
+  "Run BODY in the fixture dashboard, the harness prompt answered by ANSWER.
+ANSWER is a function of the prompt's default that returns the reply.
+Within BODY, `asked' lists the defaults offered, newest first;
+`started' lists (KIND . RESUME) for each agent herdr.el's dashboard
+would start, KIND as `herdr-status-new-agent' takes it up, without
+starting any; `menus' lists the harness each opening of the new-agent
+menu starts from; and `terminals' counts the terminals opened."
+  (declare (indent 1) (debug t))
+  `(gm/bagatelle-herdr-contract-dashboard
+     (let ((asked nil) (started nil) (menus nil) (terminals 0))
+       (cl-letf (((symbol-function 'completing-read)
+                  (lambda (_prompt _collection &optional _pred _match _initial _hist default)
+                    (push default asked)
+                    (funcall ,answer default)))
+                 ((symbol-function 'herdr-status-new-agent)
+                  (lambda (&optional kind _root _args resume &rest _)
+                    (interactive)
+                    (push (cons (or kind (herdr-status--new-harness)) resume) started)))
+                 ((symbol-function 'herdr-status-new-menu)
+                  (lambda ()
+                    (interactive)
+                    (push (plist-get (herdr-status--new-menu-scope) :harness) menus)))
+                 ((symbol-function 'herdr-status-new-terminal)
+                  (lambda (&optional _root) (interactive) (cl-incf terminals))))
+         ,@body))))
+
+(defun gm/bagatelle-herdr-contract-goto-terminals ()
+  "Put point on the dashboard's row of the plain terminal `shell'."
+  (gm/bagatelle-herdr-contract-goto-row "shell")
+  (should (herdr-status--in-terminals-p)))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-n-asks-offering-eca ()
+  "The n key asks for the harness from any row and from none, offering ECA."
+  (dolist (row '("author" "chat" nil))
+    (gm/bagatelle-herdr-contract-choosing #'identity
+      (if row
+          (gm/bagatelle-herdr-contract-goto-row row)
+        (goto-char (point-min))
+        (should-not (herdr-status-entry-at-point)))
+      (call-interactively #'herdr-status-new)
+      (should (equal asked '("eca-herdr-goatbetween")))
+      (should (equal started '(("eca-herdr-goatbetween")))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-n-takes-another-harness ()
+  "Another harness typed at n's prompt is the one started."
+  (gm/bagatelle-herdr-contract-choosing (lambda (_default) "codex")
+    (gm/bagatelle-herdr-contract-goto-row "author")
+    (call-interactively #'herdr-status-new)
+    (should (equal started '(("codex"))))
+    (should-not (equal (herdr-status--new-harness) "codex"))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-N-asks-then-opens-the-menu ()
+  "N asks for the harness, offering ECA, then the menu starts from it."
+  (gm/bagatelle-herdr-contract-choosing #'identity
+    (gm/bagatelle-herdr-contract-goto-row "author")
+    (call-interactively #'herdr-status-new-choosing)
+    (should (equal asked '("eca-herdr-goatbetween")))
+    (should (equal menus '("eca-herdr-goatbetween")))
+    (should-not started))
+  (gm/bagatelle-herdr-contract-choosing (lambda (_default) "codex")
+    (call-interactively #'herdr-status-new-choosing)
+    (should (equal menus '("codex")))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-r-asks-offering-the-row-s-harness ()
+  "The r key asks for the harness, offering the row's, else ECA."
+  (dolist (row '(("author" . "claude") ("coder" . "codex")
+                 ("chat" . "eca-herdr-goatbetween") (nil . "eca-herdr-goatbetween")))
+    (gm/bagatelle-herdr-contract-choosing #'identity
+      (if (car row)
+          (gm/bagatelle-herdr-contract-goto-row (car row))
+        (goto-char (point-min)))
+      (call-interactively #'herdr-status-resume)
+      (should (equal asked (list (cdr row))))
+      (should (equal started (list (cons (cdr row) t)))))))
+
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-terminals-are-not-asked ()
+  "In the Terminals section, n and N open a terminal and ask nothing."
+  (gm/bagatelle-herdr-contract-choosing #'identity
+    (gm/bagatelle-herdr-contract-goto-terminals)
+    (call-interactively #'herdr-status-new)
+    (should (= terminals 1))
+    (should-not asked)
+    ;; N reads the terminal's worktree, as herdr.el has it, and no harness.
+    (call-interactively #'herdr-status-new-choosing)
+    (should (= terminals 2))
+    (should-not (seq-intersection asked (mapcar #'car herdr-agent-harnesses)))
+    (should-not started)
+    (should-not menus)))
+
 (provide 'bagatelle--eca-herdr-beads-herdr-contract-test)
 ;;; bagatelle--eca-herdr-beads-herdr-contract-test.el ends here

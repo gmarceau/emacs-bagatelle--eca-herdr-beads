@@ -40,10 +40,27 @@ to a terminal.
 
 ## Starting a chat
 
-Starting the harness from herdr.el (`eca-herdr-goatbetween` at its
-"Start harness" or "Harness" prompt) runs `eca-herdr-goatbetween --new`
+Starting the harness from herdr.el runs `eca-herdr-goatbetween --new`
 in the project: a new chat, in the ECA session whose workspace holds it.
 With no such session it fails.
+
+On herdr.el's dashboard, the package makes the keys that start an
+agent ask for the harness every time, whatever the row at point:
+
+- `n` asks "Harness", offering `eca-herdr-goatbetween`, and starts
+  the agent: `RET` alone starts an ECA chat.
+- `N` asks the same, then opens herdr.el's new-agent menu with that
+  harness chosen. There `-h` still changes it.
+- `r` asks for the harness to resume, offering the row's harness, or
+  `eca-herdr-goatbetween` away from a row.
+- In the Terminals section, `n` and `N` still open a terminal without
+  asking.
+
+Any other harness can be typed at the prompt. herdr.el's own
+`herdr-status-new-harness` is left alone: the package does not set it.
+
+The dashboard's key help (`?`) still labels `n` with the harness of the
+row at point, as herdr.el words it.
 
 ## Resuming a chat
 
