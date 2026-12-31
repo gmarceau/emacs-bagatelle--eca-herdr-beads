@@ -689,7 +689,7 @@ terminal is attached."
     (should-error (herdr-status-visit))
     (should (equal attached '("t1")))))
 
-;;;; Which harness the dashboard's n, N and r start, on the real herdr.el
+;;;; Which harness the dashboard's n and r start, on the real herdr.el
 
 (defmacro gm/bagatelle-herdr-contract-choosing (answer &rest body)
   "Run BODY in the fixture dashboard, the harness prompt answered by ANSWER.
@@ -743,17 +743,14 @@ menu starts from; and `terminals' counts the terminals opened."
     (should (equal started '(("codex"))))
     (should-not (equal (herdr-status--new-harness) "codex"))))
 
-(ert-deftest gm/bagatelle-herdr-contract/dashboard-N-asks-then-opens-the-menu ()
-  "N asks for the harness, offering ECA, then the menu starts from it."
+(ert-deftest gm/bagatelle-herdr-contract/dashboard-N-is-herdr-el-s-own ()
+  "N opens the new-agent menu as herdr.el has it, asking for no harness."
   (gm/bagatelle-herdr-contract-choosing #'identity
     (gm/bagatelle-herdr-contract-goto-row "author")
     (call-interactively #'herdr-status-new-choosing)
-    (should (equal asked '("eca-herdr-goatbetween")))
-    (should (equal menus '("eca-herdr-goatbetween")))
-    (should-not started))
-  (gm/bagatelle-herdr-contract-choosing (lambda (_default) "codex")
-    (call-interactively #'herdr-status-new-choosing)
-    (should (equal menus '("codex")))))
+    (should-not asked)
+    (should (equal menus '("claude")))
+    (should-not started)))
 
 (ert-deftest gm/bagatelle-herdr-contract/dashboard-r-asks-offering-the-row-s-harness ()
   "The r key asks for the harness, offering the row's, else ECA."

@@ -49,12 +49,13 @@ agent ask for the harness every time, whatever the row at point:
 
 - `n` asks "Harness", offering `eca-herdr-goatbetween`, and starts
   the agent: `RET` alone starts an ECA chat.
-- `N` asks the same, then opens herdr.el's new-agent menu with that
-  harness chosen. There `-h` still changes it.
 - `r` asks for the harness to resume, offering the row's harness, or
   `eca-herdr-goatbetween` away from a row.
-- In the Terminals section, `n` and `N` still open a terminal without
-  asking.
+- In the Terminals section, `n` still opens a terminal without asking.
+
+`N`, herdr.el's new-agent menu, is left as herdr.el has it: it opens
+with the row's harness, or `herdr-status-new-harness` away from a row,
+and `-h` changes it.
 
 Any other harness can be typed at the prompt. herdr.el's own
 `herdr-status-new-harness` is left alone: the package does not set it.

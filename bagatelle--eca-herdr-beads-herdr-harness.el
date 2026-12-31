@@ -51,10 +51,11 @@
 ;; `gm/bagatelle-herdr-harness--show-chat' on `herdr-attach-functions'.
 ;;
 ;; herdr.el's dashboard would start the harness of the row at point, or
-;; claude away from a row, without asking.  Advice here makes its n, N
-;; and r keys ask for the harness every time: n and N offer the
-;; goatbetween, r the row's harness, else the goatbetween.  In the
-;; Terminals section, n and N still open a terminal without asking.
+;; claude away from a row, without asking.  Advice here makes its n
+;; and r keys ask for the harness every time: n offers the goatbetween,
+;; r the row's harness, else the goatbetween.  In the Terminals section,
+;; n still opens a terminal without asking.  N, herdr.el's new-agent
+;; menu, is left as herdr.el has it.
 
 ;;; Code:
 
@@ -259,8 +260,8 @@ of that id is open."
 
 (defvar gm/bagatelle-herdr-harness--chosen nil
   "The harness the user picked for the dashboard command running now, or nil.
-Bound by the advice on `herdr-status-new' and `herdr-status-new-choosing',
-and returned by `herdr-status--new-harness' while bound.")
+Bound by the advice on `herdr-status-new', and returned by
+`herdr-status--new-harness' while bound.")
 
 (defun gm/bagatelle-herdr-harness--read-harness (default)
   "Read a registered harness, offering DEFAULT; RET alone takes DEFAULT."
@@ -276,13 +277,11 @@ new-agent menu."
   (or gm/bagatelle-herdr-harness--chosen (funcall new-harness)))
 
 (defun gm/bagatelle-herdr-harness--ask-harness (command)
-  "Call COMMAND, the dashboard's n or N, with the harness read first.
-Around advice for `herdr-status-new' and `herdr-status-new-choosing'.
-Outside the dashboard's Terminals section, read the harness, offering
-the goatbetween whatever the row at point: RET alone starts an ECA
-chat.  `herdr-status-new' then starts it at once, and
-`herdr-status-new-choosing' opens the new-agent menu with it chosen.
-In the Terminals section, COMMAND opens a terminal and nothing is read."
+  "Call COMMAND, the dashboard's n, with the harness read first.
+Around advice for `herdr-status-new'.  Outside the dashboard's
+Terminals section, read the harness, offering the goatbetween whatever
+the row at point, and start it: RET alone starts an ECA chat.  In the
+Terminals section, COMMAND opens a terminal and nothing is read."
   (if (herdr-status--in-terminals-p)
       (funcall command)
     (let ((gm/bagatelle-herdr-harness--chosen
@@ -303,8 +302,6 @@ the one of the row at point, else the goatbetween."
 (advice-add 'herdr-status--new-harness :around
             #'gm/bagatelle-herdr-harness--harness-chosen)
 (advice-add 'herdr-status-new :around #'gm/bagatelle-herdr-harness--ask-harness)
-(advice-add 'herdr-status-new-choosing :around
-            #'gm/bagatelle-herdr-harness--ask-harness)
 (advice-add 'herdr-status-resume :around
             #'gm/bagatelle-herdr-harness--ask-resume-harness)
 
